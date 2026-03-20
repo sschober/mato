@@ -1,0 +1,13 @@
+.DOCTYPE DEFAULT
+.PRINTSTYLE TYPESET
+\" fill with your presets
+\" see samples/preambles/bringhurst.mom
+.START
+.FT B
+.EW 2
+.HEADING 1 "A heading"
+.EW 0
+.FT R
+.DRH
+.SP 1v
+Some text in a pragraph.

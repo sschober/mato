@@ -1,0 +1,6 @@
+.DOCTYPE DEFAULT
+.PRINTSTYLE TYPESET
+\" fill with your presets
+\" see samples/preambles/bringhurst.mom
+.START
+Real small \[c.sc]\[a.sc]\[p.sc]\[s.sc] are a rare beast. Let's see how \[B.sc]\[I.sc]\[G.sc] caps look.
