@@ -1,7 +1,8 @@
 use std::env;
+use std::process::{Command, Stdio};
 
 use mato::term_cli::TermCli;
-use mato::{die, establish_log_level, mato_dbg, opt_val, opts};
+use mato::{die, establish_log_level, mato_dbg, opt_flag, opt_val, opts};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROG_NAME: &str = "matoedit";
@@ -15,9 +16,13 @@ const PROG_NAME: &str = "matoedit";
 fn main() -> std::io::Result<()> {
     let mut p = opts::Parser::new();
     p.add_opt(opt_val!("l", "lang", "Language of source file.", "den"));
+    let opt_groff = p.add_opt(opt_flag!(
+        "g",
+        "groff",
+        "Inspect the generated groff source in a pager."
+    ));
 
     let parsed_opts = p.parse(env::args().collect());
-    // eprintln!("{:?}", parsed_opts);
 
     // handle version and help
     parsed_opts.handle_standard_flags(PROG_NAME, VERSION);
@@ -25,7 +30,6 @@ fn main() -> std::io::Result<()> {
     mato::log::set_log_level(establish_log_level(&parsed_opts));
 
     let lang = parsed_opts.get_opt("lang");
-    // eprintln!("language: {}", lang);
 
     let mut args: Vec<String> = parsed_opts.params.clone();
     if args.len() != 1 {
@@ -34,6 +38,20 @@ fn main() -> std::io::Result<()> {
 
     let source_file = args.pop().unwrap();
     mato_dbg!("source file: {}", source_file);
+
+    if opt_groff.is_set(&parsed_opts) {
+        let matogro = Command::new("/usr/bin/env")
+            .args(["matogro", &source_file])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| die!("failed to spawn matogro: {e}"));
+        Command::new("/usr/bin/env")
+            .args(["bat", "--language=groff", "--paging=always"])
+            .stdin(matogro.stdout.unwrap())
+            .status()
+            .unwrap_or_else(|e| die!("failed to spawn bat: {e}"));
+        return Ok(());
+    }
 
     // ACQUIRE cli handle, panics if not supported
     let term_cli = TermCli::get();

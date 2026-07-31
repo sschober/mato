@@ -519,13 +519,13 @@ _scan_grenzegothisch() {
       base=${base%.ttf}
       base=${base%\[wght\]}
       case "$base" in
-        GrenzeGothisch-Regular)    GRENZEGOTHISCH_GrenzeGothischR="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischR)  ;;
-        GrenzeGothisch-Bold)       GRENZEGOTHISCH_GrenzeGothischB="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischB)  ;;
-        GrenzeGothisch-Italic)     GRENZEGOTHISCH_GrenzeGothischI="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischI)  ;;
-        GrenzeGothisch-BoldItalic) GRENZEGOTHISCH_GrenzeGothischBI="$font"; GRENZEGOTHISCH_KEYS+=(GrenzeGothischBI) ;;
-        GrenzeGotisch)             GRENZEGOTHISCH_GrenzeGothischR="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischR)  ;;
+        GrenzeGothisch-Regular|GrenzeGotisch-Regular)       GRENZEGOTHISCH_GrenzeGothischR="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischR)  ;;
+        GrenzeGothisch-Bold|GrenzeGotisch-Bold)             GRENZEGOTHISCH_GrenzeGothischB="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischB)  ;;
+        GrenzeGothisch-Italic|GrenzeGotisch-Italic)         GRENZEGOTHISCH_GrenzeGothischI="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischI)  ;;
+        GrenzeGothisch-BoldItalic|GrenzeGotisch-BoldItalic) GRENZEGOTHISCH_GrenzeGothischBI="$font"; GRENZEGOTHISCH_KEYS+=(GrenzeGothischBI) ;;
+        GrenzeGotisch|GrenzeGothisch)                       GRENZEGOTHISCH_GrenzeGothischR="$font";  GRENZEGOTHISCH_KEYS+=(GrenzeGothischR)  ;;
       esac
-    done < <(find "$dir" \( -name "GrenzeGothisch-*.otf" -o -name "GrenzeGotisch*.ttf" \) 2>/dev/null)
+    done < <(find "$dir" \( -name "GrenzeGothisch-*.otf" -o -name "GrenzeGotisch-*.otf" -o -name "GrenzeGotisch*.ttf" -o -name "GrenzeGothisch*.ttf" \) 2>/dev/null)
     [[ ${#GRENZEGOTHISCH_KEYS[@]} -gt $_before ]] && break
   done
 }
@@ -548,8 +548,22 @@ if [[ ${#GRENZEGOTHISCH_KEYS[@]} -gt 0 ]]; then
     _v="GRENZEGOTHISCH_${groff_name}"
     install_font_variant "$groff_name" "${!_v}" "$opts"
   done
+  # Create plain-name alias (GrenzeGothisch → GrenzeGothischR) so that
+  # .MN_INIT FONTSTYLE GrenzeGothisch works without the R suffix.
+  if [[ -f "$GROFF_FONT_DIR/GrenzeGothischR" ]]; then
+    cp "$GROFF_FONT_DIR/GrenzeGothischR" "$GROFF_FONT_DIR/GrenzeGothisch"
+    sedi 's/^name GrenzeGothischR/name GrenzeGothisch/' "$GROFF_FONT_DIR/GrenzeGothisch"
+    echo "  installed alias GrenzeGothisch -> GrenzeGothischR"
+  fi
+  # gropdf-zig reads internalname from the descriptor and looks for a PFA by that
+  # name.  The internalname is "GrenzeGotisch-Regular" (no h) but the PFA is
+  # GrenzeGothischR.pfa, so create a symlink so gropdf-zig can find it.
+  if [[ -f "$GROFF_FONT_DIR/GrenzeGothischR.pfa" ]]; then
+    ln -sf "$GROFF_FONT_DIR/GrenzeGothischR.pfa" "$GROFF_FONT_DIR/GrenzeGotisch-Regular.pfa"
+    echo "  installed PFA alias GrenzeGotisch-Regular.pfa -> GrenzeGothischR.pfa"
+  fi
   echo "Grenze Gothisch done. Installed: ${GRENZEGOTHISCH_KEYS[*]}"
 else
   echo "Grenze Gothisch: no font files found, skipping."
-  echo "Install the package (e.g. sudo pacman -S otf-grenze-gothisch) and re-run." 1>&2
+  echo "Install the package (e.g. sudo pacman -S otf-grenze-gotisch) and re-run." 1>&2
 fi
