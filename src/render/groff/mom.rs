@@ -120,13 +120,21 @@ impl Renderer<'_> {
                 // TERMINATE macro, itself entered via `.em`), so the normal
                 // end-of-trap flush is skipped and the tail of the paragraph is
                 // silently dropped — the PDF just ends early with no error.
-                // A trailing, explicit `.br` forces that flush to happen during
-                // ordinary (non-nested) input processing instead, before
-                // TERMINATE ever runs, sidestepping the nested-trap case
-                // entirely. Harmless no-op when there's nothing left to flush.
+                // A trailing, explicit `.kp_final_br` (a groff-kp primitive,
+                // see env.cpp) forces that flush to happen during ordinary
+                // (non-nested) input processing instead, before TERMINATE
+                // ever runs, sidestepping the nested-trap case entirely.
+                // Unlike a plain `.br`, it also marks the resulting page
+                // transition (if any) as eligible for troff's existing
+                // "don't commit a trailing page with nothing on it" check
+                // (div.cpp's begin_page(), is_final_flush_underway), so a
+                // page-bottom trap firing as a direct result of this flush
+                // doesn't leave a spurious blank page at the end of the
+                // document. Harmless no-op when there's nothing left to
+                // flush.
                 let trailer = if kp_enabled {
                     let sep = if body.ends_with('\n') { "" } else { "\n" };
-                    format!("{sep}.br\n")
+                    format!("{sep}.kp_final_br\n")
                 } else {
                     String::new()
                 };
