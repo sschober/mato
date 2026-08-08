@@ -1,0 +1,85 @@
+/* Built-in fallback stylesheet for `matohtml`, used when no sibling
+   `preamble.css` is found next to the source file (mirrors how the groff
+   renderer falls back to default-preamble.mom). Deliberately generic --
+   documents that care about matching a specific PDF look (fonts, colors,
+   heading styles) should ship their own preamble.css, the same way they'd
+   ship a preamble.mom for the groff/PDF side. */
+
+:root {
+  --text: #1a1a1a;
+  --muted: #666;
+  --bg: #fff;
+  --link: #1a5490;
+  --rule: #ccc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6e6e6;
+    --muted: #999;
+    --bg: #1a1a1a;
+    --link: #7fb4e8;
+    --rule: #444;
+  }
+}
+
+html { background: var(--bg); }
+body {
+  max-width: 42em;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+}
+
+p { margin: 0 0 1em; text-align: justify; hyphens: auto; }
+
+h1, h2, h3, h4 { font-weight: 700; line-height: 1.25; margin: 1.6em 0 0.5em; }
+h1 { font-size: 1.8em; border-bottom: 1px solid var(--rule); padding-bottom: 0.2em; }
+h2 { font-size: 1.4em; }
+h3 { font-size: 1.15em; font-style: italic; font-weight: 400; }
+h4 { font-size: 1em; }
+
+code, pre { font-family: ui-monospace, 'Cascadia Code', monospace; }
+code { background: color-mix(in srgb, var(--text) 8%, transparent); padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.9em; }
+pre {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  padding: 0.8em 1em; border-radius: 6px; overflow-x: auto; margin: 1em 0;
+}
+pre code { background: none; padding: 0; }
+
+a { color: var(--link); }
+
+ul { margin: 0 0 1em; padding-left: 1.4em; }
+li { margin: 0.2em 0; }
+
+blockquote {
+  margin: 1em 0; padding-left: 1em;
+  border-left: 3px solid var(--rule); color: var(--muted);
+}
+
+figure { margin: 1.5em 0; text-align: center; }
+figure img { max-width: 100%; height: auto; }
+figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
+
+aside.sidenote {
+  float: right; clear: right; width: 30%; margin: 0 -35% 1em 1em;
+  font-size: 0.82em; color: var(--muted);
+}
+
+sup.footnote-ref a { text-decoration: none; }
+section.footnotes {
+  margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--rule);
+  font-size: 0.88em; color: var(--muted);
+}
+section.footnotes ol { padding-left: 1.4em; }
+
+.chapter-mark { font-weight: 700; }
+
+/* Old-style (text) figures via OpenType, when the loaded font supports the
+   feature (Alegreya does) -- falls back to plain lining digits harmlessly
+   otherwise. See render_literal_text() in mod.rs for where this is applied. */
+.oldstyle-nums { font-variant-numeric: oldstyle-nums; }
