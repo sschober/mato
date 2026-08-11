@@ -33,6 +33,11 @@ body {
   line-height: 1.6;
   color: var(--text);
   background: var(--bg);
+  /* .chapter-watermark (below) is deliberately sized to bleed past the
+     text column, mirroring mom's own oversized watermark bleeding past
+     the page edges -- clip that overflow rather than growing a
+     horizontal scrollbar for a purely decorative element. */
+  overflow-x: hidden;
 }
 
 p { margin: 0 0 1em; text-align: justify; hyphens: auto; }
@@ -84,31 +89,53 @@ section.footnotes ol { padding-left: 1.4em; }
    of just behind article's own heading/badge as intended. */
 article { position: relative; z-index: 0; }
 
-.chapter-mark { font-weight: 700; }
+/* mom draws this via `.MN RIGHT` -- a true margin note, pulled out of the
+   text column entirely and set in the right margin at roughly heading
+   height, not inline where the ChapterMark node happens to sit in the
+   markup. `position: absolute` against `article`'s stacking context
+   (see below) reproduces that: it's taken out of flow so it doesn't
+   push the heading down, and anchored to the top-right corner of the
+   entry rather than wherever it falls in reading order. */
+.chapter-mark {
+  position: absolute; top: 0; right: 0;
+  font-size: 3.2rem; line-height: 1; font-weight: 700;
+}
 
 /* mom's own chapter-mark watermark is a *separate*, always-lightgrey giant
-   letter positioned lower on the page via absolute troff motion escapes,
-   independent of the small colored margin letter (.chapter-mark above) --
-   see the ChapterMark match arm in mod.rs. Approximated here as a large,
-   pale letter sitting behind the entry's opening rather than reproducing
-   the exact troff positioning (HTML/CSS has no equivalent unit to
-   `\v'15c'` relative to the page). `line-height: 1` and a negative margin
-   keep it from pushing surrounding text down despite the huge font-size. */
+   letter -- MUCH bigger than the margin badge above (mom sets it via
+   `\s[500]`, an enormous absolute point size, roughly 1.5x the text
+   column's own width tall) and positioned starting below the heading,
+   biased right of center, not tucked in a corner. Approximated here at
+   a comparable scale, starting a couple lines down so it doesn't run
+   through the heading/date, and shifted right of center to match --
+   sized to bleed past the column edges the same way mom's version
+   bleeds past the page edges (`overflow-x: hidden` on body, below,
+   keeps that from adding a horizontal scrollbar). `line-height: 1` and
+   absolute positioning keep it from pushing surrounding text down
+   despite the huge font-size. */
 .chapter-watermark {
-  position: absolute; top: -0.15em; right: 0; z-index: -1;
-  font-size: 7em; line-height: 1; color: var(--rule);
-  opacity: 0.6; pointer-events: none; user-select: none;
+  /* top/left use rem/%, deliberately not em -- em on this element would
+     resolve against its OWN huge font-size below, not the body's,
+     landing it many thousands of pixels down instead of a few lines. */
+  position: absolute; top: 3.4rem; left: 62%; z-index: -1;
+  transform: translateX(-38%);
+  font-size: 34rem; line-height: 1; color: var(--rule);
+  white-space: nowrap; pointer-events: none; user-select: none;
 }
 
 /* Scales with `lines` (2 for the diary's usual single-`%` drop cap, could
    be 3+) via the --dropcap-lines custom property the DropCap match arm
    sets inline -- a 3-line drop cap should read as visibly bigger than a
-   2-line one, matching the PDF's own relative sizing. */
+   2-line one, matching the PDF's own relative sizing. Sized/positioned so
+   the glyph's cap-height actually fills the N-line box it floats beside,
+   flush with the top of the first line, rather than sitting small and
+   indented inside its own box. */
 .dropcap {
   float: left; font-weight: 700;
-  font-size: calc(var(--dropcap-lines, 2) * 1.5em);
-  line-height: calc(var(--dropcap-lines, 2) * 0.72);
-  padding-right: 0.08em;
+  font-size: calc(var(--dropcap-lines, 2) * 2.3em);
+  line-height: calc(var(--dropcap-lines, 2) * 0.62);
+  padding-right: 0.06em;
+  margin-top: -0.06em;
 }
 
 /* Old-style (text) figures via OpenType, when the loaded font supports the
