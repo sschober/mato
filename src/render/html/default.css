@@ -23,6 +23,29 @@
   }
 }
 
+/* Explicit override for embedders (e.g. the diary app's iframe pane) that
+   want this document to follow their OWN light/dark toggle rather than the
+   browser's `prefers-color-scheme`. An attribute selector on :root beats
+   the plain `:root` inside the @media block above on specificity alone --
+   no `!important`, no source-order dependency -- so a parent page can set
+   `data-theme` on this document's <html> (matohtml's wrap_document leaves
+   it unset; the embedder sets it after load, e.g. via iframe.contentDocument)
+   and it wins regardless of what the OS preference happens to be. */
+:root[data-theme="dark"] {
+  --text: #e6e6e6;
+  --muted: #999;
+  --bg: #1a1a1a;
+  --link: #7fb4e8;
+  --rule: #444;
+}
+:root[data-theme="light"] {
+  --text: #1a1a1a;
+  --muted: #666;
+  --bg: #fff;
+  --link: #1a5490;
+  --rule: #ccc;
+}
+
 html { background: var(--bg); }
 body {
   max-width: 42em;
