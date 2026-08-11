@@ -1,14 +1,14 @@
 //! HTML rendering backend.
 //!
-//! MVP: semantic HTML for prose (paragraphs, headings, bold/italic/code,
-//! lists, links, footnotes, images), styled to broadly match the groff/PDF
+//! Semantic HTML for prose (paragraphs, headings, bold/italic/code, lists,
+//! links, footnotes, images), styled to broadly match the groff/PDF
 //! backend's typography (same font choices, same justif.js Knuth-Plass +
 //! hanging-punctuation library the PDF side's own K-P engine is modeled
-//! after). Deliberately deferred to a later pass: drop caps, the
-//! chapter-mark watermark letter, and margin notes -- all PDF-specific
-//! visual flourishes that don't have a clean HTML equivalent yet. Their
-//! *content* is never dropped (see DropCap/ChapterMark below), just their
-//! special positioning/sizing.
+//! after) -- including drop caps, the chapter-mark watermark letter, and
+//! margin-note styling as CSS approximations of their troff-positioned
+//! counterparts (see the DropCap/ChapterMark/RightSidenote match arms and
+//! default.css) -- exact positioning isn't reproduced (HTML has no real
+//! print-margin concept to place a note *in*), but the visual character is.
 use std::fmt::Write as _;
 
 use crate::config::Config;
@@ -204,9 +204,18 @@ impl Renderer<'_> {
             // same indirection as groff's `.NEWCOLOR name ...`, different
             // renderer.
             Tree::Color(b) => format!(".COLOR {}\n", self.render_inner(*b)),
-            // The letter/color content is real information (which day-color
-            // this entry is), just rendered as a small badge instead of the
-            // PDF's large positioned watermark -- see module doc comment.
+            // mom.rs's own ChapterMark arm produces two visually distinct
+            // things from this one node: a moderately-large colored letter
+            // placed in the right margin (`.MN RIGHT .PT_SIZE +48`), and a
+            // *separate*, huge, pale-grey watermark letter positioned lower
+            // on the page via absolute troff motion escapes (always
+            // lightgrey, regardless of the margin letter's own color).
+            // Reproduced here as two elements too: the small colored badge
+            // inline where the mark appears in the text, plus an
+            // absolutely-positioned (CSS, not exact troff-motion-equivalent
+            // -- see .chapter-watermark in default.css) large pale
+            // watermark letter behind the entry's opening. `article` is
+            // given `position: relative` as the positioning root for it.
             Tree::ChapterMark(b) => {
                 let content = self.render_inner(*b);
                 match content
@@ -214,17 +223,22 @@ impl Renderer<'_> {
                     .and_then(|rest| rest.split_once('\n'))
                 {
                     Some((color_name, letter)) => format!(
-                        "<span class=\"chapter-mark\" style=\"color:var(--mato-{})\">{}</span>",
-                        escape_attr(color_name),
-                        letter
+                        "<span class=\"chapter-mark\" style=\"color:var(--mato-{name})\">{letter}</span>\
+                         <span class=\"chapter-watermark\" aria-hidden=\"true\">{letter}</span>",
+                        name = escape_attr(color_name),
                     ),
                     None => format!("<span class=\"chapter-mark\">{content}</span>"),
                 }
             }
-            // DropCap's letter is emitted as plain text -- no special
-            // sizing/float yet (see module doc comment) -- so no content is
-            // lost even though the visual flourish isn't there.
-            Tree::DropCap(c, _lines) => escape_html(&(c as char).to_string()),
+            // `lines` (the mom .DROPCAP macro's line-span parameter, 2 for
+            // the diary's own single-`%` convention -- see parser.rs's
+            // parse_drop_cap, level+1) scales the letter size, so a 3-line
+            // drop cap actually reads as bigger than a 2-line one, the same
+            // relative relationship the PDF has.
+            Tree::DropCap(c, lines) => format!(
+                "<span class=\"dropcap\" style=\"--dropcap-lines:{lines}\">{}</span>",
+                escape_html(&(c as char).to_string())
+            ),
             Tree::Quote(b) => format!("&ldquo;{}&rdquo;", self.render_inner(*b)),
             Tree::Footnote(b) => {
                 self.footnote_counter += 1;

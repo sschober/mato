@@ -77,7 +77,39 @@ section.footnotes {
 }
 section.footnotes ol { padding-left: 1.4em; }
 
+/* z-index: 0 (not just position: relative) is required here -- it's what
+   actually establishes a new stacking context. Without it, .chapter-watermark's
+   z-index: -1 below escapes past `article` entirely and paints behind the
+   *root* stacking context's content (i.e. behind all the body text), instead
+   of just behind article's own heading/badge as intended. */
+article { position: relative; z-index: 0; }
+
 .chapter-mark { font-weight: 700; }
+
+/* mom's own chapter-mark watermark is a *separate*, always-lightgrey giant
+   letter positioned lower on the page via absolute troff motion escapes,
+   independent of the small colored margin letter (.chapter-mark above) --
+   see the ChapterMark match arm in mod.rs. Approximated here as a large,
+   pale letter sitting behind the entry's opening rather than reproducing
+   the exact troff positioning (HTML/CSS has no equivalent unit to
+   `\v'15c'` relative to the page). `line-height: 1` and a negative margin
+   keep it from pushing surrounding text down despite the huge font-size. */
+.chapter-watermark {
+  position: absolute; top: -0.15em; right: 0; z-index: -1;
+  font-size: 7em; line-height: 1; color: var(--rule);
+  opacity: 0.6; pointer-events: none; user-select: none;
+}
+
+/* Scales with `lines` (2 for the diary's usual single-`%` drop cap, could
+   be 3+) via the --dropcap-lines custom property the DropCap match arm
+   sets inline -- a 3-line drop cap should read as visibly bigger than a
+   2-line one, matching the PDF's own relative sizing. */
+.dropcap {
+  float: left; font-weight: 700;
+  font-size: calc(var(--dropcap-lines, 2) * 1.5em);
+  line-height: calc(var(--dropcap-lines, 2) * 0.72);
+  padding-right: 0.08em;
+}
 
 /* Old-style (text) figures via OpenType, when the loaded font supports the
    feature (Alegreya does) -- falls back to plain lining digits harmlessly
