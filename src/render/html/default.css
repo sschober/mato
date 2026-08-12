@@ -155,7 +155,7 @@ article { position: relative; z-index: 0; }
    indented inside its own box. */
 .dropcap {
   float: left; font-weight: 700;
-  font-size: calc(var(--dropcap-lines, 2) * 2.3em);
+  font-size: calc(var(--dropcap-lines, 2) * 1.6em);
   line-height: calc(var(--dropcap-lines, 2) * 0.62);
   padding-right: 0.06em;
   margin-top: -0.06em;
