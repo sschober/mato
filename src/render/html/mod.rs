@@ -319,23 +319,35 @@ impl Renderer<'_> {
         }
     }
 
-    /// justif.js only supports a float as a paragraph's *first* child --
-    /// per its own docs, it "leaves paragraphs on native layout" if they
-    /// contain "floats, except a single one as the paragraph's first
-    /// child." RightSidenote renders as a `float:right` `<aside>` wherever
-    /// it falls in the source text, almost always mid-paragraph -- and
-    /// justif's fallback for that unsupported case doesn't cleanly skip
-    /// the paragraph, it corrupts the markup (closes the `<p>` early,
-    /// leaves the rest of the sentence as bare text outside any paragraph
-    /// at all -- found by inspecting the post-justif DOM after a user
-    /// report that sidenotes were breaking justification).
+    /// justif.js only supports a float as a paragraph's *first* child, and
+    /// only a single one -- per its own docs, it "leaves paragraphs on
+    /// native layout" if they contain "floats, except a single one as the
+    /// paragraph's first child." RightSidenote renders as a `float:right`
+    /// `<aside>` wherever it falls in the source text, almost always
+    /// mid-paragraph -- and justif's fallback for that unsupported case
+    /// doesn't cleanly skip the paragraph, it corrupts the markup (closes
+    /// the `<p>` early, leaves the rest of the sentence as bare text
+    /// outside any paragraph at all -- found by inspecting the post-justif
+    /// DOM after a user report that sidenotes were breaking
+    /// justification).
     ///
-    /// Splices each sidenote to be the first thing inside its enclosing
-    /// `<p>`, landing it in justif's one supported case. Has to be a plain
-    /// string splice done on the fully-rendered body, not a tree
-    /// restructure -- the flat `</p>\n<p>`-marker paragraph model here
-    /// (see wrap_document below) has no tree node representing "a
-    /// paragraph" to hoist content within. Costs the sidenote its exact
+    /// Splices each sidenote to be a preceding SIBLING of its enclosing
+    /// `<p>`, not a child of it (an earlier version of this hoisted it to
+    /// be the first child instead -- broke again, differently, on a
+    /// paragraph that also opens with a `.dropcap` float: two floats in
+    /// one paragraph is still over justif's "a SINGLE one" limit even
+    /// when both are technically at/near the front). A float doesn't need
+    /// to be a literal child of the paragraph it visually sits beside --
+    /// CSS float layout affects any subsequent inline content in the same
+    /// block formatting context, not just literal DOM children -- so
+    /// pulling it out entirely keeps every paragraph's own float count at
+    /// zero or one (just its own drop cap, if any) regardless of whether
+    /// it also carries a sidenote.
+    ///
+    /// Has to be a plain string splice done on the fully-rendered body,
+    /// not a tree restructure -- the flat `</p>\n<p>`-marker paragraph
+    /// model here (see wrap_document below) has no tree node representing
+    /// "a paragraph" to hoist content within. Costs the sidenote its exact
     /// source-position anchor (it now visually sits at the top of its
     /// paragraph rather than beside the sentence it originally followed)
     /// -- an acceptable trade for a floated margin note, and it's what
@@ -364,8 +376,11 @@ impl Renderer<'_> {
             out.push_str(&rest[..pos]);
 
             if at_p {
-                out.push_str(P_OPEN);
+                // Record the position BEFORE "<p>" (not after) -- hoisted
+                // asides land as preceding siblings of the paragraph, kept
+                // entirely out of its own float count.
                 insert_at = Some(out.len());
+                out.push_str(P_OPEN);
                 rest = &rest[pos + P_OPEN.len()..];
             } else {
                 let after = &rest[pos..];
