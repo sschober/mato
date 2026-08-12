@@ -160,28 +160,29 @@ article { position: relative; z-index: 0; }
    sets inline -- a 3-line drop cap should read as visibly bigger than a
    2-line one, matching the PDF's own relative sizing.
 
-   `height` (not `line-height`) controls how many paragraph lines wrap
-   beside the float -- a float's height is what pushes lines out of its
-   way, and it needs to equal EXACTLY N * (one real paragraph line's
-   height, --line-h from body above) or an extra line still wraps
-   alongside a box that's visually "only" 2 lines tall. `font-size` is
-   sized independently purely for how big the glyph itself reads (found
-   empirically against the actual body font -- see the sibling commit
-   fixing this against Alegreya); the two used to be tied together via
-   a unitless `line-height` multiplying the glyph's own huge font-size,
-   which made the float's box taller than the N lines it was supposed
-   to match.
-
-   `display: flex; align-items: flex-start` top-aligns the glyph flush
-   with the box's top edge -- without it, the glyph sits vertically
-   centered in the (now taller-than-the-glyph) height box, reintroducing
-   the same "floats too low, extra whitespace above it" look. */
+   A float's own computed height is what pushes paragraph lines out of
+   its way, so it needs to equal EXACTLY N * (one real paragraph line's
+   height, --line-h from body above) -- get this from `line-height` as
+   an ABSOLUTE length (not a unitless multiplier of the glyph's own
+   font-size, and not a `height` property on a flexbox, which earlier
+   attempts here used and both turned out fragile: a unitless
+   line-height ties the float's height to font-size, sizing it off the
+   *glyph* instead of the paragraph; `height` on a `display:flex` float
+   apparently isn't dependably honored as a hard clip against an
+   overflowing flex item in every engine, letting a 3rd line creep back
+   in). A plain float with `line-height` set to an absolute rem length
+   has no such ambiguity: for a single line of content, a block's
+   content height simply *is* its line-height, full stop, and that's
+   true regardless of how large `font-size` is set independently for
+   how big the glyph itself should read (tuned empirically against the
+   real body font -- see the sibling commit fixing this against
+   Alegreya). A small negative margin-top nudges the glyph flush with
+   line 1's top instead of centered in its line box. */
 .dropcap {
   float: left; font-weight: 700;
-  display: flex; align-items: flex-start;
-  height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
   font-size: calc(var(--dropcap-lines, 2) * 1em);
-  line-height: 1;
+  line-height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
+  margin-top: -0.08em;
   padding-right: 0.06em;
 }
 
