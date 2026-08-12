@@ -160,45 +160,30 @@ article { position: relative; z-index: 0; }
    sets inline -- a 3-line drop cap should read as visibly bigger than a
    2-line one, matching the PDF's own relative sizing.
 
-   .dropcap is the FLOATED element, and its box is what the browser
-   uses to decide how many paragraph lines wrap beside it -- every
-   property on it that affects sizing or position has to hold up
-   across engines with zero ambiguity, so it carries only `height`
-   (explicit, in real rem terms via --line-h from body above: exactly
-   N * one real paragraph line's height, full stop, nothing else
-   touches this box's geometry). A `transform` was tried directly on
-   .dropcap to nudge the glyph flush with line 1's top (see the actual
-   .dropcap-glyph rule below for why that nudge is needed at all) on
-   the theory that transforms are layout-invisible per spec -- broke
-   in Safari, which apparently computes the float's line-avoidance
-   using the *post-transform* position, wrapping a 3rd line again. The
-   fix is to never put anything visual on the floated box itself:
-   .dropcap-glyph, an ordinary non-floated inner span, carries the
-   font-size/transform/everything-visual, free to do whatever it wants
-   without the outer float's wrap math ever being in question. */
+   Deliberately the simplest possible mechanism: a plain float, sized
+   via `line-height` as an absolute length (exactly N * one real
+   paragraph line's height, --line-h from body above -- NOT a unitless
+   multiplier of the glyph's own font-size, which is what caused the
+   original version of this bug). No `display:flex`, no explicit
+   `height` property, no `transform` -- every one of those was tried
+   here at some point to get pixel-perfect top-alignment and every one
+   of them broke the line-wrap count specifically in Safari despite
+   testing correctly in Chromium (the only engine available to verify
+   against in this environment). A plain float's content height being
+   exactly its `line-height`, for a single line of content, is old,
+   boring, unambiguous CSS with no known cross-engine disagreement --
+   unlike the interaction between floats and flex/height/transform,
+   which apparently *is* an engine-disagreement minefield. `margin-top`
+   is the one adjustable knob left for nudging vertical position; kept
+   small and negative, tuned by eye against the actual rendered font
+   rather than computed, since the "fix the overshoot precisely" path
+   is exactly what led here in the first place. */
 .dropcap {
-  float: left;
-  height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
-}
-
-/* `display: flex; align-items: flex-start` on the (unfloated) glyph
-   span flushes its line box against .dropcap's top edge -- plain CSS
-   line-height centering can't do that (a line box taller than its
-   content centers by default). `line-height: 1` keeps that line box
-   tight/font-size-driven, decoupled from .dropcap's own N-line height
-   above. Even so, Alegreya's own ascent metrics overshoot a
-   line-height:1 box's top by a fixed fraction of font-size -- the
-   glyph paints above line 1's actual top regardless -- so `transform:
-   translateY()` (fine here: this element isn't floated, nothing about
-   line-wrapping cares what it does) nudges it down to compensate,
-   found empirically against the real rendered font. */
-.dropcap-glyph {
-  display: flex; align-items: flex-start;
-  font-weight: 700;
+  float: left; font-weight: 700;
   font-size: calc(var(--dropcap-lines, 2) * 1.5em);
-  line-height: 1;
+  line-height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
+  margin-top: -0.03em;
   padding-right: 0.06em;
-  transform: translateY(0.18em);
 }
 
 /* Old-style (text) figures via OpenType, when the loaded font supports the
