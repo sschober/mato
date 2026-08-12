@@ -252,7 +252,19 @@ impl Renderer<'_> {
                     "<sup class=\"footnote-ref\" id=\"fnref-{n}\"><a href=\"#fn-{n}\">{n}</a></sup>"
                 )
             }
-            Tree::RightSidenote(b) => format!("<aside class=\"sidenote\">{}</aside>", self.render_inner(*b)),
+            // parse_right_sidenote (parser.rs) deliberately eats one space
+            // following the sidenote's closing `)` -- needed on the groff
+            // side (a literal space there would land right after mom's
+            // `.MN OFF\n` line and produce a spurious leading space/indent
+            // in troff output), but the tree carries no record of it once
+            // eaten, so HTML sees none either -- without compensating here,
+            // the following word runs straight into the sidenote with no
+            // space at all (e.g. "Fürth!Dort" instead of "Fürth! Dort").
+            // Adding it back after `</aside>` (not inside the captured
+            // <aside>...</aside> span hoist_sidenotes moves) restores it at
+            // its original reading position even once the aside itself
+            // gets hoisted to the paragraph's start.
+            Tree::RightSidenote(b) => format!("<aside class=\"sidenote\">{}</aside> ", self.render_inner(*b)),
             Tree::HyperRef(text, url) => {
                 let url_str = self.render_inner(*url);
                 format!(
@@ -306,12 +318,87 @@ impl Renderer<'_> {
         }
     }
 
+    /// justif.js only supports a float as a paragraph's *first* child --
+    /// per its own docs, it "leaves paragraphs on native layout" if they
+    /// contain "floats, except a single one as the paragraph's first
+    /// child." RightSidenote renders as a `float:right` `<aside>` wherever
+    /// it falls in the source text, almost always mid-paragraph -- and
+    /// justif's fallback for that unsupported case doesn't cleanly skip
+    /// the paragraph, it corrupts the markup (closes the `<p>` early,
+    /// leaves the rest of the sentence as bare text outside any paragraph
+    /// at all -- found by inspecting the post-justif DOM after a user
+    /// report that sidenotes were breaking justification).
+    ///
+    /// Splices each sidenote to be the first thing inside its enclosing
+    /// `<p>`, landing it in justif's one supported case. Has to be a plain
+    /// string splice done on the fully-rendered body, not a tree
+    /// restructure -- the flat `</p>\n<p>`-marker paragraph model here
+    /// (see wrap_document below) has no tree node representing "a
+    /// paragraph" to hoist content within. Costs the sidenote its exact
+    /// source-position anchor (it now visually sits at the top of its
+    /// paragraph rather than beside the sentence it originally followed)
+    /// -- an acceptable trade for a floated margin note, and it's what
+    /// keeps justif's own justification from breaking instead.
+    fn hoist_sidenotes(html: &str) -> String {
+        const ASIDE_OPEN: &str = "<aside class=\"sidenote\">";
+        const ASIDE_CLOSE: &str = "</aside>";
+        const P_OPEN: &str = "<p>";
+
+        let mut out = String::with_capacity(html.len());
+        let mut insert_at: Option<usize> = None;
+        let mut rest = html;
+
+        loop {
+            let next_p = rest.find(P_OPEN);
+            let next_aside = rest.find(ASIDE_OPEN);
+            let (at_p, pos) = match (next_p, next_aside) {
+                (None, None) => {
+                    out.push_str(rest);
+                    break;
+                }
+                (Some(pp), None) => (true, pp),
+                (None, Some(ap)) => (false, ap),
+                (Some(pp), Some(ap)) => (pp < ap, pp.min(ap)),
+            };
+            out.push_str(&rest[..pos]);
+
+            if at_p {
+                out.push_str(P_OPEN);
+                insert_at = Some(out.len());
+                rest = &rest[pos + P_OPEN.len()..];
+            } else {
+                let after = &rest[pos..];
+                let Some(close_rel) = after.find(ASIDE_CLOSE) else {
+                    // Unterminated -- shouldn't happen from our own
+                    // renderer, but don't lose data if it somehow does.
+                    out.push_str(after);
+                    break;
+                };
+                let end = close_rel + ASIDE_CLOSE.len();
+                let aside = &after[..end];
+                match insert_at {
+                    // Insert right after whatever was last hoisted into
+                    // this paragraph too, so multiple sidenotes in one
+                    // paragraph still land in their original relative
+                    // order rather than reversed.
+                    Some(idx) => {
+                        out.insert_str(idx, aside);
+                        insert_at = Some(idx + aside.len());
+                    }
+                    None => out.push_str(aside), // no enclosing <p> yet -- shouldn't happen
+                }
+                rest = &after[end..];
+            }
+        }
+        out
+    }
+
     fn wrap_document(&mut self, body: &str) -> String {
         // Paragraphs arrive as bare text separated by `</p>\n<p>` markers
         // (see the Paragraph() match arm) rather than proper open/close
         // pairs, since the tree has no explicit "start of paragraph" node --
         // wrap the whole thing in one opening/closing tag pair to balance it.
-        let article_body = format!("<p>{body}</p>");
+        let article_body = Self::hoist_sidenotes(&format!("<p>{body}</p>"));
 
         let preamble_css = if self.config.skip_preamble {
             String::new()
