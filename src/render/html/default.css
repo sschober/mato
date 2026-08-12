@@ -180,7 +180,7 @@ article { position: relative; z-index: 0; }
   float: left; font-weight: 700;
   display: flex; align-items: flex-start;
   height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
-  font-size: calc(var(--dropcap-lines, 2) * 1.6em);
+  font-size: calc(var(--dropcap-lines, 2) * 1em);
   line-height: 1;
   padding-right: 0.06em;
 }
