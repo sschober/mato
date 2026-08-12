@@ -46,7 +46,13 @@
   --rule: #ccc;
 }
 
-html { background: var(--bg); }
+/* overflow-x:hidden on body alone (below) turned out not to be enough --
+   confirmed by actually scrolling the page horizontally, not just
+   measuring scrollWidth (which reports the same regardless of whether
+   overflow is clipped) -- html itself still allowed the viewport to
+   scroll to reveal .chapter-watermark's oversized box past the right
+   edge. Needs it here too. */
+html { background: var(--bg); overflow-x: hidden; }
 body {
   max-width: 42em;
   margin: 0 auto;
@@ -105,6 +111,25 @@ figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-
 aside.sidenote {
   float: right; clear: right; width: 30%; margin: 0 -35% 1em 1em;
   font-size: 0.82em; color: var(--muted);
+}
+
+/* The float+negative-margin trick above needs real spare width beyond
+   the text column to bleed into -- exactly what a phone viewport
+   doesn't have (this document gets its own iframe viewport, sized to
+   whatever's actually rendering it -- on the diary app's mobile HTML
+   tab that's the full phone width). Below that, the negative margin
+   just pushes the note half off past the edge of the screen, forcing
+   a horizontal scroll to read it at all (reported from an actual
+   iPhone). Falls back to an ordinary in-flow block instead, styled
+   like blockquote for visual consistency with other "aside" content --
+   still visually distinct from body text (indented, muted, italic),
+   just not fighting the viewport for space it doesn't have. */
+@media (max-width: 700px) {
+  aside.sidenote {
+    float: none; clear: both; width: auto; display: block;
+    margin: 1em 0; padding-left: 1em;
+    border-left: 3px solid var(--rule); font-style: italic;
+  }
 }
 
 sup.footnote-ref a { text-decoration: none; }
