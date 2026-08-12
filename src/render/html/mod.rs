@@ -24,11 +24,23 @@ const DEFAULT_CSS: &str = include_str!("default.css");
 /// `justif/auto` convenience script) so German hyphenation
 /// (`justif/hyphenate/de`) can be wired in -- the diary is written in
 /// German, and the auto-loader defaults to no hyphenation dictionary.
+// `p:not(.has-sidenote)`, not a plain `p` -- justif measures each
+// paragraph's line width from its own box, blind to a preceding floated
+// sidenote (see hoist_sidenotes below) narrowing the first several lines.
+// Its computed lines assume the full box width regardless, so the browser
+// then pushes the whole first line down below the float instead of
+// wrapping beside it -- an empty gap the height of the sidenote (reported
+// visually: "the text body skips as much white space as the side note is
+// long"). .has-sidenote paragraphs are excluded from justif entirely and
+// fall back to default.css's plain `text-align: justify` instead, which
+// (being native browser layout) DOES correctly narrow lines beside a
+// float -- losing K-P optical justification for just that one paragraph
+// is a smaller cost than losing the space to a blank gap.
 const JUSTIF_SCRIPT: &str = r#"<script type="module">
 import { justify } from "https://cdn.jsdelivr.net/npm/justif@0.7.2/dist/index.js";
 import { hyphenateDe } from "https://cdn.jsdelivr.net/npm/justif@0.7.2/dist/hyphenate/de.js";
 document.fonts.ready.then(() => {
-  justify(document.querySelectorAll("article p, article li, article blockquote"), {
+  justify(document.querySelectorAll("article p:not(.has-sidenote), article li, article blockquote"), {
     hyphenate: hyphenateDe,
   });
 });
@@ -356,9 +368,18 @@ impl Renderer<'_> {
         const ASIDE_OPEN: &str = "<aside class=\"sidenote\">";
         const ASIDE_CLOSE: &str = "</aside>";
         const P_OPEN: &str = "<p>";
+        const P_OPEN_MARKED: &str = "<p class=\"has-sidenote\">";
 
         let mut out = String::with_capacity(html.len());
         let mut insert_at: Option<usize> = None;
+        // Which paragraph tag is currently open, and whether a sidenote
+        // has actually landed in it -- finalized (upgraded to carry the
+        // has-sidenote marker JUSTIF_SCRIPT excludes from justif, see
+        // above) whenever a new "<p>" starts or input runs out, since
+        // that's the only point this function knows for certain no more
+        // asides can land in the one before it.
+        let mut cur_p_start: Option<usize> = None;
+        let mut cur_p_has_sidenote = false;
         let mut rest = html;
 
         loop {
@@ -376,11 +397,21 @@ impl Renderer<'_> {
             out.push_str(&rest[..pos]);
 
             if at_p {
+                if cur_p_has_sidenote {
+                    if let Some(start) = cur_p_start {
+                        out.replace_range(start..start + P_OPEN.len(), P_OPEN_MARKED);
+                    }
+                }
                 // Record the position BEFORE "<p>" (not after) -- hoisted
                 // asides land as preceding siblings of the paragraph, kept
-                // entirely out of its own float count.
-                insert_at = Some(out.len());
+                // entirely out of its own float count. Stable even after
+                // later insert_str calls below shift everything *after*
+                // it -- inserting at a later byte offset never moves an
+                // earlier one.
+                cur_p_start = Some(out.len());
+                cur_p_has_sidenote = false;
                 out.push_str(P_OPEN);
+                insert_at = Some(out.len());
                 rest = &rest[pos + P_OPEN.len()..];
             } else {
                 let after = &rest[pos..];
@@ -400,6 +431,7 @@ impl Renderer<'_> {
                     Some(idx) => {
                         out.insert_str(idx, aside);
                         insert_at = Some(idx + aside.len());
+                        cur_p_has_sidenote = true;
                     }
                     None => out.push_str(aside), // no enclosing <p> yet -- shouldn't happen
                 }
@@ -425,6 +457,13 @@ impl Renderer<'_> {
                 if rest.chars().next().is_some_and(char::is_alphanumeric) {
                     out.push(' ');
                 }
+            }
+        }
+        // Finalize the last paragraph too -- the loop exits via the
+        // (None, None) arm above without another "<p>" to trigger it.
+        if cur_p_has_sidenote {
+            if let Some(start) = cur_p_start {
+                out.replace_range(start..start + P_OPEN.len(), P_OPEN_MARKED);
             }
         }
         out
