@@ -253,18 +253,19 @@ impl Renderer<'_> {
                 )
             }
             // parse_right_sidenote (parser.rs) deliberately eats one space
-            // following the sidenote's closing `)` -- needed on the groff
-            // side (a literal space there would land right after mom's
-            // `.MN OFF\n` line and produce a spurious leading space/indent
-            // in troff output), but the tree carries no record of it once
-            // eaten, so HTML sees none either -- without compensating here,
-            // the following word runs straight into the sidenote with no
-            // space at all (e.g. "Fürth!Dort" instead of "Fürth! Dort").
-            // Adding it back after `</aside>` (not inside the captured
-            // <aside>...</aside> span hoist_sidenotes moves) restores it at
-            // its original reading position even once the aside itself
-            // gets hoisted to the paragraph's start.
-            Tree::RightSidenote(b) => format!("<aside class=\"sidenote\">{}</aside> ", self.render_inner(*b)),
+            // following the sidenote's closing `)`, *when there is one* --
+            // needed on the groff side (a literal space there would land
+            // right after mom's `.MN OFF\n` line and produce a spurious
+            // leading space/indent in troff output). The tree carries no
+            // record of whether a space was actually eaten, so this can't
+            // just always add one back (a sidenote directly followed by
+            // punctuation, e.g. "haben>(...). Das", never had a space to
+            // eat in the first place -- unconditionally adding one here
+            // produced "haben . Das", a spurious space before the period).
+            // hoist_sidenotes (below) restores it conditionally instead,
+            // by checking what character actually follows in the rendered
+            // output once the aside is spliced out.
+            Tree::RightSidenote(b) => format!("<aside class=\"sidenote\">{}</aside>", self.render_inner(*b)),
             Tree::HyperRef(text, url) => {
                 let url_str = self.render_inner(*url);
                 format!(
@@ -388,6 +389,27 @@ impl Renderer<'_> {
                     None => out.push_str(aside), // no enclosing <p> yet -- shouldn't happen
                 }
                 rest = &after[end..];
+
+                // parse_right_sidenote (parser.rs) eats one space after the
+                // sidenote's closing `)`, *when there is one* -- needed on
+                // the groff side (a literal space there would land right
+                // after mom's `.MN OFF\n` line and produce a spurious
+                // leading space/indent in troff output) -- but the tree
+                // carries no record of whether it actually ate one, so it
+                // can't just always be added back here: a sidenote directly
+                // followed by punctuation (e.g. "haben>(...). Das") never
+                // had a space to eat, and blindly restoring one produced
+                // "haben . Das" instead. Infer it from what actually
+                // follows in THIS rendering instead: prose always has a
+                // space before the next word, so if a letter/digit is what
+                // immediately continues the sentence, a space was eaten and
+                // belongs here (at the aside's original position -- `out`'s
+                // current tail, since the aside's own text was spliced in
+                // earlier via insert_str, never appended here); if it's
+                // punctuation, whitespace, or a tag, nothing was eaten.
+                if rest.chars().next().is_some_and(char::is_alphanumeric) {
+                    out.push(' ');
+                }
             }
         }
         out
