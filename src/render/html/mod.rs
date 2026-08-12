@@ -235,8 +235,19 @@ impl Renderer<'_> {
             // parse_drop_cap, level+1) scales the letter size, so a 3-line
             // drop cap actually reads as bigger than a 2-line one, the same
             // relative relationship the PDF has.
+            // The glyph sits in an inner span so the visual top-alignment
+            // nudge (a `transform` in the CSS) can be applied there instead
+            // of on .dropcap itself -- .dropcap is the *floated* element,
+            // and its box is what other engines use to decide how many
+            // paragraph lines to indent alongside it. Keeping that box
+            // free of any transform (even one that's supposed to be
+            // layout-invisible per spec) means there's nothing for a
+            // engine to disagree about; only .dropcap's stable `height`
+            // governs the wrap, in every browser. See default.css for
+            // why this split exists.
             Tree::DropCap(c, lines) => format!(
-                "<span class=\"dropcap\" style=\"--dropcap-lines:{lines}\">{}</span>",
+                "<span class=\"dropcap\" style=\"--dropcap-lines:{lines}\">\
+                 <span class=\"dropcap-glyph\">{}</span></span>",
                 escape_html(&(c as char).to_string())
             ),
             Tree::Quote(b) => format!("&ldquo;{}&rdquo;", self.render_inner(*b)),
