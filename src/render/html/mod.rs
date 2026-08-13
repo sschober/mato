@@ -186,6 +186,21 @@ impl Renderer<'_> {
                 format!("<pre><code{}>{}</code></pre>", class, self.render_inner(*code))
             }
             Tree::InlineCode(b) => format!("<code>{}</code>", self.render_inner(*b)),
+            // Level 3 (####) is not a heading at all in mom's own rendering
+            // -- `.MN LEFT` (see mom.rs's identical `3 == level` special
+            // case) floats it as a small label in the left margin beside
+            // the paragraph that follows, with none of a real heading's
+            // vertical spacing. Treating it as a generic <h4> here (as a
+            // uniform level 0..=3 -> h1..=h4 mapping would) introduced
+            // exactly the spacing mom never has, and none of the margin
+            // positioning it does have (reported: "using #### headers
+            // would not introduce a vertical space... but only a new
+            // paragraph but with a left sidenote"). mom's `3 == level`
+            // branch also never uses `name` (no NAMED id support for this
+            // level there either) -- dropped here to match.
+            Tree::Heading(b, 3, _) => {
+                format!("<span class=\"left-label\">{}</span>", self.render_inner(*b))
+            }
             Tree::Heading(b, level, name) => {
                 let tag = match level {
                     0 => "h1",
@@ -356,6 +371,14 @@ impl Renderer<'_> {
     /// zero or one (just its own drop cap, if any) regardless of whether
     /// it also carries a sidenote.
     ///
+    /// Also marks (but doesn't need to hoist -- it's already correctly
+    /// positioned as a preceding sibling straight out of the renderer,
+    /// see the Heading match arm's `level == 3` case) whichever paragraph
+    /// follows a `.left-label`: the exact same justif blindness applies
+    /// to a float on either side (see JUSTIF_SCRIPT's `.has-sidenote`
+    /// exclusion for why this matters, and the gap it silently left
+    /// otherwise).
+    ///
     /// Has to be a plain string splice done on the fully-rendered body,
     /// not a tree restructure -- the flat `</p>\n<p>`-marker paragraph
     /// model here (see wrap_document below) has no tree node representing
@@ -367,6 +390,8 @@ impl Renderer<'_> {
     fn hoist_sidenotes(html: &str) -> String {
         const ASIDE_OPEN: &str = "<aside class=\"sidenote\">";
         const ASIDE_CLOSE: &str = "</aside>";
+        const LABEL_OPEN: &str = "<span class=\"left-label\">";
+        const LABEL_CLOSE: &str = "</span>";
         const P_OPEN: &str = "<p>";
         const P_OPEN_MARKED: &str = "<p class=\"has-sidenote\">";
 
@@ -380,24 +405,46 @@ impl Renderer<'_> {
         // asides can land in the one before it.
         let mut cur_p_start: Option<usize> = None;
         let mut cur_p_has_sidenote = false;
+        // True when the currently-open paragraph's tag was already
+        // written as P_OPEN_MARKED up front (because a .left-label
+        // preceded it -- see next_p_has_label below), as opposed to
+        // plain P_OPEN needing a later replace_range if a sidenote also
+        // lands in it. Guards that replace_range: it hardcodes
+        // P_OPEN.len() as the byte range to replace, which would
+        // corrupt an already-longer P_OPEN_MARKED tag if a paragraph
+        // gets marked both ways (a rare but real case -- a labeled
+        // paragraph that also contains a sidenote).
+        let mut cur_p_already_marked = false;
+        // Set when a .left-label was just seen -- unlike a sidenote (which
+        // lands mid-paragraph and gets hoisted backward out of it), a
+        // label already precedes its paragraph, so the *next* "<p>" this
+        // loop opens needs marking immediately, not retroactively.
+        let mut next_p_has_label = false;
         let mut rest = html;
 
         loop {
             let next_p = rest.find(P_OPEN);
             let next_aside = rest.find(ASIDE_OPEN);
-            let (at_p, pos) = match (next_p, next_aside) {
-                (None, None) => {
+            let next_label = rest.find(LABEL_OPEN);
+            // Whichever of the three markers comes first in the remaining
+            // text wins this iteration.
+            let mut candidates = [
+                (0u8, next_p),
+                (1u8, next_aside),
+                (2u8, next_label),
+            ];
+            candidates.sort_by_key(|&(_, p)| p.unwrap_or(usize::MAX));
+            let (kind, pos) = match candidates[0] {
+                (_, None) => {
                     out.push_str(rest);
                     break;
                 }
-                (Some(pp), None) => (true, pp),
-                (None, Some(ap)) => (false, ap),
-                (Some(pp), Some(ap)) => (pp < ap, pp.min(ap)),
+                (k, Some(p)) => (k, p),
             };
             out.push_str(&rest[..pos]);
 
-            if at_p {
-                if cur_p_has_sidenote {
+            if kind == 0 {
+                if cur_p_has_sidenote && !cur_p_already_marked {
                     if let Some(start) = cur_p_start {
                         out.replace_range(start..start + P_OPEN.len(), P_OPEN_MARKED);
                     }
@@ -410,9 +457,29 @@ impl Renderer<'_> {
                 // earlier one.
                 cur_p_start = Some(out.len());
                 cur_p_has_sidenote = false;
-                out.push_str(P_OPEN);
+                if next_p_has_label {
+                    out.push_str(P_OPEN_MARKED);
+                    cur_p_already_marked = true;
+                    next_p_has_label = false;
+                } else {
+                    out.push_str(P_OPEN);
+                    cur_p_already_marked = false;
+                }
                 insert_at = Some(out.len());
                 rest = &rest[pos + P_OPEN.len()..];
+            } else if kind == 2 {
+                // .left-label: already in the right place, nothing to
+                // hoist -- just copy it through and remember to mark
+                // whatever paragraph opens next.
+                let after = &rest[pos..];
+                let Some(close_rel) = after.find(LABEL_CLOSE) else {
+                    out.push_str(after);
+                    break;
+                };
+                let end = close_rel + LABEL_CLOSE.len();
+                out.push_str(&after[..end]);
+                next_p_has_label = true;
+                rest = &after[end..];
             } else {
                 let after = &rest[pos..];
                 let Some(close_rel) = after.find(ASIDE_CLOSE) else {
@@ -461,7 +528,7 @@ impl Renderer<'_> {
         }
         // Finalize the last paragraph too -- the loop exits via the
         // (None, None) arm above without another "<p>" to trigger it.
-        if cur_p_has_sidenote {
+        if cur_p_has_sidenote && !cur_p_already_marked {
             if let Some(start) = cur_p_start {
                 out.replace_range(start..start + P_OPEN.len(), P_OPEN_MARKED);
             }

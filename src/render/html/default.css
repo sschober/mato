@@ -132,6 +132,26 @@ aside.sidenote {
   }
 }
 
+/* mom's `.MN LEFT` (heading level 3, i.e. #### -- see the Heading match
+   arm's `level == 3` special case in mod.rs) -- a small label floated in
+   the left margin beside the paragraph it introduces, mirroring
+   aside.sidenote's own right-margin placement but flipped: float left,
+   negative *left* margin to bleed into the left gutter, positive right
+   margin to keep clear of the text that follows on the same lines. */
+.left-label {
+  float: left; clear: left; width: 30%; margin: 0 1em 1em -35%;
+  font-size: 0.82em; color: var(--muted); text-align: right;
+}
+
+/* Same reasoning as aside.sidenote's own mobile fallback just above --
+   no spare gutter width on a narrow phone viewport to bleed into. */
+@media (max-width: 700px) {
+  .left-label {
+    float: none; clear: both; width: auto; display: block;
+    text-align: left; margin: 1em 0 0.3em; font-style: italic;
+  }
+}
+
 sup.footnote-ref a { text-decoration: none; }
 section.footnotes {
   margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--rule);
