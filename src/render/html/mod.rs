@@ -292,7 +292,21 @@ impl Renderer<'_> {
             // hoist_sidenotes (below) restores it conditionally instead,
             // by checking what character actually follows in the rendered
             // output once the aside is spliced out.
-            Tree::RightSidenote(b) => format!("<aside class=\"sidenote\">{}</aside>", self.render_inner(*b)),
+            //
+            // <span>, deliberately not <aside>: hoist_sidenotes splices
+            // this into a <p> as a child, and HTML5 has "aside" (like
+            // "div") on its list of tags that implicitly close a <p> --
+            // real browsers silently split the paragraph in half right
+            // there regardless of what the source markup intended,
+            // orphaning the rest of the paragraph's text as bare,
+            // unwrapped nodes with none of the CSS a real <p> child gets
+            // (found by checking the *parsed* DOM, not just the generated
+            // markup string, after a user report -- .closest('p') on the
+            // sidenote returned null; its actual parent was <article>).
+            // <span> is inline, never triggers this, and CSS `float`
+            // computes an element's display to block regardless of its
+            // tag either way, so it renders identically.
+            Tree::RightSidenote(b) => format!("<span class=\"sidenote\">{}</span>", self.render_inner(*b)),
             Tree::HyperRef(text, url) => {
                 let url_str = self.render_inner(*url);
                 format!(
@@ -339,7 +353,14 @@ impl Renderer<'_> {
                     )
                 }
             }
-            Tree::VSpace() => "<div class=\"vspace\"></div>".to_string(),
+            // <span>, not <div> -- normally a sibling at the top level
+            // (harmless either way there), but hoist_sidenotes carries a
+            // .left-label's trailing VSpace along into a <p> as a child,
+            // and "div" implicitly closes a <p> in every real browser
+            // (see the RightSidenote match arm above for the fuller
+            // story). Currently has zero CSS of its own either way, so
+            // nothing else depends on the tag name.
+            Tree::VSpace() => "<span class=\"vspace\"></span>".to_string(),
             Tree::Empty() => String::new(),
             Tree::EmDash => "&mdash;".to_string(),
             Tree::EnDash => "&ndash;".to_string(),
@@ -388,12 +409,19 @@ impl Renderer<'_> {
     /// -- an acceptable trade for a floated margin note, and it's what
     /// keeps justif's own justification from breaking instead.
     fn hoist_sidenotes(html: &str) -> String {
-        const ASIDE_OPEN: &str = "<aside class=\"sidenote\">";
-        const ASIDE_CLOSE: &str = "</aside>";
+        const ASIDE_OPEN: &str = "<span class=\"sidenote\">";
+        const ASIDE_CLOSE: &str = "</span>";
         const LABEL_OPEN: &str = "<span class=\"left-label\">";
         const LABEL_CLOSE: &str = "</span>";
+        const VSPACE: &str = "<span class=\"vspace\"></span>";
         const P_OPEN: &str = "<p>";
-        const P_OPEN_MARKED: &str = "<p class=\"has-sidenote\">";
+        const P_OPEN_SIDENOTE: &str = "<p class=\"has-sidenote\">";
+        // Also excludes text-indent (preamble.css) -- unlike a right
+        // sidenote (which can land mid-paragraph anywhere, indent status
+        // unaffected), a paragraph right after a #### label is always a
+        // section-opener the same way one right after a real heading is,
+        // and mom never indents those either.
+        const P_OPEN_LABEL: &str = "<p class=\"has-sidenote after-label\">";
 
         let mut out = String::with_capacity(html.len());
         let mut insert_at: Option<usize> = None;
@@ -406,20 +434,32 @@ impl Renderer<'_> {
         let mut cur_p_start: Option<usize> = None;
         let mut cur_p_has_sidenote = false;
         // True when the currently-open paragraph's tag was already
-        // written as P_OPEN_MARKED up front (because a .left-label
-        // preceded it -- see next_p_has_label below), as opposed to
-        // plain P_OPEN needing a later replace_range if a sidenote also
-        // lands in it. Guards that replace_range: it hardcodes
-        // P_OPEN.len() as the byte range to replace, which would
-        // corrupt an already-longer P_OPEN_MARKED tag if a paragraph
-        // gets marked both ways (a rare but real case -- a labeled
-        // paragraph that also contains a sidenote).
+        // written marked up front (because a .left-label preceded it --
+        // see pending_label below), as opposed to plain P_OPEN needing a
+        // later replace_range if a sidenote also lands in it. Guards that
+        // replace_range: it hardcodes P_OPEN.len() as the byte range to
+        // replace, which would corrupt an already-longer marked tag if a
+        // paragraph gets marked both ways (a rare but real case -- a
+        // labeled paragraph that also contains a sidenote).
         let mut cur_p_already_marked = false;
-        // Set when a .left-label was just seen -- unlike a sidenote (which
-        // lands mid-paragraph and gets hoisted backward out of it), a
-        // label already precedes its paragraph, so the *next* "<p>" this
-        // loop opens needs marking immediately, not retroactively.
-        let mut next_p_has_label = false;
+        // Holds a .left-label's markup (plus an immediately-following
+        // .vspace, if present) between being found and being emitted.
+        // Unlike a sidenote, which is found *inside* the paragraph it
+        // gets hoisted backward out of, a label is found still sitting
+        // inside the *previous* paragraph: the parser only emits a
+        // paragraph break *after* a heading, never before one (see the
+        // Heading match arm in mod.rs / parse_heading in parser.rs), so
+        // in the flat markup a label immediately follows the prior
+        // paragraph's last sentence with no "</p>\n<p>" between them at
+        // all. It has to be pulled out of there and held until the next
+        // "<p>" this loop opens -- the paragraph it actually labels --
+        // not just copied through in place (an earlier version of this
+        // did exactly that, on the mistaken assumption the label was
+        // already correctly positioned; a user report and a look at the
+        // actual generated markup proved otherwise: the label rendered
+        // floated a full line too high, aligned with the wrong
+        // paragraph, because it genuinely was inside the wrong one).
+        let mut pending_label: Option<String> = None;
         let mut rest = html;
 
         loop {
@@ -446,7 +486,7 @@ impl Renderer<'_> {
             if kind == 0 {
                 if cur_p_has_sidenote && !cur_p_already_marked {
                     if let Some(start) = cur_p_start {
-                        out.replace_range(start..start + P_OPEN.len(), P_OPEN_MARKED);
+                        out.replace_range(start..start + P_OPEN.len(), P_OPEN_SIDENOTE);
                     }
                 }
                 // Record the position BEFORE "<p>" (not after) -- hoisted
@@ -457,10 +497,10 @@ impl Renderer<'_> {
                 // earlier one.
                 cur_p_start = Some(out.len());
                 cur_p_has_sidenote = false;
-                if next_p_has_label {
-                    out.push_str(P_OPEN_MARKED);
+                if let Some(label) = pending_label.take() {
+                    out.push_str(P_OPEN_LABEL);
+                    out.push_str(&label);
                     cur_p_already_marked = true;
-                    next_p_has_label = false;
                 } else {
                     out.push_str(P_OPEN);
                     cur_p_already_marked = false;
@@ -468,17 +508,23 @@ impl Renderer<'_> {
                 insert_at = Some(out.len());
                 rest = &rest[pos + P_OPEN.len()..];
             } else if kind == 2 {
-                // .left-label: already in the right place, nothing to
-                // hoist -- just copy it through and remember to mark
-                // whatever paragraph opens next.
+                // .left-label: pull it (and a directly-following .vspace,
+                // if present -- the parser inserts one after every
+                // heading unconditionally; harmless to carry along since
+                // it has no CSS height of its own, cleaner than leaving
+                // an orphaned empty div behind in the wrong paragraph)
+                // out of its current position entirely, and hold it for
+                // the next paragraph this loop opens.
                 let after = &rest[pos..];
                 let Some(close_rel) = after.find(LABEL_CLOSE) else {
                     out.push_str(after);
                     break;
                 };
-                let end = close_rel + LABEL_CLOSE.len();
-                out.push_str(&after[..end]);
-                next_p_has_label = true;
+                let mut end = close_rel + LABEL_CLOSE.len();
+                if after[end..].starts_with(VSPACE) {
+                    end += VSPACE.len();
+                }
+                pending_label = Some(after[..end].to_string());
                 rest = &after[end..];
             } else {
                 let after = &rest[pos..];
@@ -530,8 +576,14 @@ impl Renderer<'_> {
         // (None, None) arm above without another "<p>" to trigger it.
         if cur_p_has_sidenote && !cur_p_already_marked {
             if let Some(start) = cur_p_start {
-                out.replace_range(start..start + P_OPEN.len(), P_OPEN_MARKED);
+                out.replace_range(start..start + P_OPEN.len(), P_OPEN_SIDENOTE);
             }
+        }
+        // A label with no following paragraph at all (shouldn't happen --
+        // wrap_document always closes with a final "</p>" -- but don't
+        // silently drop real content if it somehow does).
+        if let Some(label) = pending_label {
+            out.push_str(&label);
         }
         out
     }

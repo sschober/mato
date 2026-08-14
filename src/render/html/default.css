@@ -108,7 +108,13 @@ figure { margin: 1.5em 0; text-align: center; }
 figure img { max-width: 100%; height: auto; }
 figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
 
-aside.sidenote {
+/* Class selector, not tag-qualified (was `aside.sidenote`) -- the
+   RightSidenote match arm in mod.rs renders a <span>, not an <aside>;
+   see it for why (html5's implied-end-tag rules for <p> silently ate
+   the tag-qualified version whenever it got hoisted into a <p>). CSS
+   `float` computes an element's display to block regardless of its
+   tag, so this renders identically either way. */
+.sidenote {
   float: right; clear: right; width: 30%; margin: 0 -35% 1em 1em;
   font-size: 0.82em; color: var(--muted);
 }
@@ -125,7 +131,7 @@ aside.sidenote {
    still visually distinct from body text (indented, muted, italic),
    just not fighting the viewport for space it doesn't have. */
 @media (max-width: 700px) {
-  aside.sidenote {
+  .sidenote {
     float: none; clear: both; width: auto; display: block;
     margin: 1em 0; padding-left: 1em;
     border-left: 3px solid var(--rule); font-style: italic;
@@ -135,7 +141,7 @@ aside.sidenote {
 /* mom's `.MN LEFT` (heading level 3, i.e. #### -- see the Heading match
    arm's `level == 3` special case in mod.rs) -- a small label floated in
    the left margin beside the paragraph it introduces, mirroring
-   aside.sidenote's own right-margin placement but flipped: float left,
+   .sidenote's own right-margin placement but flipped: float left,
    negative *left* margin to bleed into the left gutter, positive right
    margin to keep clear of the text that follows on the same lines. */
 .left-label {
@@ -143,7 +149,7 @@ aside.sidenote {
   font-size: 0.82em; color: var(--muted); text-align: right;
 }
 
-/* Same reasoning as aside.sidenote's own mobile fallback just above --
+/* Same reasoning as .sidenote's own mobile fallback just above --
    no spare gutter width on a narrow phone viewport to bleed into. */
 @media (max-width: 700px) {
   .left-label {
