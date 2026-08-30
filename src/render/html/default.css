@@ -11,6 +11,11 @@
   --bg: #fff;
   --link: #1a5490;
   --rule: #ccc;
+  /* Without this, native browser chrome (scrollbars foremost) renders in
+     its light default regardless of --bg -- there's nothing here telling
+     it the page might be dark. Matters most for the data-theme overrides
+     below (an embedder's dark toggle), but belongs on every variant. */
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +25,7 @@
     --bg: #1a1a1a;
     --link: #7fb4e8;
     --rule: #444;
+    color-scheme: dark;
   }
 }
 
@@ -37,6 +43,7 @@
   --bg: #1a1a1a;
   --link: #7fb4e8;
   --rule: #444;
+  color-scheme: dark;
 }
 :root[data-theme="light"] {
   --text: #1a1a1a;
@@ -44,7 +51,14 @@
   --bg: #fff;
   --link: #1a5490;
   --rule: #ccc;
+  color-scheme: light;
 }
+
+/* Thumb/track tuned to the actual palette instead of the generic OS gray
+   color-scheme alone would produce, and thinned down. Standard property
+   (Chrome 121+, Safari 18.2+, Firefox long since), inherited from :root
+   so every scrollable element in the document picks it up. */
+:root { scrollbar-color: var(--rule) var(--bg); scrollbar-width: thin; }
 
 /* overflow-x:hidden on body alone (below) turned out not to be enough --
    confirmed by actually scrolling the page horizontally, not just
