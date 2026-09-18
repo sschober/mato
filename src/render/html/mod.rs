@@ -24,23 +24,45 @@ const DEFAULT_CSS: &str = include_str!("default.css");
 /// `justif/auto` convenience script) so German hyphenation
 /// (`justif/hyphenate/de`) can be wired in -- the diary is written in
 /// German, and the auto-loader defaults to no hyphenation dictionary.
-// `p:not(.has-sidenote)`, not a plain `p` -- justif measures each
-// paragraph's line width from its own box, blind to a preceding floated
-// sidenote (see hoist_sidenotes below) narrowing the first several lines.
-// Its computed lines assume the full box width regardless, so the browser
-// then pushes the whole first line down below the float instead of
-// wrapping beside it -- an empty gap the height of the sidenote (reported
-// visually: "the text body skips as much white space as the side note is
-// long"). .has-sidenote paragraphs are excluded from justif entirely and
-// fall back to default.css's plain `text-align: justify` instead, which
-// (being native browser layout) DOES correctly narrow lines beside a
-// float -- losing K-P optical justification for just that one paragraph
-// is a smaller cost than losing the space to a blank gap.
+// justif measures each candidate's line width from its own box, blind to
+// a floated sidenote/left-label (see hoist_sidenotes below) narrowing the
+// lines beside it. Its computed lines assume the full box width
+// regardless, so the browser's real float-avoidance layout can't fit them
+// beside the float and pushes the whole element down below it instead --
+// an empty gap (reported visually: "the text body skips as much white
+// space as the side note is long").
+//
+// hoist_sidenotes's `.has-sidenote` class only marks the ONE paragraph a
+// float actually lands in (or, for a left-label, the one right after it) --
+// but a float taller than that paragraph keeps running into whichever
+// paragraphs follow it too, and those are plain `<p>`s with no marker to
+// exclude them. A second, unmarked paragraph hit the exact same gap bug
+// this way (reported: sidenote in paragraph 1, three source lines; gap
+// before paragraph 2, which starts nowhere near .has-sidenote).
+//
+// So exclusion is decided here at runtime instead, from actual geometry:
+// take every float's bounding box BEFORE justify() runs, while
+// default.css's plain `text-align: justify` (native browser layout) still
+// governs every candidate -- that layout already wraps correctly beside a
+// float, so its rects are ground truth for "is this candidate still
+// beside a float, however many paragraphs down". Anything whose box
+// vertically overlaps a float's is left on native justification instead
+// of being handed to justify(); losing K-P optical justification for
+// those few paragraphs is a far smaller cost than losing their vertical
+// space to a blank gap.
 const JUSTIF_SCRIPT: &str = r#"<script type="module">
-import { justify } from "https://cdn.jsdelivr.net/npm/justif@0.7.2/dist/index.js";
-import { hyphenateDe } from "https://cdn.jsdelivr.net/npm/justif@0.7.2/dist/hyphenate/de.js";
+import { justify } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/index.js";
+import { hyphenateDe } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/hyphenate/de.js";
 document.fonts.ready.then(() => {
-  justify(document.querySelectorAll("article p:not(.has-sidenote), article li, article blockquote"), {
+  const floatRects = [...document.querySelectorAll("article .sidenote, article .left-label")]
+    .map((el) => el.getBoundingClientRect());
+  const besideFloat = (el) => {
+    const r = el.getBoundingClientRect();
+    return floatRects.some((f) => r.top < f.bottom && r.bottom > f.top);
+  };
+  const candidates = [...document.querySelectorAll("article p, article li, article blockquote")]
+    .filter((el) => !besideFloat(el));
+  justify(candidates, {
     hyphenate: hyphenateDe,
   });
 });
