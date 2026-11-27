@@ -14,7 +14,6 @@ use std::fmt::Write as _;
 
 use crate::syntax::Tree;
 use crate::Render;
-use font::Font;
 use hyph::Hyphenator;
 use para::{Breaker, Fonts, InChar, Item, Line, PGlyph, ParaBuilder, Style, NOKERN, SHY};
 
@@ -136,15 +135,12 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
     let mut font_names: Vec<String> = ["R", "I", "B", "BI"].iter().map(|s| format!("{fam}{s}")).collect();
     font_names.push("IosevkaCurlySlabR".into());
     font_names.push("GrenzeGothisch".into());
-    let mut fonts = Vec::new();
-    for n in &font_names {
-        fonts.push(Font::load(n)?);
-    }
+    let fonts = Fonts::new(&font_names)?;
     let hyph = match &style.hyphenation_file {
         Some(f) => Some(Hyphenator::load(f)?),
         None => None,
     };
-    Ok(Renderer { style, fonts: Fonts { fonts }, font_names, hyph, warnings: Vec::new() })
+    Ok(Renderer { style, fonts, font_names, hyph, warnings: Vec::new() })
 }
 
 /// split a literal into characters, resolving the groff escapes mato's
@@ -616,7 +612,7 @@ impl Renderer {
     /// baseline of the last dropped line up to the cap height of the
     /// first line (rounded to 0.1pt)
     fn dropcap_size(&self, lines: usize) -> i32 {
-        let f = &self.fonts.fonts[F_R];
+        let f = &self.fonts.get(F_R);
         let cap = f.lookup_char('E').map_or(650, |i| f.glyphs[i].height);
         let s = &self.style;
         let size = i64::from(s.leading) * (lines as i64 - 1) * 1000 / i64::from(cap) + i64::from(s.size);
@@ -837,7 +833,7 @@ impl Renderer {
         let mut o = String::new();
         for i in items {
             match i {
-                Item::G(g) => o.push_str(&self.fonts.fonts[g.font].glyphs[g.glyph].name),
+                Item::G(g) => o.push_str(&self.fonts.get(g.font).glyphs[g.glyph].name),
                 Item::Kern(k) => o.push_str(&format!("<{k}>")),
                 Item::Space(_) => o.push('_'),
                 Item::Disc(Some(_)) => o.push('|'),
@@ -1016,7 +1012,7 @@ impl GroutWriter<'_> {
         };
         for (gx, g) in &line.glyphs {
             let gx = base + gx;
-            let name = &self.r.fonts.fonts[g.font].glyphs[g.glyph].name;
+            let name = &self.r.fonts.get(g.font).glyphs[g.glyph].name;
             let simple = name.chars().count() == 1 && name.is_ascii();
             let change = g.font != self.font || g.size != self.size;
             let continues = !run.is_empty() && gx == run_end + g.track && track.is_none_or(|t| t == g.track);

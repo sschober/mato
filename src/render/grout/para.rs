@@ -74,13 +74,29 @@ pub struct Style {
     pub size: i32,
 }
 
+/// the fonts of a document, each loaded on first use: a groff font file
+/// of the Alegreya family carries some 200,000 kerning pairs, and a diary
+/// entry rarely needs bold italic or the code face
 pub struct Fonts {
-    pub fonts: Vec<Font>,
+    names: Vec<String>,
+    cells: Vec<std::cell::OnceCell<Font>>,
 }
 
 impl Fonts {
+    /// checks that every font file exists; loads nothing yet
+    pub fn new(names: &[String]) -> Result<Fonts, String> {
+        for n in names {
+            Font::locate(n)?;
+        }
+        Ok(Fonts { names: names.to_vec(), cells: names.iter().map(|_| std::cell::OnceCell::new()).collect() })
+    }
+
+    pub fn get(&self, i: usize) -> &Font {
+        self.cells[i].get_or_init(|| Font::load(&self.names[i]).unwrap_or_else(|e| panic!("{e}")))
+    }
+
     pub fn glyph(&self, st: Style, c: &InChar) -> Option<PGlyph> {
-        let f = &self.fonts[st.font];
+        let f = self.get(st.font);
         let (idx, class) = match c {
             InChar::Char(ch) => (f.lookup_char(*ch)?, if ch.is_ascii() { Class::Ascii(*ch) } else { Class::None }),
             InChar::Name(n) => {
@@ -114,7 +130,7 @@ impl Fonts {
     }
 
     pub fn space_width(&self, st: Style) -> i32 {
-        scale(self.fonts[st.font].space_width, st.size)
+        scale(self.get(st.font).space_width, st.size)
     }
 }
 
@@ -236,8 +252,8 @@ impl<'a> ParaBuilder<'a> {
                     let n = lig.len();
                     if i + n <= w.len()
                         && lig.chars().enumerate().all(|(k, lc)| w[i + k].0 == InChar::Char(lc) && w[i + k].1 == w[i].1)
-                        && self.fonts.fonts[w[i].1.font].has_ligature(lig)
-                        && self.fonts.fonts[w[i].1.font].lookup_name(lig).is_some()
+                        && self.fonts.get(w[i].1.font).has_ligature(lig)
+                        && self.fonts.get(w[i].1.font).lookup_name(lig).is_some()
                     {
                         points.retain(|&p| p <= i || p >= i + n);
                         step = n;
@@ -272,7 +288,7 @@ impl<'a> ParaBuilder<'a> {
                 let hy = self.fonts.hyphen(hy_style).map(|mut h| {
                     if let Some(p) = &prev {
                         if p.font == h.font && p.size == h.size {
-                            h.pre_kern = scale(self.fonts.fonts[h.font].kern(p.glyph, h.glyph), h.size);
+                            h.pre_kern = scale(self.fonts.get(h.font).kern(p.glyph, h.glyph), h.size);
                         }
                     }
                     h
@@ -299,7 +315,7 @@ impl<'a> ParaBuilder<'a> {
                     });
                     // like troff, a ligature wins over a hyphenation
                     // point inside it
-                    if matches && self.fonts.fonts[st.font].has_ligature(lig) {
+                    if matches && self.fonts.get(st.font).has_ligature(lig) {
                         if let Some(g) = self.fonts.glyph(*st, &InChar::Name(lig.into())) {
                             glyph = Some(PGlyph { class: Class::None, ..g });
                             consumed = n;
@@ -317,7 +333,7 @@ impl<'a> ParaBuilder<'a> {
                     }
                     if let Some(p) = &prev {
                         if p.font == g.font && p.size == g.size {
-                            let k = self.fonts.fonts[g.font].kern(p.glyph, g.glyph);
+                            let k = self.fonts.get(g.font).kern(p.glyph, g.glyph);
                             if k != 0 {
                                 self.items.push(Item::Kern(scale(k, g.size)));
                             }
@@ -327,7 +343,7 @@ impl<'a> ParaBuilder<'a> {
                     prev = Some(g);
                 }
                 None => {
-                    self.warnings.push(format!("no glyph for {c:?} in {}", self.fonts.fonts[st.font].name));
+                    self.warnings.push(format!("no glyph for {c:?} in {}", self.fonts.get(st.font).name));
                 }
             }
             i += consumed;

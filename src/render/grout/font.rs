@@ -4,6 +4,7 @@
 //! are identical to what troff-kp computes.
 use std::collections::HashMap;
 use std::fs;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::path::PathBuf;
 
 /// one entry of the `charset` section
@@ -18,16 +19,39 @@ pub struct Glyph {
     pub name: String,
 }
 
+/// FNV-1a: the font tables hold short keys and are built once per run,
+/// where std's DoS-resistant SipHash is needless overhead (the Alegreya
+/// faces bring about 930,000 kerning pairs)
+#[derive(Default)]
+pub struct Fnv(u64);
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        for b in bytes {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+}
+
+type FnvMap<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
+
 #[derive(Debug)]
 pub struct Font {
     pub name: String,
     pub space_width: i32,
     pub ligatures: Vec<String>,
     pub glyphs: Vec<Glyph>,
-    by_name: HashMap<String, usize>,
-    by_ps: HashMap<String, usize>,
-    by_uni: HashMap<u32, usize>,
-    kern: HashMap<(usize, usize), i32>,
+    by_name: FnvMap<String, usize>,
+    by_ps: FnvMap<String, usize>,
+    by_uni: FnvMap<u32, usize>,
+    /// (first glyph << 32 | second glyph) -> kern
+    kern: FnvMap<u64, i32>,
 }
 
 /// devpdf `unitwidth`
@@ -56,6 +80,15 @@ pub fn font_dirs() -> Vec<PathBuf> {
 }
 
 impl Font {
+    /// the path of a font's description file
+    pub fn locate(name: &str) -> Result<PathBuf, String> {
+        font_dirs()
+            .into_iter()
+            .map(|d| d.join("devpdf").join(name))
+            .find(|p| p.is_file())
+            .ok_or_else(|| format!("font '{name}' not found in devpdf of {:?}", font_dirs()))
+    }
+
     pub fn load(name: &str) -> Result<Font, String> {
         for d in font_dirs() {
             let p = d.join("devpdf").join(name);
@@ -74,12 +107,14 @@ impl Font {
             space_width: 0,
             ligatures: Vec::new(),
             glyphs: Vec::new(),
-            by_name: HashMap::new(),
-            by_ps: HashMap::new(),
-            by_uni: HashMap::new(),
-            kern: HashMap::new(),
+            by_name: FnvMap::default(),
+            by_ps: FnvMap::default(),
+            by_uni: FnvMap::default(),
+            kern: FnvMap::default(),
         };
-        let mut raw_kerns: Vec<(String, String, i32)> = Vec::new();
+        // kernpairs come before charset in the file: keep the lines and
+        // resolve them once the glyph names are known
+        let mut kern_lines: Vec<&str> = Vec::new();
         #[derive(PartialEq)]
         enum Sec {
             Head,
@@ -116,14 +151,7 @@ impl Font {
                         _ => {}
                     }
                 }
-                Sec::Kern => {
-                    let mut it = l.split_whitespace();
-                    if let (Some(a), Some(b), Some(k)) = (it.next(), it.next(), it.next()) {
-                        if let Ok(k) = k.parse() {
-                            raw_kerns.push((a.to_string(), b.to_string(), k));
-                        }
-                    }
-                }
+                Sec::Kern => kern_lines.push(l),
                 Sec::Chars => {
                     let cols: Vec<&str> = l.split('\t').collect();
                     if cols.len() < 2 {
@@ -164,9 +192,18 @@ impl Font {
                 }
             }
         }
-        for (a, b, k) in raw_kerns {
-            if let (Some(ia), Some(ib)) = (f.lookup_name(&a), f.lookup_name(&b)) {
-                f.kern.insert((ia, ib), k);
+        f.kern.reserve(kern_lines.len());
+        // the pairs are grouped by their first glyph: remember its lookup
+        let mut last_a: (&str, Option<usize>) = ("", None);
+        for l in kern_lines {
+            let mut it = l.split_ascii_whitespace();
+            let (Some(a), Some(b), Some(k)) = (it.next(), it.next(), it.next()) else { continue };
+            if a != last_a.0 {
+                last_a = (a, f.lookup_name(a));
+            }
+            let (Some(ia), Ok(k)) = (last_a.1, k.parse::<i32>()) else { continue };
+            if let Some(ib) = f.lookup_name(b) {
+                f.kern.insert((ia as u64) << 32 | ib as u64, k);
             }
         }
         f
@@ -201,7 +238,7 @@ impl Font {
     }
 
     pub fn kern(&self, a: usize, b: usize) -> i32 {
-        self.kern.get(&(a, b)).copied().unwrap_or(0)
+        self.kern.get(&((a as u64) << 32 | b as u64)).copied().unwrap_or(0)
     }
 
     pub fn has_ligature(&self, l: &str) -> bool {
