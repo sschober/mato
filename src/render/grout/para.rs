@@ -1,0 +1,528 @@
+//! paragraph building and Knuth-Plass line breaking, modelled closely on
+//! troff-kp's `kp_break_paragraph()` (same cost function, same epoch
+//! handling for a narrower first line, same space distribution and
+//! optical margin protrusion), so the two can be compared line by line.
+use super::font::{scale, Font};
+use super::hyph::Hyphenator;
+
+/// what troff-kp's protrusion tables key on: the glyph's ASCII code, or
+/// one of a few named special characters
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Class {
+    None,
+    Ascii(char),
+    Named(&'static str),
+}
+
+#[derive(Debug, Clone)]
+pub struct PGlyph {
+    pub font: usize,
+    pub size: i32,
+    pub glyph: usize,
+    pub w: i32,
+    pub class: Class,
+}
+
+#[derive(Debug, Clone)]
+pub enum Item {
+    G(PGlyph),
+    Kern(i32),
+    Space(i32),
+    /// a break opportunity inside a word; when broken, the glyph (a
+    /// hyphen) is appended to the line
+    Disc(Option<PGlyph>),
+}
+
+impl Item {
+    fn width(&self) -> i32 {
+        match self {
+            Item::G(g) => g.w,
+            Item::Kern(k) => *k,
+            Item::Space(w) => *w,
+            Item::Disc(_) => 0,
+        }
+    }
+}
+
+/// a character of input text
+#[derive(Debug, Clone, PartialEq)]
+pub enum InChar {
+    Char(char),
+    /// a groff special character name (`em`, `one.oldstyle`, ...)
+    Name(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Style {
+    pub font: usize,
+    pub size: i32,
+}
+
+pub struct Fonts {
+    pub fonts: Vec<Font>,
+}
+
+impl Fonts {
+    fn glyph(&self, st: Style, c: &InChar) -> Option<PGlyph> {
+        let f = &self.fonts[st.font];
+        let (idx, class) = match c {
+            InChar::Char(ch) => (f.lookup_char(*ch)?, if ch.is_ascii() { Class::Ascii(*ch) } else { Class::None }),
+            InChar::Name(n) => {
+                let class = match n.as_str() {
+                    "em" => Class::Named("em"),
+                    "en" => Class::Named("en"),
+                    "oq" => Class::Named("oq"),
+                    "cq" => Class::Named("cq"),
+                    "lq" => Class::Named("lq"),
+                    "rq" => Class::Named("rq"),
+                    _ => Class::None,
+                };
+                (f.lookup_name(n)?, class)
+            }
+        };
+        Some(PGlyph {
+            font: st.font,
+            size: st.size,
+            glyph: idx,
+            w: scale(f.glyphs[idx].width, st.size),
+            class,
+        })
+    }
+
+    fn hyphen(&self, st: Style) -> Option<PGlyph> {
+        self.glyph(st, &InChar::Name("hy".into()))
+            .or_else(|| self.glyph(st, &InChar::Char('-')))
+    }
+
+    pub fn space_width(&self, st: Style) -> i32 {
+        scale(self.fonts[st.font].space_width, st.size)
+    }
+}
+
+/// collects the items of one paragraph
+pub struct ParaBuilder<'a> {
+    fonts: &'a Fonts,
+    hyph: Option<&'a Hyphenator>,
+    pub items: Vec<Item>,
+    word: Vec<(InChar, Style)>,
+    pub warnings: Vec<String>,
+}
+
+fn is_letter(c: &InChar) -> bool {
+    matches!(c, InChar::Char(ch) if ch.is_alphabetic())
+}
+
+fn breaks_after(c: &InChar) -> bool {
+    match c {
+        InChar::Char('-') => true,
+        InChar::Name(n) => n == "em" || n == "hy",
+        _ => false,
+    }
+}
+
+const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
+
+impl<'a> ParaBuilder<'a> {
+    pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), warnings: Vec::new() }
+    }
+
+    pub fn push_char(&mut self, c: InChar, st: Style) {
+        self.word.push((c, st));
+    }
+
+    pub fn push_space(&mut self, st: Style) {
+        self.flush_word();
+        if self.items.is_empty() || matches!(self.items.last(), Some(Item::Space(_))) {
+            return;
+        }
+        self.items.push(Item::Space(self.fonts.space_width(st)));
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.word.is_empty()
+    }
+
+    pub fn finish(mut self) -> (Vec<Item>, Vec<String>) {
+        self.flush_word();
+        while matches!(self.items.last(), Some(Item::Space(_))) {
+            self.items.pop();
+        }
+        (self.items, self.warnings)
+    }
+
+    /// hyphenation points of the current word, as char indices
+    fn hyphen_points(&self) -> Vec<usize> {
+        let Some(h) = self.hyph else { return Vec::new() };
+        let w = &self.word;
+        let first = w.iter().position(|(c, _)| is_letter(c));
+        let last = w.iter().rposition(|(c, _)| is_letter(c));
+        let (Some(a), Some(b)) = (first, last) else { return Vec::new() };
+        // only words of the form punct* letters punct*
+        if !w[a..=b].iter().all(|(c, _)| is_letter(c)) {
+            return Vec::new();
+        }
+        if w[..a].iter().chain(&w[b + 1..]).any(|(c, _)| breaks_after(c)) {
+            return Vec::new();
+        }
+        let core: String = w[a..=b]
+            .iter()
+            .map(|(c, _)| if let InChar::Char(ch) = c { *ch } else { ' ' })
+            .collect();
+        h.hyphenate(&core).into_iter().map(|k| a + k).collect()
+    }
+
+    fn flush_word(&mut self) {
+        if self.word.is_empty() {
+            return;
+        }
+        let points = self.hyphen_points();
+        let word = std::mem::take(&mut self.word);
+        let mut prev: Option<PGlyph> = None;
+        let mut i = 0;
+        while i < word.len() {
+            let (c, st) = &word[i];
+            if i > 0 && points.contains(&i) {
+                let hy_style = word[i - 1].1;
+                self.items.push(Item::Disc(self.fonts.hyphen(hy_style)));
+                prev = None;
+            }
+            // ligatures (not across a hyphenation point or style change)
+            let mut glyph = None;
+            let mut consumed = 1;
+            if *c == InChar::Char('f') {
+                for lig in LIGATURES {
+                    let n = lig.len();
+                    if i + n > word.len() {
+                        continue;
+                    }
+                    let matches = lig.chars().enumerate().all(|(k, lc)| {
+                        word[i + k].0 == InChar::Char(lc) && word[i + k].1 == *st
+                    });
+                    let crosses = (i + 1..i + n).any(|p| points.contains(&p));
+                    if matches && !crosses && self.fonts.fonts[st.font].has_ligature(lig) {
+                        if let Some(g) = self.fonts.glyph(*st, &InChar::Name(lig.into())) {
+                            glyph = Some(PGlyph { class: Class::None, ..g });
+                            consumed = n;
+                            break;
+                        }
+                    }
+                }
+            }
+            let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
+            match glyph {
+                Some(g) => {
+                    if let Some(p) = &prev {
+                        if p.font == g.font && p.size == g.size {
+                            let k = self.fonts.fonts[g.font].kern(p.glyph, g.glyph);
+                            if k != 0 {
+                                self.items.push(Item::Kern(scale(k, g.size)));
+                            }
+                        }
+                    }
+                    self.items.push(Item::G(g.clone()));
+                    prev = Some(g);
+                }
+                None => {
+                    self.warnings.push(format!("no glyph for {c:?} in {}", self.fonts.fonts[st.font].name));
+                }
+            }
+            i += consumed;
+            if breaks_after(c) && i < word.len() {
+                self.items.push(Item::Disc(None));
+                prev = None;
+            }
+        }
+    }
+}
+
+// ---- protrusion tables, copied from troff-kp (env.cpp) ----
+
+fn right_protrusion_permille(c: Class) -> i32 {
+    match c {
+        Class::Ascii(ch) => match ch {
+            '.' => 700,
+            ',' | ':' => 500,
+            ';' => 300,
+            '!' | '?' => 100,
+            '\'' => 400,
+            '"' => 300,
+            ')' => 200,
+            '{' => 200,
+            '}' => 400,
+            '<' => 100,
+            '>' => 200,
+            'A' | 'F' | 'K' | 'L' | 'T' | 'V' | 'W' | 'X' | 'Y' | 'k' | 'r' | 'v' | 'w' | 'x'
+            | 'y' | 'O' => 50,
+            'Q' => 70,
+            _ => 0,
+        },
+        Class::Named("em") => 150,
+        Class::Named("en") => 200,
+        Class::Named("oq") | Class::Named("cq") => 400,
+        Class::Named("lq") | Class::Named("rq") => 300,
+        _ => 0,
+    }
+}
+
+fn left_protrusion_permille(c: Class) -> i32 {
+    match c {
+        Class::Ascii(ch) => match ch {
+            '(' => 100,
+            '{' => 400,
+            '<' => 200,
+            '\'' => 300,
+            '"' => 300,
+            '}' => 200,
+            '>' => 100,
+            'A' | 'J' | 'T' | 'V' | 'W' | 'X' | 'Y' | 'v' | 'w' | 'x' | 'O' | 'C' | 'G' | 'Q' => 50,
+            _ => 0,
+        },
+        Class::Named("oq") | Class::Named("cq") | Class::Named("lq") | Class::Named("rq") => 300,
+        _ => 0,
+    }
+}
+
+fn permille(w: i32, p: i32) -> i32 {
+    // troff's scale(): rounded
+    ((i64::from(w) * i64::from(p) + 500) / 1000) as i32
+}
+
+const KP_HYPHEN_PROTRUSION_PERMILLE: i32 = 500;
+
+/// a set line: glyphs with x offsets relative to the line's start
+#[derive(Debug, Clone)]
+pub struct Line {
+    /// x of the line start relative to the left margin (indent minus left protrusion)
+    pub x0: i32,
+    pub glyphs: Vec<(i32, PGlyph)>,
+    pub width: i32,
+}
+
+struct Bp {
+    /// item index
+    p: usize,
+    space: bool,
+    sw: i32,
+    hy: Option<PGlyph>,
+    rp: i32,
+}
+
+pub struct Breaker {
+    /// alternates the end from which spare space is handed out, like
+    /// troff's static `do_reverse_node_list`
+    reverse: bool,
+    pub line_penalty: i64,
+}
+
+impl Default for Breaker {
+    fn default() -> Self {
+        Breaker { reverse: false, line_penalty: 10 }
+    }
+}
+
+impl Breaker {
+    /// break `items` into lines. `first` = (number of lines, their indent)
+    /// set at a narrower width; the rest is set at `line_length` with
+    /// `indent`.
+    pub fn break_paragraph(
+        &mut self,
+        items: &[Item],
+        line_length: i32,
+        indent: i32,
+        first: (usize, i32),
+    ) -> Vec<Line> {
+        let mut out = Vec::new();
+        let mut start = 0;
+        let (mut narrow, first_indent) = first;
+        while start < items.len() {
+            let (ind, limit) = if narrow > 0 { (first_indent, narrow) } else { (indent, usize::MAX) };
+            let tlen = line_length - ind;
+            let (lines, next) = self.epoch(items, start, tlen, ind, limit);
+            out.extend(lines);
+            start = next;
+            narrow = 0;
+        }
+        out
+    }
+
+    /// one DP run over items[start..]; emits at most `limit` lines and
+    /// returns them with the item index where the rest starts
+    fn epoch(&mut self, items: &[Item], start: usize, tlen: i32, indent: i32, limit: usize) -> (Vec<Line>, usize) {
+        let it = &items[start..];
+        // prefix widths / space counts
+        let mut w = vec![0i32; it.len() + 1];
+        let mut s = vec![0usize; it.len() + 1];
+        for (k, item) in it.iter().enumerate() {
+            w[k + 1] = w[k] + item.width();
+            s[k + 1] = s[k] + usize::from(matches!(item, Item::Space(_)));
+        }
+        let mut bps: Vec<Bp> = Vec::new();
+        for (k, item) in it.iter().enumerate() {
+            match item {
+                Item::Space(sw) => {
+                    let last = it[..k].iter().rev().find_map(|x| if let Item::G(g) = x { Some(g) } else { None });
+                    let rp = last.map_or(0, |g| permille(g.w, right_protrusion_permille(g.class)));
+                    bps.push(Bp { p: k, space: true, sw: *sw, hy: None, rp });
+                }
+                Item::Disc(hy) => {
+                    let rp = hy.as_ref().map_or_else(
+                        || {
+                            let last = it[..k].iter().rev().find_map(|x| if let Item::G(g) = x { Some(g) } else { None });
+                            last.map_or(0, |g| permille(g.w, right_protrusion_permille(g.class)))
+                        },
+                        |g| permille(g.w, KP_HYPHEN_PROTRUSION_PERMILLE),
+                    );
+                    bps.push(Bp { p: k, space: false, sw: 0, hy: hy.clone(), rp });
+                }
+                _ => {}
+            }
+        }
+        let n = bps.len();
+        let total_w = w[it.len()];
+        let total_s = s[it.len()];
+        let start_of = |i: usize| -> (i32, usize) {
+            // natural width before line start, spaces before line start
+            if i == 0 {
+                (0, 0)
+            } else {
+                let b = &bps[i - 1];
+                (w[b.p] + if b.space { b.sw } else { 0 }, s[b.p] + usize::from(b.space))
+            }
+        };
+        const INF: i64 = 10_000_000_000;
+        let mut best = vec![INF; n + 2];
+        let mut prev = vec![usize::MAX; n + 2];
+        best[0] = 0;
+        let pen = self.line_penalty;
+        for j in 1..=n + 1 {
+            for i in 0..j {
+                if best[i] >= INF {
+                    continue;
+                }
+                let (w0, s0) = start_of(i);
+                let (nat, nsp) = if j == n + 1 {
+                    (total_w - w0, total_s as i64 - s0 as i64)
+                } else {
+                    let b = &bps[j - 1];
+                    let hw = b.hy.as_ref().map_or(0, |g| g.w);
+                    (w[b.p] + hw - w0 - b.rp, s[b.p] as i64 - s0 as i64)
+                };
+                if nsp < 0 || nat <= 0 {
+                    continue;
+                }
+                let cost = if nat > tlen {
+                    if nsp == 0 {
+                        let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
+                        f * f + pen * pen + 100_000_000
+                    } else {
+                        INF
+                    }
+                } else if j == n + 1 {
+                    0
+                } else {
+                    let f = if tlen > 0 { i64::from(tlen - nat) * 10000 / i64::from(tlen) } else { 10000 };
+                    if nsp == 0 { f * f + pen * pen } else { f * f / nsp + pen * pen }
+                };
+                if best[i] + cost < best[j] {
+                    best[j] = best[i] + cost;
+                    prev[j] = i;
+                }
+            }
+        }
+        // traceback
+        let mut chosen = Vec::new();
+        let mut cur = n + 1;
+        while cur > 0 && cur != usize::MAX {
+            cur = prev[cur];
+            if cur > 0 && cur != usize::MAX {
+                chosen.push(cur);
+            }
+        }
+        chosen.reverse();
+        chosen.push(n + 1);
+
+        let mut lines = Vec::new();
+        let mut from_item = 0usize;
+        let mut prev_i = 0usize;
+        for &j in &chosen {
+            if lines.len() == limit {
+                return (lines, start + from_item);
+            }
+            let last = j == n + 1;
+            let to_item = if last { it.len() } else { bps[j - 1].p };
+            let mut glyphs = Vec::new();
+            let mut spaces = Vec::new();
+            let mut x = 0;
+            for item in &it[from_item..to_item] {
+                match item {
+                    Item::G(g) => {
+                        glyphs.push((x, g.clone()));
+                        x += g.w;
+                    }
+                    Item::Kern(k) => x += k,
+                    Item::Space(sw) => {
+                        spaces.push((glyphs.len(), *sw));
+                        x += sw;
+                    }
+                    Item::Disc(_) => {}
+                }
+            }
+            let (rp, hy) = if last { (0, None) } else { (bps[j - 1].rp, bps[j - 1].hy.clone()) };
+            if let Some(h) = hy {
+                glyphs.push((x, h.clone()));
+                x += h.w;
+            }
+            let pre_w = x;
+            let nsp = spaces.len();
+            let lp = glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class)));
+            let mut width = pre_w;
+            if !last && nsp > 0 {
+                let extra = tlen - (pre_w - rp) + lp;
+                if extra > 0 {
+                    let add = self.distribute(nsp, extra);
+                    // shift glyphs after each space
+                    let mut shift = 0;
+                    let mut sp = 0;
+                    for (gi, g) in glyphs.iter_mut().enumerate() {
+                        while sp < spaces.len() && spaces[sp].0 == gi {
+                            shift += add[sp];
+                            sp += 1;
+                        }
+                        g.0 += shift;
+                    }
+                    width = pre_w + extra;
+                }
+            }
+            lines.push(Line { x0: indent - lp, glyphs, width });
+            prev_i = j;
+            from_item = if last { it.len() } else { bps[j - 1].p + 1 };
+        }
+        let _ = prev_i;
+        (lines, start + it.len())
+    }
+
+    /// troff's distribute_space()/space_node::spread_space(): returns the
+    /// extra width per space, in line order
+    fn distribute(&mut self, nsp: usize, desired: i32) -> Vec<i32> {
+        let mut add = vec![0; nsp];
+        let mut n = nsp as i32;
+        let mut d = desired;
+        // troff keeps the line in reverse order; not reversing means the
+        // rightmost space is visited first
+        let order: Vec<usize> = if self.reverse { (0..nsp).collect() } else { (0..nsp).rev().collect() };
+        for k in order {
+            if n == 1 {
+                add[k] = d;
+                d = 0;
+            } else {
+                let e = d / n;
+                d -= e;
+                add[k] = e;
+            }
+            n -= 1;
+        }
+        self.reverse = !self.reverse;
+        add
+    }
+}

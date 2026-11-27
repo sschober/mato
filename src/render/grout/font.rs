@@ -1,0 +1,238 @@
+//! groff font description files (groff_font(5)) for the `pdf` device.
+//!
+//! We read the same files troff reads, so widths, kerning and ligatures
+//! are identical to what troff-kp computes.
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+/// one entry of the `charset` section
+#[derive(Debug, Clone)]
+pub struct Glyph {
+    /// width at `unitwidth` (1000 for devpdf)
+    pub width: i32,
+    /// the name used to address this glyph in grout (`t` for one-char
+    /// names, `C<name>` otherwise)
+    pub name: String,
+}
+
+#[derive(Debug)]
+pub struct Font {
+    pub name: String,
+    pub space_width: i32,
+    pub ligatures: Vec<String>,
+    pub glyphs: Vec<Glyph>,
+    by_name: HashMap<String, usize>,
+    by_ps: HashMap<String, usize>,
+    by_uni: HashMap<u32, usize>,
+    kern: HashMap<(usize, usize), i32>,
+}
+
+/// devpdf `unitwidth`
+pub const UNITWIDTH: i64 = 1000;
+
+/// scale a width given at `unitwidth` to basic units at `size` (scaled points)
+pub fn scale(w: i32, size: i32) -> i32 {
+    // troff: font::scale() rounds to nearest
+    let v = i64::from(w) * i64::from(size);
+    ((v + UNITWIDTH / 2) / UNITWIDTH) as i32
+}
+
+pub fn font_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(p) = std::env::var("GROFF_FONT_PATH") {
+        dirs.extend(p.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
+    }
+    for d in [
+        "/usr/local/share/groff/site-font",
+        "/usr/share/groff/current/font",
+        "/usr/share/groff/site-font",
+    ] {
+        dirs.push(PathBuf::from(d));
+    }
+    dirs
+}
+
+impl Font {
+    pub fn load(name: &str) -> Result<Font, String> {
+        for d in font_dirs() {
+            let p = d.join("devpdf").join(name);
+            if let Ok(bytes) = fs::read(&p) {
+                // font files are ASCII; be lenient anyway
+                let text = String::from_utf8_lossy(&bytes);
+                return Ok(Font::parse(name, &text));
+            }
+        }
+        Err(format!("font '{name}' not found in devpdf of {:?}", font_dirs()))
+    }
+
+    pub fn parse(name: &str, text: &str) -> Font {
+        let mut f = Font {
+            name: name.to_string(),
+            space_width: 0,
+            ligatures: Vec::new(),
+            glyphs: Vec::new(),
+            by_name: HashMap::new(),
+            by_ps: HashMap::new(),
+            by_uni: HashMap::new(),
+            kern: HashMap::new(),
+        };
+        let mut raw_kerns: Vec<(String, String, i32)> = Vec::new();
+        #[derive(PartialEq)]
+        enum Sec {
+            Head,
+            Kern,
+            Chars,
+        }
+        let mut sec = Sec::Head;
+        for line in text.lines() {
+            let l = line.trim_end();
+            if l.starts_with('#') || l.is_empty() {
+                continue;
+            }
+            match l {
+                "kernpairs" => {
+                    sec = Sec::Kern;
+                    continue;
+                }
+                "charset" => {
+                    sec = Sec::Chars;
+                    continue;
+                }
+                _ => {}
+            }
+            match sec {
+                Sec::Head => {
+                    let mut it = l.split_whitespace();
+                    match it.next() {
+                        Some("spacewidth") => {
+                            f.space_width = it.next().and_then(|v| v.parse().ok()).unwrap_or(0)
+                        }
+                        Some("ligatures") => {
+                            f.ligatures = it.filter(|s| *s != "0").map(str::to_string).collect()
+                        }
+                        _ => {}
+                    }
+                }
+                Sec::Kern => {
+                    let mut it = l.split_whitespace();
+                    if let (Some(a), Some(b), Some(k)) = (it.next(), it.next(), it.next()) {
+                        if let Ok(k) = k.parse() {
+                            raw_kerns.push((a.to_string(), b.to_string(), k));
+                        }
+                    }
+                }
+                Sec::Chars => {
+                    let cols: Vec<&str> = l.split('\t').collect();
+                    if cols.len() < 2 {
+                        continue;
+                    }
+                    let gname = cols[0].to_string();
+                    if cols[1] == "\"" {
+                        // ditto: alias of the previous glyph
+                        if let Some(last) = f.glyphs.len().checked_sub(1) {
+                            f.by_name.insert(gname, last);
+                        }
+                        continue;
+                    }
+                    let width: i32 = cols[1]
+                        .split(',')
+                        .next()
+                        .and_then(|w| w.parse().ok())
+                        .unwrap_or(0);
+                    let ps = cols.get(4).map(|s| s.to_string());
+                    let uni = l
+                        .split("-- ")
+                        .nth(1)
+                        .and_then(|u| u32::from_str_radix(u.split_whitespace().next()?, 16).ok());
+                    let emit_name = if gname == "---" {
+                        ps.clone().unwrap_or_default()
+                    } else {
+                        gname.clone()
+                    };
+                    let idx = f.glyphs.len();
+                    f.glyphs.push(Glyph { width, name: emit_name });
+                    if gname != "---" {
+                        f.by_name.insert(gname, idx);
+                    }
+                    if let Some(ps) = ps {
+                        f.by_ps.entry(ps).or_insert(idx);
+                    }
+                    if let Some(u) = uni {
+                        f.by_uni.entry(u).or_insert(idx);
+                    }
+                }
+            }
+        }
+        for (a, b, k) in raw_kerns {
+            if let (Some(ia), Some(ib)) = (f.lookup_name(&a), f.lookup_name(&b)) {
+                f.kern.insert((ia, ib), k);
+            }
+        }
+        f
+    }
+
+    /// look up a groff glyph name (`a`, `:a`, `em`, `one.oldstyle`, `u00E4`)
+    pub fn lookup_name(&self, n: &str) -> Option<usize> {
+        if let Some(&i) = self.by_name.get(n) {
+            return Some(i);
+        }
+        if let Some(&i) = self.by_ps.get(n) {
+            return Some(i);
+        }
+        if let Some(hex) = n.strip_prefix('u') {
+            if hex.len() >= 4 && !hex.contains('_') {
+                if let Ok(u) = u32::from_str_radix(hex, 16) {
+                    return self.by_uni.get(&u).copied();
+                }
+            }
+        }
+        None
+    }
+
+    /// look up an input character
+    pub fn lookup_char(&self, c: char) -> Option<usize> {
+        if c.is_ascii_graphic() {
+            if let Some(&i) = self.by_name.get(c.encode_utf8(&mut [0; 4]) as &str) {
+                return Some(i);
+            }
+        }
+        self.by_uni.get(&(c as u32)).copied()
+    }
+
+    pub fn kern(&self, a: usize, b: usize) -> i32 {
+        self.kern.get(&(a, b)).copied().unwrap_or(0)
+    }
+
+    pub fn has_ligature(&self, l: &str) -> bool {
+        self.ligatures.iter().any(|x| x == l)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "name TestR\nspacewidth 198\nligatures fi fl 0\nkernpairs\nT a -40\nT u00E4 -30\ncharset\nspace\t198\t0\t32\tspace\na\t466,464,12\t0\t97\ta\t-- 0061\nT\t500\t2\t84\tT\t-- 0054\nhy\t380\t0\t45\thyphen\t-- 002D\n-\t\"\n:a\t466\t2\t228\tadieresis\t-- 00E4\nfi\t587\t2\t140\tfi\t-- FB01\n---\t510,507,7\t0\t384\ta.sc\n";
+
+    #[test]
+    fn parses_charset_aliases_and_kerns() {
+        let f = Font::parse("TestR", SAMPLE);
+        assert_eq!(f.space_width, 198);
+        assert!(f.has_ligature("fi"));
+        let a = f.lookup_char('a').unwrap();
+        let t = f.lookup_char('T').unwrap();
+        let ae = f.lookup_char('ä').unwrap();
+        assert_eq!(f.glyphs[ae].name, ":a");
+        assert_eq!(f.kern(t, a), -40);
+        assert_eq!(f.kern(t, ae), -30);
+        assert_eq!(f.lookup_char('-'), f.lookup_name("hy"));
+        assert_eq!(f.glyphs[f.lookup_name("a.sc").unwrap()].name, "a.sc");
+    }
+
+    #[test]
+    fn scales_like_troff() {
+        assert_eq!(scale(198, 11000), 2178);
+        assert_eq!(scale(466, 11000), 5126);
+    }
+}
