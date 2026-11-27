@@ -1,10 +1,14 @@
 //! matogrout: typeset a mato markdown file directly to groff
 //! intermediate output (grout), without troff/mom.
 //!
-//! usage: matogrout <file.md> [-o out.pdf]
+//! usage: matogrout <file.md> [-o out.pdf] [--preamble file.mom | --no-preamble]
 //!
 //! without -o the grout goes to stdout; with -o it is piped through
 //! gropdf_zig (or gropdf) into the given PDF file.
+//!
+//! The page setup (paper, margins, fonts, sizes, colors) comes from the
+//! same `preamble.mom` the groff back-end uses: next to the input file,
+//! else ~/.config/mato/preamble.mom, else the diary's built-in setup.
 use std::env;
 use std::fs;
 use std::io::Write;
@@ -18,12 +22,16 @@ fn main() -> std::io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let mut input = None;
     let mut pdf_out = None;
+    let mut preamble_file = None;
+    let mut no_preamble = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => pdf_out = it.next().cloned(),
+            "--preamble" => preamble_file = it.next().cloned(),
+            "--no-preamble" => no_preamble = true,
             "-h" | "--help" => {
-                println!("usage: matogrout <file.md> [-o out.pdf]");
+                println!("usage: matogrout <file.md> [-o out.pdf] [--preamble file.mom | --no-preamble]");
                 return Ok(());
             }
             _ => input = Some(a.clone()),
@@ -34,8 +42,25 @@ fn main() -> std::io::Result<()> {
     let mut config = Config::default();
     config.source_file = input.clone();
     config.lang = "den".into();
+    config.skip_preamble = no_preamble;
+    let text_preamble = match &preamble_file {
+        Some(f) => fs::read_to_string(f).unwrap_or_else(|e| die!("cannot read preamble '{f}': {e}")),
+        None => mato::locate_and_load_preamble(&config, "preamble.mom", ""),
+    };
+    let style = if text_preamble.trim().is_empty() {
+        grout::PageStyle::diary()
+    } else {
+        let setup = grout::preamble::parse(&text_preamble);
+        for w in &setup.warnings {
+            eprintln!("matogrout: {w}");
+        }
+        if let Some(l) = setup.lang {
+            config.lang = l;
+        }
+        setup.style
+    };
     let mut chain = create_default_chain(&config, true);
-    let renderer = grout::new(grout::PageStyle::diary()).unwrap_or_else(|e| die!("{e}"));
+    let renderer = grout::new(style).unwrap_or_else(|e| die!("{e}"));
     let mut render: Box<dyn Render + '_> = Box::new(renderer);
     let text = read_input(&input);
     let out = transform(&mut render, &mut chain, &config, &text);

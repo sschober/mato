@@ -41,6 +41,25 @@ The `groff` back-end has a default preamble
 standard styles. Settings therein can be overwritten by placing a
 `preamble.mom` file next to your markdown file.
 
+`matogrout` (the grout back-end, no troff) reads the same
+`preamble.mom` (next to the input, else `~/.config/mato/preamble.mom`;
+`--preamble FILE` / `--no-preamble` override) and understands the mom
+macros that shape its layout:
+
+| Macro | Effect |
+|-------|--------|
+| `.PAPER A4` / `.PAGEWIDTH` / `.PAGELENGTH` | paper size (all mom paper names) |
+| `.PAGE w l left right top bottom`, `.L_MARGIN`, `.R_MARGIN`, `.T_MARGIN`, `.B_MARGIN`, `.LINE_LENGTH` | margins |
+| `.FAMILY`, `.PT_SIZE`, `.AUTOLEAD`, `.LS` | text font family (`<fam>R/I/B/BI`), size, leading (stretched to fill the page like mom's TYPESET) |
+| `.CODE_FAMILY` / `.CODE_FONT`, `.CODE_SIZE` | code font, size in percent |
+| `.MN_INIT FONTSTYLE f SIZE ±n L_WIDTH w GUTTER g` | margin notes and chapter marks |
+| `.HEADING_STYLE n [CAPS\|NO_CAPS] FONT R\|I\|B\|BI SIZE ±n` | headings |
+| `.PARA_INDENT`, `.NEWCOLOR name RGB #rrggbb`, `.hla`, `.hpf` | indent, colors, hyphenation |
+
+Other macros are reported and ignored. Without any preamble the diary
+setup is used (A5, Alegreya 11pt). Fonts must exist as groff `devpdf`
+font descriptions.
+
 ## Build and run
 
 To test `matopdf`, the `groff` based transformer, use:
@@ -84,6 +103,7 @@ If fonts are missing, run `mato-install-fonts.sh` to install them.
 |--------|-------------|
 | `matopdf` | Transforms a markdown file into a PDF |
 | `matogro` | Renders markdown to groff/mom source (stdout), similar to groff's `-T` interface |
+| `matogrout` | Typesets markdown itself (no troff) to grout, `-o x.pdf` via gropdf_zig |
 | `matofmt` | Formats/normalises a markdown file |
 | `matoedit` | WYSIWYG editing orchestrator — opens editor and live PDF preview side by side |
 | `matochk` | Checks that groff and required fonts are installed |

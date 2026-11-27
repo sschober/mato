@@ -3,12 +3,13 @@
 //! intermediate output (groff_out(5)), which gropdf / gropdf_zig turn
 //! into PDF. No troff, no mom involved.
 //!
-//! The geometry mirrors what mom does with the diary preamble (A5,
-//! Alegreya 11pt): every line sits on a baseline grid of `leading`,
-//! starting one leading below the top margin.
+//! The page setup comes from the mom preamble (see `preamble`); without
+//! one it is the diary's (A5, Alegreya 11pt). Every line sits on a
+//! baseline grid of `leading`, starting one leading below the top margin.
 pub mod font;
 pub mod hyph;
 pub mod para;
+pub mod preamble;
 
 use std::fmt::Write as _;
 
@@ -33,6 +34,29 @@ pub struct PageStyle {
     pub para_indent: i32,
     pub family: String,
     pub hyphenation_file: Option<String>,
+    /// font for code (groff font name, e.g. `IosevkaCurlySlabR`)
+    pub code_font: String,
+    /// code size in percent of the text size
+    pub code_size: i32,
+    /// font of margin notes and chapter marks
+    pub note_font: String,
+    /// margin note size relative to the text size
+    pub note_size: i32,
+    pub note_width: i32,
+    pub note_gutter: i32,
+    /// mato heading levels 0..2 (mom's HEADING 1..3)
+    pub headings: [HeadingStyle; 3],
+    /// named colors (`.NEWCOLOR`), 16 bit RGB
+    pub colors: Vec<(String, (u16, u16, u16))>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HeadingStyle {
+    pub face: Face,
+    /// size relative to the text size
+    pub size: i32,
+    pub caps: bool,
+    pub tracking: i32,
 }
 
 impl PageStyle {
@@ -52,7 +76,52 @@ impl PageStyle {
             para_indent: 16_500,
             family: "Alegreya".into(),
             hyphenation_file: Some("hyphen.den".into()),
+            code_font: "IosevkaCurlySlabR".into(),
+            code_size: 80,
+            note_font: "GrenzeGothisch".into(),
+            note_size: -PT,
+            note_width: 48 * PT,
+            note_gutter: 11 * PT,
+            headings: [
+                HeadingStyle { face: Face::R, size: -PT, caps: true, tracking: 0 },
+                HeadingStyle { face: Face::B, size: -4 * PT, caps: true, tracking: 2 * PT },
+                HeadingStyle { face: Face::I, size: -PT, caps: false, tracking: 0 },
+            ],
+            colors: [
+                ("grey", "dddddd"),
+                ("darkgrey", "888888"),
+                ("lightgrey", "eeeeee"),
+                ("mato_dark_red", "A62E44"),
+                ("mdr", "A62E44"),
+                ("mato_dark_blue", "127CA6"),
+                ("mdb", "127CA6"),
+                ("mato_dark_green", "86A614"),
+                ("mdg", "86A614"),
+                ("mato_dark_yellow", "D99518"),
+                ("mdy", "D99518"),
+                ("mato_dark_brown", "A67449"),
+            ]
+            .iter()
+            .map(|(n, h)| (n.to_string(), hex_rgb(h)))
+            .collect(),
         }
+    }
+
+    /// a named color: the preamble's, or groff's basic ones
+    fn color(&self, name: &str) -> Option<(u16, u16, u16)> {
+        if let Some((_, c)) = self.colors.iter().find(|(n, _)| n == name) {
+            return Some(*c);
+        }
+        match name {
+            "red" => Some(hex_rgb("ff0000")),
+            "black" => Some(hex_rgb("000000")),
+            _ => None,
+        }
+    }
+
+    /// line spacing of margin notes: their size (2pt below MN_INIT's) + 2pt
+    fn mn_lead(&self) -> i32 {
+        self.size + self.note_size
     }
 
     pub fn line_length(&self) -> i32 {
@@ -73,7 +142,7 @@ impl PageStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Face {
+pub enum Face {
     R,
     I,
     B,
@@ -85,23 +154,9 @@ enum Face {
 const F_R: usize = 0;
 const F_GOTHIC: usize = 5;
 
-/// mato's named colors (preamble.mom), as 16 bit RGB
-fn color(name: &str) -> Option<(u16, u16, u16)> {
-    let hex = match name {
-        "mdr" | "mato_dark_red" => "A62E44",
-        "mdb" | "mato_dark_blue" => "127CA6",
-        "mdg" | "mato_dark_green" => "86A614",
-        "mdy" | "mato_dark_yellow" => "D99518",
-        "mato_dark_brown" => "A67449",
-        "grey" => "dddddd",
-        "darkgrey" => "888888",
-        "lightgrey" => "eeeeee",
-        "red" => "ff0000",
-        "black" => "000000",
-        _ => return None,
-    };
+fn hex_rgb(hex: &str) -> (u16, u16, u16) {
     let c = |i: usize| u16::from_str_radix(&hex[i..i + 2], 16).unwrap() * 257;
-    Some((c(0), c(2), c(4)))
+    (c(0), c(2), c(4))
 }
 
 struct DropCap {
@@ -133,8 +188,8 @@ pub struct Renderer {
 pub fn new(style: PageStyle) -> Result<Renderer, String> {
     let fam = &style.family;
     let mut font_names: Vec<String> = ["R", "I", "B", "BI"].iter().map(|s| format!("{fam}{s}")).collect();
-    font_names.push("IosevkaCurlySlabR".into());
-    font_names.push("GrenzeGothisch".into());
+    font_names.push(style.code_font.clone());
+    font_names.push(style.note_font.clone());
     let fonts = Fonts::new(&font_names)?;
     let hyph = match &style.hyphenation_file {
         Some(f) => Some(Hyphenator::load(f)?),
@@ -267,7 +322,7 @@ impl<'a> Collector<'a> {
             Face::Code => 4,
             Face::Gothic => F_GOTHIC,
         };
-        let size = if face == Face::Code { size * 80 / 100 } else { size };
+        let size = if face == Face::Code { size * self.r.style.code_size / 100 } else { size };
         Style { font, size }
     }
 
@@ -387,7 +442,7 @@ impl<'a> Collector<'a> {
             Tree::Heading(b, level, _name) if *level >= 3 => {
                 // mom.rs: .SPACE -1v / .MN LEFT / text / .MN OFF
                 self.end_para();
-                let items = self.sub_items(b, Face::Gothic, size - PT, Vec::new(), (3, 3));
+                let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size, Vec::new(), (3, 3));
                 self.blocks.push(Block::LeftNote { items });
                 self.skip_vspace = true;
             }
@@ -396,11 +451,8 @@ impl<'a> Collector<'a> {
                 // mato level n is mom's HEADING n+1 (see groff/mom.rs);
                 // styles as in the diary preamble's HEADING_STYLE lines.
                 // level 3 (a left margin note in mom) is not handled yet.
-                let (hface, hsize, caps, tracking) = match level {
-                    0 => (Face::R, size - PT, true, 0),
-                    1 => (Face::B, size - 4 * PT, true, 2 * PT),
-                    _ => (Face::I, size - PT, false, 0),
-                };
+                let h = &self.r.style.headings[(*level as usize).min(2)];
+                let (hface, hsize, caps, tracking) = (h.face, size + h.size, h.caps, h.tracking);
                 let mut sub = Collector::new(self.r);
                 sub.caps = caps;
                 let mut pb = ParaBuilder::new(&self.r.fonts, None);
@@ -436,7 +488,7 @@ impl<'a> Collector<'a> {
                 // .MN RIGHT (MN_INIT SIZE -1) then .PT_SIZE -2
                 // mom's own environment hyphenates with .hy 14: no break
                 // after the first or before the last two letters
-                let items = self.sub_items(b, Face::Gothic, size - 3 * PT, Vec::new(), (3, 3));
+                let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size - 2 * PT, Vec::new(), (3, 3));
                 self.notes.push(items);
                 // mato emits the note on lines of its own, so the newline
                 // after .MN OFF separates the words around it
@@ -485,10 +537,6 @@ enum Mark {
 const FN_LEAD: i32 = 11 * PT;
 const FN_GAP: i32 = 3250;
 const FN_RULE: i32 = 48 * PT;
-/// margin notes: MN_INIT ... L_WIDTH 4P, 11pt gutter, size + 2pt lead
-const MN_WIDTH: i32 = 48 * PT;
-const MN_GUTTER: i32 = 11 * PT;
-const MN_LEAD: i32 = 10 * PT;
 
 struct Pages<'s> {
     s: &'s PageStyle,
@@ -558,7 +606,7 @@ impl Pages<'_> {
         let limit = if self.notes.is_empty() {
             self.s.paper_height - self.s.bottom
         } else {
-            self.rule_y(self.notes.len()) - MN_LEAD
+            self.rule_y(self.notes.len()) - self.s.mn_lead()
         };
         let mut carry = Vec::new();
         for (y, x, l) in std::mem::take(&mut self.margin) {
@@ -585,7 +633,7 @@ impl Pages<'_> {
         // continued margin notes start one note line below the top margin
         let mut y = self.s.grid(0) - self.s.leading;
         for (_, x, l) in carry {
-            y += MN_LEAD;
+            y += self.s.mn_lead();
             self.margin.push((y, x, l));
         }
     }
@@ -691,9 +739,9 @@ impl Renderer {
                         p.new_page();
                         note_n = p.n + 1;
                     }
-                    for (i, l) in breaker.break_ragged(items, MN_WIDTH).into_iter().enumerate() {
+                    for (i, l) in breaker.break_ragged(items, s.note_width).into_iter().enumerate() {
                         let n = note_n + i as i32;
-                        let x = s.left - MN_GUTTER - l.width;
+                        let x = s.left - s.note_gutter - l.width;
                         if n > lpp {
                             p.left_carry.push((x, l));
                         } else {
@@ -751,9 +799,9 @@ impl Renderer {
                         }
                         let mut y = s.grid(p.n) - s.leading;
                         for note in notes {
-                            for l in breaker.break_ragged(note, MN_WIDTH) {
-                                y += MN_LEAD;
-                                p.margin.push((y, s.left + ll + MN_GUTTER, l));
+                            for l in breaker.break_ragged(note, s.note_width) {
+                                y += s.mn_lead();
+                                p.margin.push((y, s.left + ll + s.note_gutter, l));
                             }
                         }
                         notes_end = Some((p.pages.len(), y));
@@ -799,19 +847,19 @@ impl Renderer {
                 Block::ChapterMark { text, color } => {
                     // mom: .MN RIGHT with PT_SIZE +48 in the right margin,
                     // plus a 500pt light grey watermark 15cm further down
-                    let col = color.as_deref().and_then(self::color);
+                    let col = color.as_deref().and_then(|c| s.color(c));
                     let anchor = s.grid(p.n - 1);
                     // MN_INIT SIZE -1, then PT_SIZE +48
-                    let size = s.size - PT + 48 * PT;
+                    let size = s.size + s.note_size + 48 * PT;
                     if let Some(l) = self.plain_line(text, Style { font: F_GOTHIC, size }) {
                         let y = anchor - s.leading + size + 2 * PT;
-                        p.page().push(Mark::Line { y, x: s.left + ll + MN_GUTTER, line: l, color: col });
+                        p.page().push(Mark::Line { y, x: s.left + ll + s.note_gutter, line: l, color: col });
                     }
                     if let Some(l) = self.plain_line(text, Style { font: F_R, size: 500 * PT }) {
                         // 15c, truncated to device units like troff does
                         let y = anchor + 15 * 72_000 * 100 / 254;
                         // drawn first, below the text
-                        p.page().insert(0, Mark::Line { y, x: s.left, line: l, color: self::color("lightgrey") });
+                        p.page().insert(0, Mark::Line { y, x: s.left, line: l, color: s.color("lightgrey") });
                     }
                 }
             }
@@ -1067,7 +1115,8 @@ mod tests {
 
     #[test]
     fn colors() {
-        assert_eq!(color("mdr"), Some((42662, 11822, 17476)));
-        assert_eq!(color("lightgrey"), Some((61166, 61166, 61166)));
+        let s = PageStyle::diary();
+        assert_eq!(s.color("mdr"), Some((42662, 11822, 17476)));
+        assert_eq!(s.color("lightgrey"), Some((61166, 61166, 61166)));
     }
 }
