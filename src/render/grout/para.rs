@@ -26,6 +26,8 @@ pub struct PGlyph {
     /// kern before this glyph; only used for the hyphen of a
     /// discretionary break, kerned against the letter before it
     pub pre_kern: i32,
+    /// letter spacing added before this glyph (0 at the start of a word)
+    pub track: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -102,6 +104,7 @@ impl Fonts {
             class,
             rise: 0,
             pre_kern: 0,
+            track: 0,
         })
     }
 
@@ -307,9 +310,10 @@ impl<'a> ParaBuilder<'a> {
             }
             let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
             match glyph {
-                Some(g) => {
+                Some(mut g) => {
                     if self.tracking != 0 && i > 0 {
                         self.items.push(Item::Kern(self.tracking));
+                        g.track = self.tracking;
                     }
                     if let Some(p) = &prev {
                         if p.font == g.font && p.size == g.size {

@@ -996,21 +996,38 @@ impl GroutWriter<'_> {
         let base = x + line.x0;
         let mut run = String::new();
         let mut run_end = i32::MIN;
+        // letter spacing of the current run (troff's `u` command), known
+        // from its second glyph
+        let mut track: Option<i32> = None;
+        // in a letter spaced line every word goes out as `u`, like troff
+        let line_track = line.glyphs.iter().map(|(_, g)| g.track).find(|&t| t != 0);
+        let flush = |o: &mut String, run: &mut String, track: &mut Option<i32>| {
+            if !run.is_empty() {
+                match track.take().or(line_track) {
+                    Some(t) if t != 0 => {
+                        let _ = writeln!(o, "u{t} {run}");
+                    }
+                    _ => {
+                        let _ = writeln!(o, "t{run}");
+                    }
+                }
+                run.clear();
+            }
+        };
         for (gx, g) in &line.glyphs {
             let gx = base + gx;
             let name = &self.r.fonts.fonts[g.font].glyphs[g.glyph].name;
             let simple = name.chars().count() == 1 && name.is_ascii();
             let change = g.font != self.font || g.size != self.size;
-            if !run.is_empty() && (gx != run_end || !simple || change) {
-                let _ = writeln!(o, "t{run}");
-                run.clear();
+            let continues = !run.is_empty() && gx == run_end + g.track && track.is_none_or(|t| t == g.track);
+            if !run.is_empty() && (!continues || !simple || change) {
+                flush(o, &mut run, &mut track);
+            } else if !run.is_empty() {
+                track = Some(g.track);
             }
             self.select(o, g.font, g.size);
             if g.rise != 0 {
-                if !run.is_empty() {
-                    let _ = writeln!(o, "t{run}");
-                    run.clear();
-                }
+                flush(o, &mut run, &mut track);
                 let cmd = if simple { "t" } else { "C" };
                 let _ = writeln!(o, "V{}\nH{gx}\n{cmd}{name}\nV{y}", y + g.rise);
                 run_end = i32::MIN;
@@ -1027,9 +1044,10 @@ impl GroutWriter<'_> {
                 run_end = i32::MIN;
             }
         }
-        if !run.is_empty() {
-            let _ = writeln!(o, "t{run}");
-        }
+        flush(o, &mut run, &mut track);
+        // like troff: end the output line (gropdf_zig only writes the
+        // pending text on a new line, not on a page change)
+        let _ = writeln!(o, "n0 0");
     }
 }
 
