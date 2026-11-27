@@ -16,7 +16,7 @@ use crate::syntax::Tree;
 use crate::Render;
 use font::Font;
 use hyph::Hyphenator;
-use para::{Breaker, Fonts, InChar, Item, Line, PGlyph, ParaBuilder, Style};
+use para::{Breaker, Fonts, InChar, Item, Line, PGlyph, ParaBuilder, Style, NOKERN, SHY};
 
 /// basic units per point (devpdf: res 72000 per inch)
 pub const PT: i32 = 1000;
@@ -65,8 +65,11 @@ impl PageStyle {
         self.top + n * self.leading
     }
 
+    /// last grid line of a page: troff springs the bottom trap only after
+    /// a line has passed it, so the line below the last one above the
+    /// bottom margin still goes on the page
     fn lines_per_page(&self) -> i32 {
-        (self.paper_height - self.bottom - self.top) / self.leading
+        (self.paper_height - self.bottom - self.top - 1) / self.leading + 1
     }
 }
 
@@ -161,7 +164,9 @@ fn literal_chars(s: &str) -> Vec<InChar> {
                 let name: String = it.by_ref().take(2).collect();
                 out.push(InChar::Name(name));
             }
-            Some('&') | Some('%') | Some(':') => {}
+            // \% marks the word's only allowed hyphenation points
+            Some('%') => out.push(InChar::Char(SHY)),
+            Some('&') | Some(':') => {}
             Some('-') => out.push(InChar::Name("mi".into())),
             Some('e') | Some('\\') => out.push(InChar::Char('\\')),
             Some('~') | Some(' ') => out.push(InChar::Char('\u{a0}')),
@@ -386,14 +391,24 @@ impl<'a> Collector<'a> {
                 // after the first or before the last two letters
                 let items = self.sub_items(b, Face::Gothic, size - 3 * PT, Vec::new(), (3, 3));
                 self.notes.push(items);
+                // mato emits the note on lines of its own, so the newline
+                // after .MN OFF separates the words around it
+                let st = self.style(face, size);
+                self.builder().push_space(st);
             }
             Tree::Quote(b) => {
                 // mom's smart quotes turn "..." into \(lq...\(rq
+                // and troff does not kern them with their neighbours
                 let st = self.style(face, size);
-                self.builder().push_char(InChar::Name("lq".into()), st);
+                let b2 = self.builder();
+                b2.push_char(InChar::Char(NOKERN), st);
+                b2.push_char(InChar::Name("lq".into()), st);
+                b2.push_char(InChar::Char(NOKERN), st);
                 self.walk(b, face, size);
-                let st = self.style(face, size);
-                self.builder().push_char(InChar::Name("rq".into()), st);
+                let b2 = self.builder();
+                b2.push_char(InChar::Char(NOKERN), st);
+                b2.push_char(InChar::Name("rq".into()), st);
+                b2.push_char(InChar::Char(NOKERN), st);
             }
             Tree::ChapterMark(b) => {
                 self.end_para();
@@ -437,6 +452,10 @@ struct Pages<'s> {
     top_n: i32,
     /// footnote lines collected for the current page
     notes: Vec<Line>,
+    /// right margin note lines of the current page (y, x, line); placed
+    /// when the page is finished, since lines below the bottom (or the
+    /// footnotes) continue at the top of the next page
+    margin: Vec<(i32, i32, Line)>,
 }
 
 impl Pages<'_> {
@@ -476,14 +495,48 @@ impl Pages<'_> {
         }
     }
 
+    /// place this page's margin note lines; returns those that do not fit
+    fn flush_margin(&mut self) -> Vec<(i32, i32, Line)> {
+        // above footnotes a note line needs a full line of room (observed)
+        let limit = if self.notes.is_empty() {
+            self.s.paper_height - self.s.bottom
+        } else {
+            self.rule_y(self.notes.len()) - MN_LEAD
+        };
+        let mut carry = Vec::new();
+        for (y, x, l) in std::mem::take(&mut self.margin) {
+            if y <= limit && carry.is_empty() {
+                self.page().push(Mark::Line { y, x, line: l, color: None });
+            } else {
+                carry.push((y, x, l));
+            }
+        }
+        carry
+    }
+
     fn new_page(&mut self) {
+        let carry = self.flush_margin();
         self.flush_notes();
         self.pages.push(Vec::new());
         self.n = 0;
         self.top_n = 0;
+        // continued margin notes start one note line below the top margin
+        let mut y = self.s.grid(0) - self.s.leading;
+        for (_, x, l) in carry {
+            y += MN_LEAD;
+            self.margin.push((y, x, l));
+        }
     }
 
     fn finish(mut self) -> Vec<Vec<Mark>> {
+        while !self.margin.is_empty() {
+            let carry = self.flush_margin();
+            if carry.is_empty() {
+                break;
+            }
+            self.margin = carry;
+            self.new_page();
+        }
         self.flush_notes();
         self.pages
     }
@@ -506,9 +559,10 @@ impl Renderer {
         let ll = s.line_length();
         let lpp = s.lines_per_page();
         let mut breaker = Breaker::default();
-        let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new() };
+        let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
+        let mut last_para_special = false;
         for (bi, block) in blocks.iter().enumerate() {
             match block {
                 Block::Space => {
@@ -517,6 +571,7 @@ impl Renderer {
                     }
                 }
                 Block::Heading { level, items } => {
+                    last_para_special = false;
                     // one blank line before a heading; mom starts the
                     // document's first (level 0) heading on line 3
                     let before = if first_block && *level == 0 { 2 } else if p.at_top() { 0 } else { 1 };
@@ -542,11 +597,23 @@ impl Renderer {
                     }
                 }
                 Block::LeftNote { items } => {
+                    // mom.rs moves up a line (.SPACE -1v) to undo the blank
+                    // line after the heading; observed: that has no effect
+                    // after a paragraph that sprang a trap or diversion
+                    // (drop cap, footnote, page break)
+                    let mut note_n = p.n;
+                    if last_para_special {
+                        p.n += 1;
+                        note_n += 1;
+                    }
                     if !p.fits(p.n, 0) {
+                        // the note spills over: it lands one line below the
+                        // top of the next page, where the paragraph starts
                         p.new_page();
+                        note_n = p.n + 1;
                     }
                     for (i, l) in breaker.break_ragged(items, MN_WIDTH).into_iter().enumerate() {
-                        let y = s.grid(p.n + i as i32);
+                        let y = s.grid(note_n + i as i32);
                         let x = s.left - MN_GUTTER - l.width;
                         p.page().push(Mark::Line { y, x, line: l, color: None });
                     }
@@ -564,7 +631,15 @@ impl Renderer {
                         None if *indent => ((1, s.para_indent), 0),
                         None => ((0, 0), 0),
                     };
+                    breaker.trailing = items
+                        .iter()
+                        .rev()
+                        .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
+                        .unwrap_or(0);
                     let lines = breaker.break_paragraph(items, ll, 0, first);
+                    breaker.trailing = 0;
+                    let start_page = p.pages.len();
+                    last_para_special = dropcap.is_some() || items.iter().any(|i| matches!(i, Item::Mark(_)));
                     // a drop cap needs all its lines on one page
                     if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
                         p.new_page();
@@ -579,28 +654,44 @@ impl Renderer {
                         for note in notes {
                             for l in breaker.break_ragged(note, MN_WIDTH) {
                                 y += MN_LEAD;
-                                p.page().push(Mark::Line { y, x: s.left + ll + MN_GUTTER, line: l, color: None });
+                                p.margin.push((y, s.left + ll + MN_GUTTER, l));
                             }
                         }
-                        notes_end = Some(y);
+                        notes_end = Some((p.pages.len(), y));
                     }
                     if let Some(dc) = dropcap {
                         let y = s.grid(p.n + dc.lines as i32 - 1);
                         let line = Line { x0: 0, glyphs: vec![(0, dc.glyph.clone())], width: dc.glyph.w, marks: Vec::new() };
                         p.page().push(Mark::Line { y, x: s.left, line, color: None });
                     }
-                    for l in lines {
-                        let notes: Vec<Line> = l.marks.iter().flat_map(|m| note_lines[*m].clone()).collect();
+                    // mom reads the footnotes while K-P still holds the
+                    // paragraph back, so they go to the page where the
+                    // paragraph starts, even if the marker's line ends up
+                    // on the next one
+                    let notes: Vec<Line> = items
+                        .iter()
+                        .filter_map(|i| if let Item::Mark(m) = i { Some(note_lines[*m].clone()) } else { None })
+                        .flatten()
+                        .collect();
+                    if !notes.is_empty() {
                         if !p.fits(p.n, notes.len()) {
+                            p.new_page();
+                        }
+                        p.notes.extend(notes);
+                    }
+                    for l in lines {
+                        if !p.fits(p.n, 0) {
                             p.new_page();
                         }
                         let y = s.grid(p.n);
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
-                        p.notes.extend(notes);
                         p.n += 1;
                     }
+                    if p.pages.len() != start_page {
+                        last_para_special = true;
+                    }
                     // the text goes on below the margin notes
-                    if let Some(end) = notes_end {
+                    if let Some((_, end)) = notes_end.filter(|(page, _)| *page == p.pages.len()) {
                         while s.grid(p.n) <= end {
                             p.n += 1;
                         }
@@ -633,6 +724,22 @@ impl Renderer {
             }
         }
         p.finish()
+    }
+
+    /// compact item dump for debugging: words, `_` spaces, `|` breaks
+    fn debug_items(&self, items: &[Item]) -> String {
+        let mut o = String::new();
+        for i in items {
+            match i {
+                Item::G(g) => o.push_str(&self.fonts.fonts[g.font].glyphs[g.glyph].name),
+                Item::Kern(k) => o.push_str(&format!("<{k}>")),
+                Item::Space(_) => o.push('_'),
+                Item::Disc(Some(_)) => o.push('|'),
+                Item::Disc(None) => o.push('/'),
+                Item::Mark(m) => o.push_str(&format!("[^{m}]")),
+            }
+        }
+        o
     }
 
     /// a footnote marker: the number at 60% of `size`, raised by 30%
@@ -732,6 +839,13 @@ impl Renderer {
         let blocks = std::mem::take(&mut c.blocks);
         let footnotes = std::mem::take(&mut c.footnotes);
         let mut warnings = std::mem::take(&mut c.warnings);
+        if std::env::var_os("MATOGROUT_DEBUG").is_some() {
+            for b in &blocks {
+                if let Block::Para { items, .. } = b {
+                    eprintln!("PARA {}", self.debug_items(items));
+                }
+            }
+        }
         let pages = self.set_pages(&blocks, &footnotes);
         let out = self.write_grout(&pages);
         warnings.sort();

@@ -51,6 +51,13 @@ impl Item {
     }
 }
 
+/// soft hyphen: an explicit hyphenation point (groff's `\%`); a word
+/// containing one is hyphenated only there
+pub const SHY: char = '\u{ad}';
+/// zero width non-joiner: separates glyphs that must not be kerned
+/// against each other (mom's smart quotes)
+pub const NOKERN: char = '\u{200c}';
+
 /// a character of input text
 #[derive(Debug, Clone, PartialEq)]
 pub enum InChar {
@@ -114,6 +121,8 @@ pub struct ParaBuilder<'a> {
     hyph: Option<&'a Hyphenator>,
     pub items: Vec<Item>,
     word: Vec<(InChar, Style)>,
+    /// explicit hyphenation points of the current word (char indices)
+    explicit: Vec<usize>,
     pub warnings: Vec<String>,
     /// extra space between the letters of a word (mom's letter spacing
     /// in heading styles; troff's `u` output command)
@@ -139,10 +148,14 @@ const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), warnings: Vec::new(), tracking: 0, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), explicit: Vec::new(), warnings: Vec::new(), tracking: 0, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
+        if c == InChar::Char(SHY) {
+            self.explicit.push(self.word.len());
+            return;
+        }
         self.word.push((c, st));
     }
 
@@ -237,7 +250,14 @@ impl<'a> ParaBuilder<'a> {
         if self.word.is_empty() {
             return;
         }
-        let mut points = self.hyphen_points();
+        // troff turns break-after characters into break points only while
+        // hyphenating a word, i.e. not in words with explicit \% points
+        let auto_hyph = self.explicit.is_empty() && self.hyph.is_some();
+        let mut points = if self.explicit.is_empty() {
+            self.hyphen_points()
+        } else {
+            std::mem::take(&mut self.explicit).into_iter().filter(|&p| p > 0 && p < self.word.len()).collect()
+        };
         self.drop_points_inside_ligatures(&mut points);
         let word = std::mem::take(&mut self.word);
         let mut prev: Option<PGlyph> = None;
@@ -256,6 +276,11 @@ impl<'a> ParaBuilder<'a> {
                 });
                 self.items.push(Item::Disc(hy));
                 // troff keeps kerning across a hyphenation point
+            }
+            if *c == InChar::Char(NOKERN) {
+                prev = None;
+                i += 1;
+                continue;
             }
             // ligatures (not across a hyphenation point or style change)
             let mut glyph = None;
@@ -302,7 +327,14 @@ impl<'a> ParaBuilder<'a> {
                 }
             }
             i += consumed;
-            if breaks_after(c) && i < word.len() {
+            // ... and only between letters (both need hyphenation codes)
+            if breaks_after(c)
+                && auto_hyph
+                && i < word.len()
+                && is_letter(&word[i].0)
+                && i >= 2
+                && is_letter(&word[i - consumed - 1].0)
+            {
                 self.items.push(Item::Disc(None));
                 prev = None;
             }
@@ -394,11 +426,14 @@ pub struct Breaker {
     greedy: bool,
     /// no space distribution (flush left/right text such as margin notes)
     ragged: bool,
+    /// width of the space troff keeps at the end of a paragraph (the
+    /// newline after its last word); counts against the last line
+    pub trailing: i32,
 }
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0 }
     }
 }
 
@@ -481,7 +516,10 @@ impl Breaker {
             }
         }
         let n = bps.len();
-        let total_w = w[it.len()];
+        // the newline after the paragraph's last word is a space node
+        // still counted in troff's width_total (but never set)
+        let trailing = if self.greedy { 0 } else { self.trailing };
+        let total_w = w[it.len()] + trailing;
         let total_s = s[it.len()];
         let kern_after = |p: usize| -> i32 {
             match it.get(p + 1) {
