@@ -3,8 +3,9 @@
 //! intermediate output (groff_out(5)), which gropdf / gropdf_zig turn
 //! into PDF. No troff, no mom involved.
 //!
-//! Stage 1: paragraphs, headings, inline styles, page numbers. The
-//! geometry mirrors the diary preamble (A5, Alegreya 11pt).
+//! The geometry mirrors what mom does with the diary preamble (A5,
+//! Alegreya 11pt): every line sits on a baseline grid of `leading`,
+//! starting one leading below the top margin.
 pub mod font;
 pub mod hyph;
 pub mod para;
@@ -15,7 +16,7 @@ use crate::syntax::Tree;
 use crate::Render;
 use font::Font;
 use hyph::Hyphenator;
-use para::{Breaker, Fonts, InChar, Line, ParaBuilder, Style};
+use para::{Breaker, Fonts, InChar, Item, Line, PGlyph, ParaBuilder, Style};
 
 /// basic units per point (devpdf: res 72000 per inch)
 pub const PT: i32 = 1000;
@@ -41,8 +42,10 @@ impl PageStyle {
         PageStyle {
             paper_width: 421_000,
             paper_height: 595_000,
+            // .PAGE 5.8i ... 1i 1i sets a 3.8i line; .PAPER A5 afterwards
+            // only changes the paper, so the right margin grows
             left: 72_000,
-            right: 72_000,
+            right: 421_000 - 72_000 - 273_600,
             top: 54_000,
             bottom: 54_000,
             size: 11 * PT,
@@ -56,6 +59,15 @@ impl PageStyle {
     pub fn line_length(&self) -> i32 {
         self.paper_width - self.left - self.right
     }
+
+    /// baseline of grid line `n` (1 = first line of the page)
+    fn grid(&self, n: i32) -> i32 {
+        self.top + n * self.leading
+    }
+
+    fn lines_per_page(&self) -> i32 {
+        (self.paper_height - self.bottom - self.top) / self.leading
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,12 +77,45 @@ enum Face {
     B,
     BI,
     Code,
+    Gothic,
+}
+
+const F_R: usize = 0;
+const F_GOTHIC: usize = 5;
+
+/// mato's named colors (preamble.mom), as 16 bit RGB
+fn color(name: &str) -> Option<(u16, u16, u16)> {
+    let hex = match name {
+        "mdr" | "mato_dark_red" => "A62E44",
+        "mdb" | "mato_dark_blue" => "127CA6",
+        "mdg" | "mato_dark_green" => "86A614",
+        "mdy" | "mato_dark_yellow" => "D99518",
+        "mato_dark_brown" => "A67449",
+        "grey" => "dddddd",
+        "darkgrey" => "888888",
+        "lightgrey" => "eeeeee",
+        "red" => "ff0000",
+        "black" => "000000",
+        _ => return None,
+    };
+    let c = |i: usize| u16::from_str_radix(&hex[i..i + 2], 16).unwrap() * 257;
+    Some((c(0), c(2), c(4)))
+}
+
+struct DropCap {
+    glyph: PGlyph,
+    lines: usize,
 }
 
 enum Block {
-    Para { items: Vec<para::Item>, indent: bool },
-    Heading { items: Vec<para::Item> },
+    /// `notes`: right margin notes, which mom sets level with the
+    /// paragraph's first line
+    Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>> },
+    /// a left margin note (mato's level 3 heading), level with the next line
+    LeftNote { items: Vec<Item> },
+    Heading { level: u8, items: Vec<Item> },
     Space,
+    ChapterMark { text: Vec<InChar>, color: Option<String> },
 }
 
 pub struct Renderer {
@@ -85,6 +130,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
     let fam = &style.family;
     let mut font_names: Vec<String> = ["R", "I", "B", "BI"].iter().map(|s| format!("{fam}{s}")).collect();
     font_names.push("IosevkaCurlySlabR".into());
+    font_names.push("GrenzeGothisch".into());
     let mut fonts = Vec::new();
     for n in &font_names {
         fonts.push(Font::load(n)?);
@@ -126,17 +172,71 @@ fn literal_chars(s: &str) -> Vec<InChar> {
     out
 }
 
+/// plain text of a subtree (for chapter marks)
+fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
+    match t {
+        Tree::Cat(a, b) => {
+            plain(a, out, color);
+            plain(b, out, color);
+        }
+        Tree::Color(c) => {
+            let mut v = Vec::new();
+            plain(c, &mut v, &mut None);
+            *color = Some(v.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect::<String>().trim().to_string());
+        }
+        Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
+        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) => plain(b, out, color),
+        _ => {}
+    }
+}
+
 struct Collector<'a> {
     r: &'a Renderer,
     blocks: Vec<Block>,
     cur: Option<ParaBuilder<'a>>,
+    dropcap: Option<DropCap>,
     after_heading: bool,
     /// set text in capitals (heading styles with CAPS)
     caps: bool,
+    /// footnote bodies, indexed by `Item::Mark`
+    footnotes: Vec<Vec<Item>>,
+    /// right margin notes of the current paragraph
+    notes: Vec<Vec<Item>>,
+    /// a left margin note eats the VSpace the parser puts after headings
+    skip_vspace: bool,
     warnings: Vec<String>,
 }
 
 impl<'a> Collector<'a> {
+    fn new(r: &'a Renderer) -> Self {
+        Collector {
+            r,
+            blocks: Vec::new(),
+            cur: None,
+            dropcap: None,
+            after_heading: false,
+            caps: false,
+            footnotes: Vec::new(),
+            notes: Vec::new(),
+            skip_vspace: false,
+            warnings: Vec::new(),
+        }
+    }
+
+    /// set `t` as a separate run of items (footnotes, margin notes)
+    fn sub_items(&mut self, t: &Tree, face: Face, size: i32, prefix: Vec<Item>, hyph_min: (usize, usize)) -> Vec<Item> {
+        let mut sub = Collector::new(self.r);
+        let mut pb = ParaBuilder::new(&self.r.fonts, self.r.hyph.as_ref());
+        pb.hyph_min = hyph_min;
+        pb.push_items(prefix);
+        sub.cur = Some(pb);
+        sub.walk(t, face, size);
+        let (items, w) = sub.cur.take().map(|b| b.finish()).unwrap_or_default();
+        self.warnings.extend(w);
+        self.warnings.extend(sub.warnings);
+        items
+    }
+
     fn style(&self, face: Face, size: i32) -> Style {
         let font = match face {
             Face::R => 0,
@@ -144,6 +244,7 @@ impl<'a> Collector<'a> {
             Face::B => 2,
             Face::BI => 3,
             Face::Code => 4,
+            Face::Gothic => F_GOTHIC,
         };
         let size = if face == Face::Code { size * 80 / 100 } else { size };
         Style { font, size }
@@ -161,8 +262,12 @@ impl<'a> Collector<'a> {
             }
             let (items, w) = b.finish();
             self.warnings.extend(w);
-            let indent = !self.after_heading && self.blocks.iter().any(|b| matches!(b, Block::Para { .. }));
-            self.blocks.push(Block::Para { items, indent });
+            let dropcap = self.dropcap.take();
+            let indent = dropcap.is_none()
+                && !self.after_heading
+                && self.blocks.iter().any(|b| matches!(b, Block::Para { .. }));
+            let notes = std::mem::take(&mut self.notes);
+            self.blocks.push(Block::Para { items, indent, dropcap, notes });
             self.after_heading = false;
         }
     }
@@ -219,31 +324,83 @@ impl<'a> Collector<'a> {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Name("en".into()), st);
             }
-            Tree::DropCap(c, _lines) => {
-                // stage 1: no drop caps yet, just the letter
-                let st = self.style(face, size);
-                self.builder().push_char(InChar::Char(*c as char), st);
+            Tree::DropCap(c, lines) => {
+                self.end_para();
+                let st = Style { font: F_R, size: self.r.dropcap_size(*lines as usize) };
+                match self.r.fonts.glyph(st, &InChar::Char(*c as char)) {
+                    Some(glyph) => self.dropcap = Some(DropCap { glyph, lines: *lines as usize }),
+                    None => self.warnings.push(format!("no glyph for drop cap {}", *c as char)),
+                }
+            }
+            Tree::Heading(b, level, _name) if *level >= 3 => {
+                // mom.rs: .SPACE -1v / .MN LEFT / text / .MN OFF
+                self.end_para();
+                let items = self.sub_items(b, Face::Gothic, size - PT, Vec::new(), (3, 3));
+                self.blocks.push(Block::LeftNote { items });
+                self.skip_vspace = true;
             }
             Tree::Heading(b, level, _name) => {
                 self.end_para();
                 // mato level n is mom's HEADING n+1 (see groff/mom.rs);
                 // styles as in the diary preamble's HEADING_STYLE lines.
                 // level 3 (a left margin note in mom) is not handled yet.
-                let (hface, hsize, caps) = match level {
-                    0 => (Face::R, size - PT, true),
-                    1 => (Face::B, size - 4 * PT, true),
-                    _ => (Face::I, size - PT, false),
+                let (hface, hsize, caps, tracking) = match level {
+                    0 => (Face::R, size - PT, true, 0),
+                    1 => (Face::B, size - 4 * PT, true, 2 * PT),
+                    _ => (Face::I, size - PT, false, 0),
                 };
-                let mut sub = Collector { r: self.r, blocks: Vec::new(), cur: None, after_heading: false, caps, warnings: Vec::new() };
+                let mut sub = Collector::new(self.r);
+                sub.caps = caps;
+                let mut pb = ParaBuilder::new(&self.r.fonts, None);
+                pb.tracking = tracking;
+                sub.cur = Some(pb);
                 sub.walk(b, hface, hsize);
                 let items = sub.cur.take().map(|b| b.finish().0).unwrap_or_default();
                 self.warnings.extend(sub.warnings);
-                self.blocks.push(Block::Heading { items });
+                self.blocks.push(Block::Heading { level: *level, items });
                 self.after_heading = true;
             }
             Tree::VSpace() => {
                 self.end_para();
+                if std::mem::take(&mut self.skip_vspace) {
+                    return;
+                }
                 self.blocks.push(Block::Space);
+            }
+            Tree::Footnote(b) => {
+                let num = self.footnotes.len() + 1;
+                // marker in the text: 60% size, raised by 30% of the size
+                let mut items = self.r.marker(num, size);
+                items.push(Item::Mark(num - 1));
+                self.builder().push_items(items);
+                // the note itself: 2pt smaller, starting with its marker
+                let fsz = size - 2 * PT;
+                let mut m = self.r.marker(num, fsz);
+                m.push(Item::Kern(750));
+                let items = self.sub_items(b, Face::R, fsz, m, (2, 2));
+                self.footnotes.push(items);
+            }
+            Tree::RightSidenote(b) => {
+                // .MN RIGHT (MN_INIT SIZE -1) then .PT_SIZE -2
+                // mom's own environment hyphenates with .hy 14: no break
+                // after the first or before the last two letters
+                let items = self.sub_items(b, Face::Gothic, size - 3 * PT, Vec::new(), (3, 3));
+                self.notes.push(items);
+            }
+            Tree::Quote(b) => {
+                // mom's smart quotes turn "..." into \(lq...\(rq
+                let st = self.style(face, size);
+                self.builder().push_char(InChar::Name("lq".into()), st);
+                self.walk(b, face, size);
+                let st = self.style(face, size);
+                self.builder().push_char(InChar::Name("rq".into()), st);
+            }
+            Tree::ChapterMark(b) => {
+                self.end_para();
+                let mut text = Vec::new();
+                let mut color = None;
+                plain(b, &mut text, &mut color);
+                self.blocks.push(Block::ChapterMark { text, color });
             }
             Tree::Empty() => {}
             other => {
@@ -255,161 +412,311 @@ impl<'a> Collector<'a> {
     }
 }
 
-/// a line placed on a page
-struct Placed {
-    y: i32,
-    x: i32,
-    line: Line,
+/// something drawn on a page
+enum Mark {
+    Line { y: i32, x: i32, line: Line, color: Option<(u16, u16, u16)> },
+    Rule { y: i32, x: i32, len: i32, thickness: i32 },
+}
+
+/// footnote layout (mom defaults with the diary preamble)
+const FN_LEAD: i32 = 11 * PT;
+const FN_GAP: i32 = 3250;
+const FN_RULE: i32 = 48 * PT;
+/// margin notes: MN_INIT ... L_WIDTH 4P, 11pt gutter, size + 2pt lead
+const MN_WIDTH: i32 = 48 * PT;
+const MN_GUTTER: i32 = 11 * PT;
+const MN_LEAD: i32 = 10 * PT;
+
+struct Pages<'s> {
+    s: &'s PageStyle,
+    pages: Vec<Vec<Mark>>,
+    /// next free grid line on the current page
+    n: i32,
+    /// first grid line of the current page: mom starts the first page one
+    /// line lower than the following ones
+    top_n: i32,
+    /// footnote lines collected for the current page
+    notes: Vec<Line>,
+}
+
+impl Pages<'_> {
+    fn page(&mut self) -> &mut Vec<Mark> {
+        self.pages.last_mut().unwrap()
+    }
+
+    fn at_top(&self) -> bool {
+        self.n == self.top_n
+    }
+
+    fn notes_bottom(&self) -> i32 {
+        self.s.paper_height - self.s.bottom + 180
+    }
+
+    /// y of the footnote rule when `lines` footnote lines are on the page
+    fn rule_y(&self, lines: usize) -> i32 {
+        self.notes_bottom() - lines as i32 * FN_LEAD - FN_GAP
+    }
+
+    /// does a body line fit on grid line `n`, with `extra` more footnote lines?
+    fn fits(&self, n: i32, extra: usize) -> bool {
+        let notes = self.notes.len() + extra;
+        n <= self.s.lines_per_page() && (notes == 0 || self.s.grid(n) + FN_LEAD <= self.rule_y(notes))
+    }
+
+    fn flush_notes(&mut self) {
+        if self.notes.is_empty() {
+            return;
+        }
+        let notes = std::mem::take(&mut self.notes);
+        let (x, rule_y) = (self.s.left, self.rule_y(notes.len()));
+        self.page().push(Mark::Rule { y: rule_y, x, len: FN_RULE, thickness: 500 });
+        for (i, l) in notes.into_iter().enumerate() {
+            let y = rule_y + FN_GAP + (i as i32 + 1) * FN_LEAD;
+            self.page().push(Mark::Line { y, x, line: l, color: None });
+        }
+    }
+
+    fn new_page(&mut self) {
+        self.flush_notes();
+        self.pages.push(Vec::new());
+        self.n = 0;
+        self.top_n = 0;
+    }
+
+    fn finish(mut self) -> Vec<Vec<Mark>> {
+        self.flush_notes();
+        self.pages
+    }
 }
 
 impl Renderer {
-    fn set_lines(&self, blocks: &[Block]) -> Vec<Vec<Placed>> {
+    /// mom sizes a drop cap so that its cap height reaches from the
+    /// baseline of the last dropped line up to the cap height of the
+    /// first line (rounded to 0.1pt)
+    fn dropcap_size(&self, lines: usize) -> i32 {
+        let f = &self.fonts.fonts[F_R];
+        let cap = f.lookup_char('E').map_or(650, |i| f.glyphs[i].height);
         let s = &self.style;
-        let ll = s.line_length();
-        let mut breaker = Breaker::default();
-        let mut pages: Vec<Vec<Placed>> = vec![Vec::new()];
-        let first_baseline = s.top + s.leading;
-        let last_baseline = s.paper_height - s.bottom;
-        let mut y = first_baseline;
-        let mut at_top = true;
-        let mut i = 0;
-        while i < blocks.len() {
-            match &blocks[i] {
-                Block::Space => {
-                    if !at_top {
-                        y += s.leading;
-                    }
-                }
-                Block::Heading { items, .. } => {
-                    if !at_top {
-                        y += s.leading;
-                    }
-                    let lines = breaker.break_paragraph(items, ll, 0, (0, 0));
-                    // keep with next: heading + 4 lines must fit
-                    let need = (lines.len() as i32 + 4) * s.leading;
-                    if y - s.leading + need > last_baseline && !at_top {
-                        pages.push(Vec::new());
-                        y = first_baseline;
-                    }
-                    for l in lines {
-                        pages.last_mut().unwrap().push(Placed { y, x: s.left, line: l });
-                        y += s.leading;
-                    }
-                    at_top = false;
-                }
-                Block::Para { items, indent } => {
-                    let first = if *indent { (1, s.para_indent) } else { (0, 0) };
-                    let lines = breaker.break_paragraph(items, ll, 0, first);
-                    for l in lines {
-                        if y > last_baseline {
-                            pages.push(Vec::new());
-                            y = first_baseline;
-                        }
-                        pages.last_mut().unwrap().push(Placed { y, x: s.left, line: l });
-                        y += s.leading;
-                    }
-                    at_top = false;
-                }
-            }
-            if y > last_baseline {
-                pages.push(Vec::new());
-                y = first_baseline;
-                at_top = true;
-            }
-            i += 1;
-        }
-        if pages.len() > 1 && pages.last().is_some_and(|p| p.is_empty()) {
-            pages.pop();
-        }
-        pages
+        let size = i64::from(s.leading) * (lines as i64 - 1) * 1000 / i64::from(cap) + i64::from(s.size);
+        ((size + 50) / 100 * 100) as i32
     }
 
-    fn write_grout(&self, pages: &[Vec<Placed>]) -> String {
+    fn set_pages(&self, blocks: &[Block], footnotes: &[Vec<Item>]) -> Vec<Vec<Mark>> {
+        let s = &self.style;
+        let ll = s.line_length();
+        let lpp = s.lines_per_page();
+        let mut breaker = Breaker::default();
+        let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new() };
+        let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
+        let mut first_block = true;
+        for (bi, block) in blocks.iter().enumerate() {
+            match block {
+                Block::Space => {
+                    if !p.at_top() {
+                        p.n += 1;
+                    }
+                }
+                Block::Heading { level, items } => {
+                    // one blank line before a heading; mom starts the
+                    // document's first (level 0) heading on line 3
+                    let before = if first_block && *level == 0 { 2 } else if p.at_top() { 0 } else { 1 };
+                    let lines = breaker.break_paragraph(items, ll, 0, (0, 0));
+                    let rule = i32::from(*level == 0);
+                    // NEEDS 4: the heading only stays if 4 more lines fit
+                    let need = before + lines.len() as i32 + rule + 4;
+                    if !p.at_top() && !p.fits(p.n + need - 1, 0) {
+                        p.new_page();
+                    }
+                    if !p.at_top() || first_block {
+                        p.n += before;
+                    }
+                    for l in lines {
+                        let y = s.grid(p.n) - s.leading / 10;
+                        p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
+                        p.n += 1;
+                    }
+                    if rule == 1 {
+                        let y = s.grid(p.n) + 250;
+                        p.page().push(Mark::Rule { y, x: s.left, len: ll, thickness: 500 });
+                        p.n += 1;
+                    }
+                }
+                Block::LeftNote { items } => {
+                    if !p.fits(p.n, 0) {
+                        p.new_page();
+                    }
+                    for (i, l) in breaker.break_ragged(items, MN_WIDTH).into_iter().enumerate() {
+                        let y = s.grid(p.n + i as i32);
+                        let x = s.left - MN_GUTTER - l.width;
+                        p.page().push(Mark::Line { y, x, line: l, color: None });
+                    }
+                }
+                Block::Para { items, indent, dropcap, notes } => {
+                    // footnote text is set when troff reads it, i.e. before
+                    // the K-P paragraph around it is broken
+                    for it in items {
+                        if let Item::Mark(m) = it {
+                            note_lines[*m] = breaker.break_greedy(&footnotes[*m], ll);
+                        }
+                    }
+                    let (first, dc_lines) = match dropcap {
+                        Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT), dc.lines),
+                        None if *indent => ((1, s.para_indent), 0),
+                        None => ((0, 0), 0),
+                    };
+                    let lines = breaker.break_paragraph(items, ll, 0, first);
+                    // a drop cap needs all its lines on one page
+                    if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
+                        p.new_page();
+                    }
+                    let mut notes_end = None;
+                    if !notes.is_empty() {
+                        // margin notes start level with the paragraph's first line
+                        if !p.fits(p.n, 0) {
+                            p.new_page();
+                        }
+                        let mut y = s.grid(p.n) - s.leading;
+                        for note in notes {
+                            for l in breaker.break_ragged(note, MN_WIDTH) {
+                                y += MN_LEAD;
+                                p.page().push(Mark::Line { y, x: s.left + ll + MN_GUTTER, line: l, color: None });
+                            }
+                        }
+                        notes_end = Some(y);
+                    }
+                    if let Some(dc) = dropcap {
+                        let y = s.grid(p.n + dc.lines as i32 - 1);
+                        let line = Line { x0: 0, glyphs: vec![(0, dc.glyph.clone())], width: dc.glyph.w, marks: Vec::new() };
+                        p.page().push(Mark::Line { y, x: s.left, line, color: None });
+                    }
+                    for l in lines {
+                        let notes: Vec<Line> = l.marks.iter().flat_map(|m| note_lines[*m].clone()).collect();
+                        if !p.fits(p.n, notes.len()) {
+                            p.new_page();
+                        }
+                        let y = s.grid(p.n);
+                        p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
+                        p.notes.extend(notes);
+                        p.n += 1;
+                    }
+                    // the text goes on below the margin notes
+                    if let Some(end) = notes_end {
+                        while s.grid(p.n) <= end {
+                            p.n += 1;
+                        }
+                    }
+                }
+                Block::ChapterMark { text, color } => {
+                    // mom: .MN RIGHT with PT_SIZE +48 in the right margin,
+                    // plus a 500pt light grey watermark 15cm further down
+                    let col = color.as_deref().and_then(self::color);
+                    let anchor = s.grid(p.n - 1);
+                    // MN_INIT SIZE -1, then PT_SIZE +48
+                    let size = s.size - PT + 48 * PT;
+                    if let Some(l) = self.plain_line(text, Style { font: F_GOTHIC, size }) {
+                        let y = anchor - s.leading + size + 2 * PT;
+                        p.page().push(Mark::Line { y, x: s.left + ll + MN_GUTTER, line: l, color: col });
+                    }
+                    if let Some(l) = self.plain_line(text, Style { font: F_R, size: 500 * PT }) {
+                        // 15c, truncated to device units like troff does
+                        let y = anchor + 15 * 72_000 * 100 / 254;
+                        // drawn first, below the text
+                        p.page().insert(0, Mark::Line { y, x: s.left, line: l, color: self::color("lightgrey") });
+                    }
+                }
+            }
+            if !matches!(block, Block::ChapterMark { .. }) {
+                first_block = false;
+            }
+            if p.n > lpp && bi + 1 < blocks.len() {
+                p.new_page();
+            }
+        }
+        p.finish()
+    }
+
+    /// a footnote marker: the number at 60% of `size`, raised by 30%
+    fn marker(&self, num: usize, size: i32) -> Vec<Item> {
+        let st = Style { font: F_R, size: size * 6 / 10 };
+        num.to_string()
+            .chars()
+            .filter_map(|c| self.fonts.glyph(st, &InChar::Char(c)))
+            .map(|g| Item::G(PGlyph { rise: -size * 3 / 10, class: para::Class::None, ..g }))
+            .collect()
+    }
+
+    /// a single unbroken line of plain text
+    fn plain_line(&self, text: &[InChar], st: Style) -> Option<Line> {
+        let mut b = ParaBuilder::new(&self.fonts, None);
+        for c in text {
+            match c {
+                InChar::Char(' ') => b.push_space(st),
+                c => b.push_char(c.clone(), st),
+            }
+        }
+        let (items, _) = b.finish();
+        let mut x = 0;
+        let mut glyphs = Vec::new();
+        for it in items {
+            match it {
+                Item::G(g) => {
+                    let w = g.w;
+                    glyphs.push((x, g));
+                    x += w;
+                }
+                Item::Kern(k) | Item::Space(k) => x += k,
+                Item::Disc(_) | Item::Mark(_) => {}
+            }
+        }
+        if glyphs.is_empty() {
+            None
+        } else {
+            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new() })
+        }
+    }
+
+    /// mom's default folio: "-n-", the number 462 units lower than the
+    /// hyphens, centered over the line
+    fn folio(&self, n: usize) -> Vec<Mark> {
+        let s = &self.style;
+        let st = Style { font: F_R, size: s.size };
+        let hy = self.fonts.glyph(st, &InChar::Char('-'));
+        let num = self.plain_line(&n.to_string().chars().map(InChar::Char).collect::<Vec<_>>(), st);
+        let (Some(hy), Some(num)) = (hy, num) else { return Vec::new() };
+        let gap = 918;
+        let total = 2 * hy.w + 2 * gap + num.width;
+        let x = s.left + (s.line_length() - total) / 2;
+        let y = s.paper_height - s.bottom + 18 * PT;
+        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new() };
+        vec![
+            Mark::Line { y: y - 462, x, line: hyl(x), color: None },
+            Mark::Line { y, x: x + hy.w + gap, line: num.clone(), color: None },
+            Mark::Line { y: y - 462, x: x + hy.w + 2 * gap + num.width, line: hyl(x), color: None },
+        ]
+    }
+
+    fn write_grout(&self, pages: &[Vec<Mark>]) -> String {
         let s = &self.style;
         let mut o = String::new();
         let _ = writeln!(o, "x T pdf\nx res 72000 1 1\nx init");
         for (pn, page) in pages.iter().enumerate() {
-            // gropdf(_zig) registers fonts per page
-            let mut declared = vec![false; self.font_names.len()];
             let _ = writeln!(o, "p{}", pn + 1);
             let _ = writeln!(o, "x X papersize={}z,{}z", s.paper_width, s.paper_height);
-            let mut cur_font = usize::MAX;
-            let mut cur_size = 0;
-            let mut select = |o: &mut String, f: usize, sz: i32, cur_font: &mut usize, cur_size: &mut i32| {
-                if !declared[f] {
-                    let _ = writeln!(o, "x font {} {}", f + 1, self.font_names[f]);
-                    declared[f] = true;
-                }
-                if *cur_font != f {
-                    let _ = writeln!(o, "f{}", f + 1);
-                    *cur_font = f;
-                    *cur_size = 0;
-                }
-                if *cur_size != sz {
-                    let _ = writeln!(o, "s{sz}");
-                    *cur_size = sz;
-                }
-            };
-            for pl in page {
-                let _ = writeln!(o, "V{}", pl.y);
-                let base = pl.x + pl.line.x0;
-                let mut run = String::new();
-                let mut run_end = i32::MIN;
-                for (x, g) in &pl.line.glyphs {
-                    let x = base + x;
-                    let name = &self.fonts.fonts[g.font].glyphs[g.glyph].name;
-                    let simple = name.chars().count() == 1 && name.is_ascii();
-                    let font_change = g.font != cur_font || g.size != cur_size;
-                    if !run.is_empty() && (x != run_end || !simple || font_change) {
-                        let _ = writeln!(o, "t{run}");
-                        run.clear();
-                    }
-                    select(&mut o, g.font, g.size, &mut cur_font, &mut cur_size);
-                    if simple {
-                        if run.is_empty() {
-                            let _ = writeln!(o, "H{x}");
+            let mut w = GroutWriter { r: self, declared: vec![false; self.font_names.len()], font: usize::MAX, size: 0 };
+            for m in page.iter().chain(self.folio(pn + 1).iter()) {
+                match m {
+                    Mark::Line { y, x, line, color } => {
+                        if let Some((r, g, b)) = color {
+                            let _ = writeln!(o, "mr {r} {g} {b}");
                         }
-                        run.push_str(name);
-                        run_end = x + g.w;
-                    } else {
-                        let _ = writeln!(o, "H{x}\nC{name}");
-                        run_end = i32::MIN;
+                        w.line(&mut o, *y, *x, line);
+                        if color.is_some() {
+                            let _ = writeln!(o, "md");
+                        }
                     }
-                }
-                if !run.is_empty() {
-                    let _ = writeln!(o, "t{run}");
-                }
-                let _ = writeln!(o, "n{} 0", s.leading);
-            }
-            // folio, centered at the bottom: "- n -"
-            let st = Style { font: 0, size: s.size };
-            select(&mut o, 0, s.size, &mut cur_font, &mut cur_size);
-            let mut b = ParaBuilder::new(&self.fonts, None);
-            for c in format!("- {} -", pn + 1).chars() {
-                if c == ' ' {
-                    b.push_space(st);
-                } else {
-                    b.push_char(InChar::Char(c), st);
-                }
-            }
-            let (items, _) = b.finish();
-            let w: i32 = items.iter().map(|i| match i {
-                para::Item::G(g) => g.w,
-                para::Item::Kern(k) | para::Item::Space(k) => *k,
-                para::Item::Disc(_) => 0,
-            }).sum();
-            let y = s.paper_height - s.bottom + 2 * s.leading / 3;
-            let mut x = s.left + (s.line_length() - w) / 2;
-            let _ = writeln!(o, "V{y}");
-            for it in items {
-                match it {
-                    para::Item::G(g) => {
-                        let name = &self.fonts.fonts[g.font].glyphs[g.glyph].name;
-                        let _ = writeln!(o, "H{x}\nt{name}");
-                        x += g.w;
+                    Mark::Rule { y, x, len, thickness } => {
+                        let _ = writeln!(o, "V{y}\nH{x}\nDt {thickness} 0\nDl {len} 0");
                     }
-                    para::Item::Kern(k) | para::Item::Space(k) => x += k,
-                    para::Item::Disc(_) => {}
                 }
             }
         }
@@ -419,12 +726,13 @@ impl Renderer {
 
     /// typeset a tree; returns grout
     pub fn typeset(&mut self, tree: &Tree) -> String {
-        let mut c = Collector { r: self, blocks: Vec::new(), cur: None, after_heading: false, caps: false, warnings: Vec::new() };
+        let mut c = Collector::new(self);
         c.walk(tree, Face::R, self.style.size);
         c.end_para();
         let blocks = std::mem::take(&mut c.blocks);
+        let footnotes = std::mem::take(&mut c.footnotes);
         let mut warnings = std::mem::take(&mut c.warnings);
-        let pages = self.set_lines(&blocks);
+        let pages = self.set_pages(&blocks, &footnotes);
         let out = self.write_grout(&pages);
         warnings.sort();
         warnings.dedup();
@@ -436,8 +744,93 @@ impl Renderer {
     }
 }
 
+struct GroutWriter<'a> {
+    r: &'a Renderer,
+    declared: Vec<bool>,
+    font: usize,
+    size: i32,
+}
+
+impl GroutWriter<'_> {
+    fn select(&mut self, o: &mut String, f: usize, sz: i32) {
+        if !self.declared[f] {
+            // gropdf(_zig) registers fonts per page
+            let _ = writeln!(o, "x font {} {}", f + 1, self.r.font_names[f]);
+            self.declared[f] = true;
+        }
+        if self.font != f {
+            let _ = writeln!(o, "f{}", f + 1);
+            self.font = f;
+        }
+        if self.size != sz {
+            let _ = writeln!(o, "s{sz}");
+            self.size = sz;
+        }
+    }
+
+    fn line(&mut self, o: &mut String, y: i32, x: i32, line: &Line) {
+        let _ = writeln!(o, "V{y}");
+        let base = x + line.x0;
+        let mut run = String::new();
+        let mut run_end = i32::MIN;
+        for (gx, g) in &line.glyphs {
+            let gx = base + gx;
+            let name = &self.r.fonts.fonts[g.font].glyphs[g.glyph].name;
+            let simple = name.chars().count() == 1 && name.is_ascii();
+            let change = g.font != self.font || g.size != self.size;
+            if !run.is_empty() && (gx != run_end || !simple || change) {
+                let _ = writeln!(o, "t{run}");
+                run.clear();
+            }
+            self.select(o, g.font, g.size);
+            if g.rise != 0 {
+                if !run.is_empty() {
+                    let _ = writeln!(o, "t{run}");
+                    run.clear();
+                }
+                let cmd = if simple { "t" } else { "C" };
+                let _ = writeln!(o, "V{}\nH{gx}\n{cmd}{name}\nV{y}", y + g.rise);
+                run_end = i32::MIN;
+                continue;
+            }
+            if simple {
+                if run.is_empty() {
+                    let _ = writeln!(o, "H{gx}");
+                }
+                run.push_str(name);
+                run_end = gx + g.w;
+            } else {
+                let _ = writeln!(o, "H{gx}\nC{name}");
+                run_end = i32::MIN;
+            }
+        }
+        if !run.is_empty() {
+            let _ = writeln!(o, "t{run}");
+        }
+    }
+}
+
 impl Render for Renderer {
     fn render(&mut self, tree: Tree) -> String {
         self.typeset(&tree)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn literal_escapes() {
+        assert_eq!(
+            literal_chars("a\\[one.oldstyle]\\(em\\&b"),
+            vec![InChar::Char('a'), InChar::Name("one.oldstyle".into()), InChar::Name("em".into()), InChar::Char('b')]
+        );
+    }
+
+    #[test]
+    fn colors() {
+        assert_eq!(color("mdr"), Some((42662, 11822, 17476)));
+        assert_eq!(color("lightgrey"), Some((61166, 61166, 61166)));
     }
 }

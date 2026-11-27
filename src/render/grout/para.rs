@@ -21,6 +21,11 @@ pub struct PGlyph {
     pub glyph: usize,
     pub w: i32,
     pub class: Class,
+    /// vertical offset (negative = raised), for superscripts
+    pub rise: i32,
+    /// kern before this glyph; only used for the hyphen of a
+    /// discretionary break, kerned against the letter before it
+    pub pre_kern: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +36,8 @@ pub enum Item {
     /// a break opportunity inside a word; when broken, the glyph (a
     /// hyphen) is appended to the line
     Disc(Option<PGlyph>),
+    /// zero width anchor, e.g. of a footnote, reported with its line
+    Mark(usize),
 }
 
 impl Item {
@@ -39,7 +46,7 @@ impl Item {
             Item::G(g) => g.w,
             Item::Kern(k) => *k,
             Item::Space(w) => *w,
-            Item::Disc(_) => 0,
+            Item::Disc(_) | Item::Mark(_) => 0,
         }
     }
 }
@@ -63,7 +70,7 @@ pub struct Fonts {
 }
 
 impl Fonts {
-    fn glyph(&self, st: Style, c: &InChar) -> Option<PGlyph> {
+    pub fn glyph(&self, st: Style, c: &InChar) -> Option<PGlyph> {
         let f = &self.fonts[st.font];
         let (idx, class) = match c {
             InChar::Char(ch) => (f.lookup_char(*ch)?, if ch.is_ascii() { Class::Ascii(*ch) } else { Class::None }),
@@ -86,6 +93,8 @@ impl Fonts {
             glyph: idx,
             w: scale(f.glyphs[idx].width, st.size),
             class,
+            rise: 0,
+            pre_kern: 0,
         })
     }
 
@@ -106,6 +115,12 @@ pub struct ParaBuilder<'a> {
     pub items: Vec<Item>,
     word: Vec<(InChar, Style)>,
     pub warnings: Vec<String>,
+    /// extra space between the letters of a word (mom's letter spacing
+    /// in heading styles; troff's `u` output command)
+    pub tracking: i32,
+    /// minimum letters before the first / after the last hyphenation
+    /// point (troff's `.hy` mode)
+    pub hyph_min: (usize, usize),
 }
 
 fn is_letter(c: &InChar) -> bool {
@@ -124,7 +139,7 @@ const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), warnings: Vec::new() }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), warnings: Vec::new(), tracking: 0, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -139,6 +154,13 @@ impl<'a> ParaBuilder<'a> {
         self.items.push(Item::Space(self.fonts.space_width(st)));
     }
 
+    /// append ready-made items to the current word's end (no break
+    /// opportunity in between)
+    pub fn push_items(&mut self, items: Vec<Item>) {
+        self.flush_word();
+        self.items.extend(items);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.items.is_empty() && self.word.is_empty()
     }
@@ -151,32 +173,72 @@ impl<'a> ParaBuilder<'a> {
         (self.items, self.warnings)
     }
 
-    /// hyphenation points of the current word, as char indices
+    /// hyphenation points of the current word, as char indices. Like
+    /// troff, parts separated by break-after characters (`-`, em dash)
+    /// are hyphenated on their own.
     fn hyphen_points(&self) -> Vec<usize> {
         let Some(h) = self.hyph else { return Vec::new() };
         let w = &self.word;
+        let mut out = Vec::new();
+        let mut seg_start = 0;
+        for i in 0..=w.len() {
+            if i == w.len() || breaks_after(&w[i].0) {
+                out.extend(self.segment_points(h, seg_start, i));
+                seg_start = i + 1;
+            }
+        }
+        out
+    }
+
+    /// hyphenation points of word[from..to], which must be of the form
+    /// punct* letters punct*
+    fn segment_points(&self, h: &Hyphenator, from: usize, to: usize) -> Vec<usize> {
+        let w = &self.word[from..to];
         let first = w.iter().position(|(c, _)| is_letter(c));
         let last = w.iter().rposition(|(c, _)| is_letter(c));
         let (Some(a), Some(b)) = (first, last) else { return Vec::new() };
-        // only words of the form punct* letters punct*
         if !w[a..=b].iter().all(|(c, _)| is_letter(c)) {
-            return Vec::new();
-        }
-        if w[..a].iter().chain(&w[b + 1..]).any(|(c, _)| breaks_after(c)) {
             return Vec::new();
         }
         let core: String = w[a..=b]
             .iter()
             .map(|(c, _)| if let InChar::Char(ch) = c { *ch } else { ' ' })
             .collect();
-        h.hyphenate(&core).into_iter().map(|k| a + k).collect()
+        let (l, r) = self.hyph_min;
+        h.hyphenate_min(&core, l, r).into_iter().map(|k| from + a + k).collect()
+    }
+
+    /// hyphenation points that fall inside a ligature (troff forms
+    /// ligatures first, so those points are lost)
+    fn drop_points_inside_ligatures(&self, points: &mut Vec<usize>) {
+        let w = &self.word;
+        let mut i = 0;
+        while i < w.len() {
+            let mut step = 1;
+            if w[i].0 == InChar::Char('f') {
+                for lig in LIGATURES {
+                    let n = lig.len();
+                    if i + n <= w.len()
+                        && lig.chars().enumerate().all(|(k, lc)| w[i + k].0 == InChar::Char(lc) && w[i + k].1 == w[i].1)
+                        && self.fonts.fonts[w[i].1.font].has_ligature(lig)
+                        && self.fonts.fonts[w[i].1.font].lookup_name(lig).is_some()
+                    {
+                        points.retain(|&p| p <= i || p >= i + n);
+                        step = n;
+                        break;
+                    }
+                }
+            }
+            i += step;
+        }
     }
 
     fn flush_word(&mut self) {
         if self.word.is_empty() {
             return;
         }
-        let points = self.hyphen_points();
+        let mut points = self.hyphen_points();
+        self.drop_points_inside_ligatures(&mut points);
         let word = std::mem::take(&mut self.word);
         let mut prev: Option<PGlyph> = None;
         let mut i = 0;
@@ -184,8 +246,16 @@ impl<'a> ParaBuilder<'a> {
             let (c, st) = &word[i];
             if i > 0 && points.contains(&i) {
                 let hy_style = word[i - 1].1;
-                self.items.push(Item::Disc(self.fonts.hyphen(hy_style)));
-                prev = None;
+                let hy = self.fonts.hyphen(hy_style).map(|mut h| {
+                    if let Some(p) = &prev {
+                        if p.font == h.font && p.size == h.size {
+                            h.pre_kern = scale(self.fonts.fonts[h.font].kern(p.glyph, h.glyph), h.size);
+                        }
+                    }
+                    h
+                });
+                self.items.push(Item::Disc(hy));
+                // troff keeps kerning across a hyphenation point
             }
             // ligatures (not across a hyphenation point or style change)
             let mut glyph = None;
@@ -199,8 +269,9 @@ impl<'a> ParaBuilder<'a> {
                     let matches = lig.chars().enumerate().all(|(k, lc)| {
                         word[i + k].0 == InChar::Char(lc) && word[i + k].1 == *st
                     });
-                    let crosses = (i + 1..i + n).any(|p| points.contains(&p));
-                    if matches && !crosses && self.fonts.fonts[st.font].has_ligature(lig) {
+                    // like troff, a ligature wins over a hyphenation
+                    // point inside it
+                    if matches && self.fonts.fonts[st.font].has_ligature(lig) {
                         if let Some(g) = self.fonts.glyph(*st, &InChar::Name(lig.into())) {
                             glyph = Some(PGlyph { class: Class::None, ..g });
                             consumed = n;
@@ -212,6 +283,9 @@ impl<'a> ParaBuilder<'a> {
             let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
             match glyph {
                 Some(g) => {
+                    if self.tracking != 0 && i > 0 {
+                        self.items.push(Item::Kern(self.tracking));
+                    }
                     if let Some(p) = &prev {
                         if p.font == g.font && p.size == g.size {
                             let k = self.fonts.fonts[g.font].kern(p.glyph, g.glyph);
@@ -297,6 +371,8 @@ pub struct Line {
     pub x0: i32,
     pub glyphs: Vec<(i32, PGlyph)>,
     pub width: i32,
+    /// `Item::Mark`s contained in the line
+    pub marks: Vec<usize>,
 }
 
 struct Bp {
@@ -313,11 +389,16 @@ pub struct Breaker {
     /// troff's static `do_reverse_node_list`
     reverse: bool,
     pub line_penalty: i64,
+    /// troff's ordinary first-fit breaking instead of K-P, without
+    /// protrusion (environments without `.kp 1`, e.g. mom's footnotes)
+    greedy: bool,
+    /// no space distribution (flush left/right text such as margin notes)
+    ragged: bool,
 }
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10 }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false }
     }
 }
 
@@ -344,6 +425,22 @@ impl Breaker {
             narrow = 0;
         }
         out
+    }
+
+    /// break like troff without `.kp`: fill each line as far as it goes
+    pub fn break_greedy(&mut self, items: &[Item], line_length: i32) -> Vec<Line> {
+        self.greedy = true;
+        let lines = self.break_paragraph(items, line_length, 0, (0, 0));
+        self.greedy = false;
+        lines
+    }
+
+    /// greedy and unjustified, like margin notes
+    pub fn break_ragged(&mut self, items: &[Item], line_length: i32) -> Vec<Line> {
+        self.ragged = true;
+        let lines = self.break_greedy(items, line_length);
+        self.ragged = false;
+        lines
     }
 
     /// one DP run over items[start..]; emits at most `limit` lines and
@@ -378,16 +475,30 @@ impl Breaker {
                 _ => {}
             }
         }
+        if self.greedy {
+            for b in &mut bps {
+                b.rp = 0;
+            }
+        }
         let n = bps.len();
         let total_w = w[it.len()];
         let total_s = s[it.len()];
+        let kern_after = |p: usize| -> i32 {
+            match it.get(p + 1) {
+                Some(Item::Kern(k)) => *k,
+                _ => 0,
+            }
+        };
         let start_of = |i: usize| -> (i32, usize) {
             // natural width before line start, spaces before line start
             if i == 0 {
                 (0, 0)
             } else {
                 let b = &bps[i - 1];
-                (w[b.p] + if b.space { b.sw } else { 0 }, s[b.p] + usize::from(b.space))
+                // a kern right after a hyphenation point belongs to the
+                // unbroken word only
+                let k = if b.space { 0 } else { kern_after(b.p) };
+                (w[b.p] + if b.space { b.sw } else { 0 } + k, s[b.p] + usize::from(b.space))
             }
         };
         const INF: i64 = 10_000_000_000;
@@ -405,7 +516,7 @@ impl Breaker {
                     (total_w - w0, total_s as i64 - s0 as i64)
                 } else {
                     let b = &bps[j - 1];
-                    let hw = b.hy.as_ref().map_or(0, |g| g.w);
+                    let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
                     (w[b.p] + hw - w0 - b.rp, s[b.p] as i64 - s0 as i64)
                 };
                 if nsp < 0 || nat <= 0 {
@@ -430,6 +541,29 @@ impl Breaker {
                 }
             }
         }
+        let nat_of = |i: usize, j: usize| -> i32 {
+            let (w0, _) = start_of(i);
+            if j == n + 1 {
+                total_w - w0
+            } else {
+                let b = &bps[j - 1];
+                w[b.p] + b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern) - w0
+            }
+        };
+        if self.greedy {
+            let mut chosen = Vec::new();
+            let mut i = 0;
+            while i <= n {
+                if nat_of(i, n + 1) <= tlen {
+                    break;
+                }
+                let j = (i + 1..=n).rev().find(|&j| nat_of(i, j) <= tlen).unwrap_or(i + 1);
+                chosen.push(j);
+                i = j;
+            }
+            chosen.push(n + 1);
+            return self.emit(it, &bps, &chosen, start, tlen, indent, limit);
+        }
         // traceback
         let mut chosen = Vec::new();
         let mut cur = n + 1;
@@ -441,11 +575,17 @@ impl Breaker {
         }
         chosen.reverse();
         chosen.push(n + 1);
+        self.emit(it, &bps, &chosen, start, tlen, indent, limit)
+    }
 
+    /// set the lines ending at the `chosen` breakpoints (1-based; n+1 = end)
+    #[allow(clippy::too_many_arguments)]
+    fn emit(&mut self, it: &[Item], bps: &[Bp], chosen: &[usize], start: usize, tlen: i32, indent: i32, limit: usize) -> (Vec<Line>, usize) {
+        let n = bps.len();
         let mut lines = Vec::new();
         let mut from_item = 0usize;
         let mut prev_i = 0usize;
-        for &j in &chosen {
+        for &j in chosen {
             if lines.len() == limit {
                 return (lines, start + from_item);
             }
@@ -453,6 +593,7 @@ impl Breaker {
             let to_item = if last { it.len() } else { bps[j - 1].p };
             let mut glyphs = Vec::new();
             let mut spaces = Vec::new();
+            let mut marks = Vec::new();
             let mut x = 0;
             for item in &it[from_item..to_item] {
                 match item {
@@ -466,18 +607,22 @@ impl Breaker {
                         x += sw;
                     }
                     Item::Disc(_) => {}
+                    Item::Mark(m) => marks.push(*m),
                 }
             }
             let (rp, hy) = if last { (0, None) } else { (bps[j - 1].rp, bps[j - 1].hy.clone()) };
             if let Some(h) = hy {
+                x += h.pre_kern;
                 glyphs.push((x, h.clone()));
                 x += h.w;
             }
             let pre_w = x;
             let nsp = spaces.len();
-            let lp = glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class)));
+            // the last line leaves troff through the ordinary end-of-
+            // paragraph path, without protrusion
+            let lp = if last || self.greedy { 0 } else { glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class))) };
             let mut width = pre_w;
-            if !last && nsp > 0 {
+            if !last && nsp > 0 && !self.ragged {
                 let extra = tlen - (pre_w - rp) + lp;
                 if extra > 0 {
                     let add = self.distribute(nsp, extra);
@@ -494,9 +639,12 @@ impl Breaker {
                     width = pre_w + extra;
                 }
             }
-            lines.push(Line { x0: indent - lp, glyphs, width });
+            lines.push(Line { x0: indent - lp, glyphs, width, marks });
             prev_i = j;
             from_item = if last { it.len() } else { bps[j - 1].p + 1 };
+            if !last && !bps[j - 1].space && matches!(it.get(from_item), Some(Item::Kern(_))) {
+                from_item += 1;
+            }
         }
         let _ = prev_i;
         (lines, start + it.len())

@@ -88,9 +88,15 @@ impl Hyphenator {
     /// returns the positions `k` (number of chars before the break) where
     /// `word` may be hyphenated. `word` must consist of letters only.
     pub fn hyphenate(&self, word: &str) -> Vec<usize> {
+        self.hyphenate_min(word, self.left_min, self.right_min)
+    }
+
+    /// like `hyphenate`, with explicit minimum lengths before the first
+    /// and after the last break
+    pub fn hyphenate_min(&self, word: &str, left_min: usize, right_min: usize) -> Vec<usize> {
         let w: Vec<char> = word.chars().flat_map(char::to_lowercase).collect();
         let n = w.len();
-        if n < self.left_min + self.right_min {
+        if n < left_min + right_min {
             return Vec::new();
         }
         let mut d: Vec<char> = Vec::with_capacity(n + 2);
@@ -112,7 +118,7 @@ impl Hyphenator {
                 }
             }
         }
-        (self.left_min..=n - self.right_min)
+        (left_min..=n - right_min)
             .filter(|&k| points[k + 1] % 2 == 1)
             .collect()
     }
