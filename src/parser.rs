@@ -198,14 +198,9 @@ impl Parser<'_> {
     fn parse_heading(&mut self) -> Tree {
         self.consume(b'#');
         let level = self.parse_heading_level(0);
-        let literal = self.parse_literal(b"/\n");
-        let mut heading_name = "".to_string();
-        if self.current_char == b'/' {
-            self.consume(b'/');
-            heading_name = self.parse_string_until(b"/");
-            self.consume(b'/');
-        }
-        let result = heading(literal, level, &heading_name);
+        let line = self.parse_string_until(b"\n");
+        let (text, heading_name) = split_heading_anchor(&line);
+        let result = heading(lit(text), level, heading_name);
         if self.at_end() {
             return result;
         }
@@ -731,6 +726,21 @@ impl Parser<'_> {
         expression
     }
 }
+/// split `Title/anchor/` into ("Title", "anchor"); a heading without a
+/// trailing `/name/` (name non-empty, no spaces or slashes) has no anchor
+fn split_heading_anchor(line: &str) -> (&str, &str) {
+    let t = line.trim_end();
+    if let Some(body) = t.strip_suffix('/') {
+        if let Some(i) = body.rfind('/') {
+            let name = &body[i + 1..];
+            if !name.is_empty() && !name.contains(char::is_whitespace) {
+                return (&body[..i], name);
+            }
+        }
+    }
+    (line, "")
+}
+
 #[cfg(test)]
 mod tests {
     use super::Parser;
@@ -824,6 +834,17 @@ mod tests {
             parse_to_ast("### Deep\n"),
             "Document(DEFAULT, Cat(Cat(Heading(Literal(\"Deep\"), 2, \"\"), VSpace), LineBreak))"
         );
+    }
+
+    #[test]
+    fn heading_with_slash_is_not_an_anchor() {
+        // these used to panic: the parser searched to EOF for a closing '/'
+        assert_eq!(
+            parse_to_ast("### CI / CD"),
+            "Document(DEFAULT, Heading(Literal(\"CI / CD\"), 2, \"\"))"
+        );
+        assert!(parse_to_ast("# A / B\n\ntext with a/slash/ in it\n").contains("Literal(\"A / B\"), 0, \"\")"));
+        assert!(parse_to_ast("# Title/anchor/ \n").contains("Literal(\"Title\"), 0, \"anchor\")"));
     }
 
     #[test]
