@@ -242,6 +242,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
             plain(c, &mut v, &mut None);
             *color = Some(v.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect::<String>().trim().to_string());
         }
+        Tree::EscapeLit(s) if s == "`" => out.push(InChar::Name("ga".into())),
         Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
         Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) => plain(b, out, color),
         _ => {}
@@ -391,6 +392,10 @@ impl<'a> Collector<'a> {
             }
             Tree::Paragraph() => self.end_para(),
             Tree::Literal(s) => self.text(s, face, size),
+            Tree::EscapeLit(s) if s == "`" => {
+                let st = self.style(face, size);
+                self.builder().push_char(InChar::Name("ga".into()), st);
+            }
             Tree::EscapeLit(s) | Tree::PreformattedLiteral(s) => {
                 let st = self.style(face, size);
                 for ch in s.chars() {

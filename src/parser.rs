@@ -521,6 +521,9 @@ impl Parser<'_> {
         if self.current_char != b'\n' {
             block_type = self.parse_literal(b"\n");
         }
+        if self.at_end() {
+            return Tree::CodeBlock(Box::new(block_type), Box::new(empty()));
+        }
         self.consume(b'\n');
         // groff requires '.'s at the beginning of the line to be escaped, even in code blocks;
         // maybe, we can change the character in code blocks, temporarily
@@ -545,6 +548,20 @@ impl Parser<'_> {
         Tree::CodeBlock(Box::new(block_type), Box::new(result))
     }
 
+    /// is there a closing `char` before the end of the paragraph (a blank line) or input?
+    fn closes_in_paragraph(&self, char: u8) -> bool {
+        let rest = &self.input[self.current_position..self.input_len];
+        for (i, &c) in rest.iter().enumerate() {
+            if c == char {
+                return true;
+            }
+            if c == b'\n' && rest.get(i + 1) == Some(&b'\n') {
+                return false;
+            }
+        }
+        false
+    }
+
     fn parse_code(&mut self) -> Tree {
         self.consume(b'`'); // opening quote
                             // here, we need to peek 1 and 2 characters ahead to see if
@@ -552,6 +569,10 @@ impl Parser<'_> {
                             // instead of an inline code snippet.
         if self.peek(0, b'`') && self.peek(1, b'`') {
             return self.parse_code_block();
+        }
+        // an unclosed backtick is just a backtick (as in CommonMark)
+        if self.at_end() || !self.closes_in_paragraph(b'`') {
+            return escape_lit("`");
         }
 
         // this is an ugly groff necessity: if our code snippet
@@ -834,6 +855,17 @@ mod tests {
             parse_to_ast("### Deep\n"),
             "Document(DEFAULT, Cat(Cat(Heading(Literal(\"Deep\"), 2, \"\"), VSpace), LineBreak))"
         );
+    }
+
+    #[test]
+    fn unclosed_backtick_is_literal() {
+        // these used to panic with "expecting '`' but hit EOF"
+        assert!(parse_to_ast("a `b").contains("EscapeLit(\"`\")"));
+        let ast = parse_to_ast("a `b\n\nc `d` e\n");
+        assert!(ast.contains("EscapeLit(\"`\")"), "{ast}");
+        assert!(ast.contains("InlineCode(Literal(\"d\"))"), "{ast}");
+        parse_to_ast("```rust");
+        parse_to_ast("`");
     }
 
     #[test]

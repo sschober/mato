@@ -21,6 +21,7 @@ impl Render for ManDocRenderer {
             crate::syntax::Tree::Literal(l) => l,
             crate::syntax::Tree::EscapeLit(s) => match s.as_str() {
                 "." => "\\&.".to_string(),
+                "`" => "\\[ga]".to_string(),
                 _ => s,
             },
             crate::syntax::Tree::DropCap(c, _) => format!("{}", c as char),

@@ -145,6 +145,7 @@ impl Renderer<'_> {
             Tree::Literal(s) | Tree::PreformattedLiteral(s) => s,
             Tree::EscapeLit(s) => match s.as_str() {
                 "." => "\\&.".to_string(),
+                "`" => "\\[ga]".to_string(),
                 _ => s,
             },
             Tree::Bold(b_exp) => {
