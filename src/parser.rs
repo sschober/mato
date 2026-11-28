@@ -610,7 +610,9 @@ impl Parser<'_> {
                                             // "nothing", as rust has
                                             // no null values
         while !self.at_end() && !break_chars.contains(&self.current_char) {
+            let start = self.current_position;
             let expr = match self.current_char {
+                b'-' => self.parse_inline_dash(),
                 b'*' => self.try_bold_or_lit_until(b"]"),
                 b'_' => Tree::Italic(Box::new(self.parse_symmetric_quoted())),
                 b'{' => Tree::SmallCaps(Box::new(self.parse_quoted(b'}'))),
@@ -632,12 +634,40 @@ impl Parser<'_> {
                     format!("-_*#\"^`&[{{{}>\n", str::from_utf8(break_chars).unwrap()).as_bytes(),
                 ),
             };
+            // a character parse_literal stops at but no arm above handles
+            // (`#`, `>`, `[`, a newline): take it as text, so the loop
+            // always moves on
+            let expr = if self.current_position == start && !self.at_end() {
+                let c = self.current_char as char;
+                self.advance();
+                lit(&c.to_string())
+            } else {
+                expr
+            };
             expression = match expression {
                 Tree::Empty() => expr,
                 _ => expression.cat(expr),
             };
         }
         expression
+    }
+
+    /// `---` and `--` inside formatted text (link texts, ...); no lists or
+    /// meta data blocks here
+    fn parse_inline_dash(&mut self) -> Tree {
+        if self.peek(1, b'-') && self.peek(2, b'-') {
+            self.consume(b'-');
+            self.consume(b'-');
+            self.consume(b'-');
+            Tree::EmDash
+        } else if self.peek(1, b'-') {
+            self.consume(b'-');
+            self.consume(b'-');
+            Tree::EnDash
+        } else {
+            self.advance();
+            lit("-")
+        }
     }
 
     /// parses complete mark-up set, as opposed to only formatting, like above fmt_parse_until.
@@ -728,6 +758,16 @@ mod tests {
     fn dot() {
         assert_eq!(parse_to_ast("."), "Document(DEFAULT, EscapeLit(\".\"))");
     }
+    #[test]
+    fn link_text_with_hyphen_and_newline() {
+        // used to loop forever, allocating
+        for src in ["[a-b](u)\n", "[a--b](u)\n", "[a\nb](u)\n", "[a#b](u)\n", "[a>b](u)\n"] {
+            let t = parse_to_ast(src);
+            assert!(t.contains("HyperRef") || t.contains("Literal"), "{src:?}: {t}");
+        }
+        assert!(parse_to_ast("[a-b](u)\n").contains("Literal(\"-\")"));
+    }
+
     #[test]
     fn em_dash_inline() {
         assert_eq!(
