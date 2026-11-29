@@ -19,6 +19,17 @@ pub struct Renderer<'a> {
     config: &'a Config,
 }
 
+/// a `'` at the start of an input line is troff's no-break control
+/// character: the line would vanish as an unknown request. `\&` (zero
+/// width) in front is harmless anywhere else in a line.
+fn guard_apostrophe(s: String) -> String {
+    if s.starts_with('\'') {
+        format!("\\&{s}")
+    } else {
+        s
+    }
+}
+
 pub fn new(config: &Config) -> Renderer<'_> {
     let default_mom_preamble = include_str!("default-preamble.mom").to_string();
 
@@ -148,9 +159,10 @@ impl Renderer<'_> {
             Tree::Paragraph() => ".PP\n".to_string(),
             Tree::LineBreak() => "\n".to_string(),
             Tree::Literal(s) if std::mem::take(&mut self.after_link) => {
-                s.strip_prefix(' ').map_or(s.clone(), str::to_string)
+                guard_apostrophe(s.strip_prefix(' ').map_or(s.clone(), str::to_string))
             }
-            Tree::Literal(s) | Tree::PreformattedLiteral(s) => s,
+            Tree::Literal(s) => guard_apostrophe(s),
+            Tree::PreformattedLiteral(s) => s,
             Tree::EscapeLit(s) => match s.as_str() {
                 "." => "\\&.".to_string(),
                 "`" => "\\[ga]".to_string(),

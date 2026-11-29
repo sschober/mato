@@ -527,7 +527,8 @@ impl<'a> Collector<'a> {
                 plain(b, &mut text, &mut color);
                 self.blocks.push(Block::ChapterMark { text, color });
             }
-            Tree::Empty() => {}
+            // title, author, doctype: nothing to set in the diary layout
+            Tree::Empty() | Tree::MetaDataBlock(_) => {}
             // no PDF links yet: keep at least the link text
             Tree::HyperRef(text, _) | Tree::DocRef(_, text) => {
                 if !std::mem::replace(&mut self.warned_links, true) {
