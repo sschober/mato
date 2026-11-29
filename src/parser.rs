@@ -205,9 +205,33 @@ impl Parser<'_> {
         wrap(Box::new(self.parse_symmetric_quoted()))
     }
 
+    /// position of the `)` that closes a `(` just before `offset`, counting
+    /// nested pairs, within the paragraph
+    fn balanced_close(&self, offset: usize) -> Option<usize> {
+        let from = (self.current_position + offset).min(self.input_len);
+        let mut depth = 1;
+        let mut i = from;
+        while i < self.input_len {
+            match self.input[i] {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+                b'\n' if self.input.get(i + 1) == Some(&b'\n') => return None,
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    }
+
     /// an opener followed by `(`..`)` / `{`..`}`: is the closer there?
     fn guard_quoted(&mut self, offset: usize, close: u8, what: &str) -> bool {
-        if self.closes_from(offset, close) {
+        let closed = if close == b')' { self.balanced_close(offset).is_some() } else { self.closes_from(offset, close) };
+        if closed {
             true
         } else {
             self.warn(format!("{what} without closing '{}', taken as text", close as char));
@@ -420,7 +444,13 @@ impl Parser<'_> {
                 Tree::DocRef(target, Box::new(link_text))
             } else {
                 // hyper link
-                let exp_url = self.parse_literal(b")");
+                // a URL may hold balanced parentheses (Foo_(bar))
+                let end = self.balanced_close(0).unwrap_or(self.current_position);
+                let url = String::from_utf8_lossy(&self.input[self.current_position..end]).into_owned();
+                while self.current_position < end {
+                    self.advance();
+                }
+                let exp_url = lit(&url);
                 self.consume(b')');
                 // if there is a space after the hyperlink, we swollow it
                 // to avoid a line break in the PDf after the link
@@ -453,6 +483,9 @@ impl Parser<'_> {
     fn parse_text(&mut self, break_chars: &[u8]) -> Tree {
         let mut stops = b"-_*#\"^`&[{>\n!\\".to_vec();
         stops.extend_from_slice(break_chars);
+        if break_chars.contains(&b')') {
+            stops.push(b'('); // nested pairs, see parse_nested_parens
+        }
         let start = self.current_position;
         loop {
             let _ = self.parse_raw_until(&stops);
@@ -857,6 +890,19 @@ impl Parser<'_> {
         Some(t)
     }
 
+    /// `(`..`)` inside a footnote or margin note: text, but its `)` must
+    /// not end the note
+    fn parse_nested_parens(&mut self) -> Tree {
+        if self.balanced_close(1).is_none() {
+            self.advance();
+            return lit("(");
+        }
+        self.consume(b'(');
+        let inner = self.parse_complete_until(b")");
+        self.consume(b')');
+        lit("(").cat(inner).cat(lit(")"))
+    }
+
     fn parse_small_caps(&mut self) -> Tree {
         if self.guard_quoted(1, b'}', "small caps '{'") {
             Tree::SmallCaps(Box::new(self.parse_quoted(b'}')))
@@ -937,6 +983,7 @@ impl Parser<'_> {
                     }
                 }
                 b'>' => self.parse_right_sidenote(),
+                b'(' if break_chars.contains(&b')') => self.parse_nested_parens(),
                 b'!' => self.parse_image(),
                 _ => self.parse_text(break_chars),
             };
@@ -1157,6 +1204,16 @@ mod tests {
         let (tree, d) = Parser::parse_with_diagnostics("% x");
         assert!(format!("{tree:?}").contains("Literal(\"%\")"));
         assert_eq!(d.len(), 1);
+    }
+
+    #[test]
+    fn nested_parentheses() {
+        assert_eq!(
+            parse_to_ast("a^(b (c) d) e"),
+            "Document(DEFAULT, Cat(Cat(Literal(\"a\"), Footnote(Cat(Cat(Literal(\"b \"), Cat(Cat(Literal(\"(\"), Literal(\"c\")), Literal(\")\"))), Literal(\" d\")))), Literal(\" e\")))"
+        );
+        assert!(parse_to_ast("[w](https://x.org/F_(b)) z").contains("Literal(\"https://x.org/F_(b)\")"));
+        assert!(diags("x >(a (b) c) y").is_empty());
     }
 
     #[test]

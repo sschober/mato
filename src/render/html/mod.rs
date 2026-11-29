@@ -114,7 +114,7 @@ fn render_literal_text(s: &str) -> String {
         ("zero", '0'), ("one", '1'), ("two", '2'), ("three", '3'), ("four", '4'),
         ("five", '5'), ("six", '6'), ("seven", '7'), ("eight", '8'), ("nine", '9'),
     ];
-    if !s.contains(".oldstyle]") {
+    if !s.contains(".oldstyle]") && !s.contains(".sc]") {
         return escape_html(s);
     }
     let mut out = String::with_capacity(s.len());
@@ -155,7 +155,13 @@ fn render_literal_text(s: &str) -> String {
                     out.push_str("</span>");
                     in_run = false;
                 }
-                out.push_str(&escape_html(&rest[start..=end]));
+                // `\[a.sc]` (small caps, also from canonicalize): the plain
+                // letter; the surrounding span.smallcaps does the rest
+                let mut sc = name.strip_suffix(".sc").map(str::chars);
+                match sc.as_mut().map(|c| (c.next(), c.next())) {
+                    Some((Some(c), None)) => out.push_str(&escape_html(&c.to_string())),
+                    _ => out.push_str(&escape_html(&rest[start..=end])),
+                }
             }
         }
         rest = &rest[end + 1..];
@@ -662,5 +668,13 @@ impl Renderer<'_> {
 impl Render for Renderer<'_> {
     fn render(&mut self, exp: Tree) -> String {
         self.render_inner(exp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn small_caps_escapes_become_letters() {
+        assert_eq!(super::render_literal_text("\\[K.sc]\\[a.sc]p & x"), "Kap &amp; x");
     }
 }
