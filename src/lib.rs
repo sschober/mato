@@ -80,6 +80,14 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
     chain
 }
 
+/// the chain for HTML: like the default chain, but without the image
+/// converter, which turns paths into ones relative to the working
+/// directory and SVG into PDF for groff. A browser wants the path as
+/// written, relative to the page next to the source.
+pub fn create_html_chain(replace_numerals: bool) -> Chain<'static> {
+    chain::new(canonicalize::new(replace_numerals), code_block::new())
+}
+
 const MATO_CONFIG_DIR_NAME: &str = "mato";
 
 /// locates and reads a preamble file.

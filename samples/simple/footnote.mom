@@ -6,6 +6,7 @@
 .hym 0
 .hy 1
 .kp 1
+.PP
 This is a sentence\c
 .FOOTNOTE
 And this is a footnote.

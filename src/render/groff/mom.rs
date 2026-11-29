@@ -19,6 +19,51 @@ pub struct Renderer<'a> {
     config: &'a Config,
 }
 
+/// mom's link macros end with a space, so punctuation right after a link
+/// came out detached ("caps ."). It goes into the macro's SUFFIX instead.
+fn link_punctuation(body: String) -> String {
+    if !body.contains(".PDF_WWW_LINK ") && !body.contains(".PDF_LINK ") {
+        return body;
+    }
+    let lines: Vec<&str> = body.split('\n').collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let is_link = (line.starts_with(".PDF_WWW_LINK ") || line.starts_with(".PDF_LINK ")) && line.ends_with("\"\\c");
+        if let (true, Some(next)) = (is_link, lines.get(i + 1)) {
+            // a line starting with `.` is a request, a period as text comes as `\&.`
+            let rest = if next.starts_with('.') { "" } else { next.strip_prefix("\\&").unwrap_or(next) };
+            let n = rest.find(|c: char| !matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')')).unwrap_or(rest.len());
+            if let (true, Some(q)) = (n > 0, line.find(" \"")) {
+                out.push(format!("{} SUFFIX {}{}", &line[..q], &rest[..n], &line[q..]));
+                // the macro sets a space after the suffix, and an input
+                // line that starts with one would break the output line
+                let tail = rest[n..].trim_start();
+                if !tail.is_empty() {
+                    out.push(guard_apostrophe(if tail.starts_with('.') { format!("\\&{tail}") } else { tail.to_string() }));
+                }
+                i += 2;
+                continue;
+            }
+        }
+        out.push(line.to_string());
+        i += 1;
+    }
+    out.join("\n")
+}
+
+/// mom starts paragraph counting at the first `.PP`: text before it is not
+/// a paragraph, and the `.PP` after it does not break the line, so a
+/// document that begins with text ran its first two paragraphs together.
+/// It gets a `.PP` of its own (a heading or drop cap first needs none).
+fn first_paragraph(body: &str) -> &'static str {
+    match body.lines().find(|l| !l.trim().is_empty()) {
+        Some(l) if !l.starts_with('.') => ".PP\n",
+        _ => "",
+    }
+}
+
 /// troff can only set small caps glyphs that have a groff name in the font
 /// file (Alegreya's have none) and drops the others with a warning. For
 /// every small caps letter the document uses, define a stand-in the font
@@ -179,8 +224,8 @@ impl Renderer<'_> {
                         result = format!("{result}{new_line}.START\n{}", hyphenation_setup(&self.config.lang));
                     }
                 }
-                let body = space_before_drop_caps(rnd_pf!(*be, parent_format));
-                let body = format!("{}{body}", small_caps_fallback(&body));
+                let body = link_punctuation(space_before_drop_caps(rnd_pf!(*be, parent_format)));
+                let body = format!("{}{}{body}", small_caps_fallback(&body), first_paragraph(&body));
                 // K-P paragraph-break processes a whole paragraph's lines in one
                 // troff call, without returning control to top-level input
                 // processing between lines. If the document's very last paragraph
@@ -210,6 +255,10 @@ impl Renderer<'_> {
                 format!("{}{}{}", result, body, trailer)
             }
             Tree::Paragraph() => ".PP\n".to_string(),
+            // the link macro line already ends the input line: a second
+            // newline would be an empty line, which troff sets as a break
+            // and a blank line
+            Tree::LineBreak() if self.after_link => String::new(),
             Tree::LineBreak() => "\n".to_string(),
             Tree::Literal(s) if std::mem::take(&mut self.after_link) => {
                 guard_apostrophe(s.strip_prefix(' ').map_or(s.clone(), str::to_string))

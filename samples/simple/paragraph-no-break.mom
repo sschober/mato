@@ -6,6 +6,7 @@
 .hym 0
 .hy 1
 .kp 1
+.PP
 This is the first sentence.
 .PP
 This is the second sentence in a new paragraph.

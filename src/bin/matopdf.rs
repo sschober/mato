@@ -252,20 +252,20 @@ mod tests {
 
     #[test]
     fn literal() {
-        assert_eq!(matogro("hallo"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\nhallo\n.kp_final_br\n");
+        assert_eq!(matogro("hallo"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\nhallo\n.kp_final_br\n");
     }
     #[test]
     fn italic() {
         assert_eq!(
             matogro("_hallo_"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n\\*[IT]hallo\\*[ROM]\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n\\*[IT]hallo\\*[ROM]\n.kp_final_br\n"
         );
     }
     #[test]
     fn bold() {
         assert_eq!(
             matogro("*hallo*"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n\\*[BD]hallo\\*[ROM]\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n\\*[BD]hallo\\*[ROM]\n.kp_final_br\n"
         );
     }
 
@@ -273,7 +273,7 @@ mod tests {
     fn complex_code() {
         assert_eq!(
             matogro("`    -P /opt/homebrew/Cellar/groff/1.22.4_1/share/groff/`"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n\\*[CODE]    -P /opt/homebrew/Cellar/groff/1.22.4_1/share/groff/\\*[CODE OFF]\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n\\*[CODE]    -P /opt/homebrew/Cellar/groff/1.22.4_1/share/groff/\\*[CODE OFF]\n.kp_final_br\n"
         );
     }
 
@@ -281,14 +281,14 @@ mod tests {
     fn link() {
         assert_eq!(
             matogro("some text [link text](http://example.com)"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\nsome text \\c\n.PDF_WWW_LINK http://example.com \"link text\"\\c\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\nsome text \\c\n.PDF_WWW_LINK http://example.com \"link text\"\\c\n.kp_final_br\n"
         );
     }
     #[test]
     fn not_link() {
         assert_eq!(
             matogro("some text [link text]"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\nsome text [link text]\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\nsome text [link text]\n.kp_final_br\n"
         );
     }
 
@@ -313,7 +313,7 @@ mod tests {
     fn paragraph_and_heading() {
         assert_eq!(
             matogro("A new paragraph\n\n# heading"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\nA new paragraph\n.FT B\n.EW 2\n.HEADING 1 \"heading\"\n.EW 0\n.FT R\n.DRH\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\nA new paragraph\n.FT B\n.EW 2\n.HEADING 1 \"heading\"\n.EW 0\n.FT R\n.DRH\n.kp_final_br\n"
         );
     }
 
@@ -328,7 +328,7 @@ mod tests {
     fn code_escape_literal() {
         assert_eq!(
             matogro("`.PP`"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n\\*[CODE]\\&.PP\\*[CODE OFF]\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n\\*[CODE]\\&.PP\\*[CODE OFF]\n.kp_final_br\n"
         );
     }
     #[test]
@@ -354,8 +354,16 @@ mod tests {
         assert!(!matogro("plain\n").contains(".char"));
     }
     #[test]
+    fn link_punctuation_goes_into_the_suffix() {
+        let out = matogro("See [a](https://a.b), then [b](https://c.d).\nNext [c](#x)\nline.\n");
+        assert!(out.contains(".PDF_WWW_LINK https://a.b SUFFIX , \"a\"\\c\nthen \\c\n"), "{out}");
+        assert!(out.contains(".PDF_WWW_LINK https://c.d SUFFIX . \"b\"\\c\nNext"), "{out}");
+        // no empty input line after a link at the end of a source line
+        assert!(out.contains(".PDF_LINK x \"c\"\\c\nline"), "{out}");
+    }
+    #[test]
     fn not_chapter_mark() {
-        assert_eq!(matogro(">>c"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n>>c\n.kp_final_br\n");
+        assert_eq!(matogro(">>c"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n>>c\n.kp_final_br\n");
     }
     #[test]
     fn right_side_note() {
@@ -366,27 +374,27 @@ mod tests {
     }
     #[test]
     fn not_right_side_note() {
-        assert_eq!(matogro(">side"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n>side\n.kp_final_br\n");
+        assert_eq!(matogro(">side"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n>side\n.kp_final_br\n");
     }
     #[test]
     fn foot_note() {
         assert_eq!(
             matogro("^(side)\n"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n\\c\n.FOOTNOTE\nside\n.FOOTNOTE END\n\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\n\\c\n.FOOTNOTE\nside\n.FOOTNOTE END\n\n.kp_final_br\n"
         );
     }
     #[test]
     fn em_dash() {
         assert_eq!(
             matogro("word---word"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\nword\\(emword\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\nword\\(emword\n.kp_final_br\n"
         );
     }
     #[test]
     fn en_dash() {
         assert_eq!(
             matogro("word--word"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\nword\\(enword\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.PP\nword\\(enword\n.kp_final_br\n"
         );
     }
     #[test]

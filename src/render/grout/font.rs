@@ -124,7 +124,8 @@ impl Font {
         let mut sec = Sec::Head;
         for line in text.lines() {
             let l = line.trim_end();
-            if l.starts_with('#') || l.is_empty() {
+            // `#` starts a comment, except as the glyph `#` in the charset
+            if l.is_empty() || (l.starts_with('#') && !(sec == Sec::Chars && l.starts_with("#\t"))) {
                 continue;
             }
             match l {
@@ -265,6 +266,13 @@ mod tests {
         assert_eq!(f.kern(t, ae), -30);
         assert_eq!(f.lookup_char('-'), f.lookup_name("hy"));
         assert_eq!(f.glyphs[f.lookup_name("a.sc").unwrap()].name, "a.sc");
+    }
+
+    #[test]
+    fn number_sign_is_a_glyph_in_the_charset() {
+        let f = Font::parse("TestR", "# a comment\ncharset\n#\t500,717\t0\t35\tnumbersign\t-- 0023\nsh\t\"\n");
+        let n = f.lookup_char('#').unwrap();
+        assert_eq!(f.lookup_name("sh"), Some(n));
     }
 
     #[test]

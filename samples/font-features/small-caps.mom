@@ -13,5 +13,6 @@
 .if !c\[c.sc] .char \[c.sc] \s-2C\s+2
 .if !c\[p.sc] .char \[p.sc] \s-2P\s+2
 .if !c\[s.sc] .char \[s.sc] \s-2S\s+2
+.PP
 Real small \[c.sc]\[a.sc]\[p.sc]\[s.sc] are a rare beast. Let's see how \[B.sc]\[I.sc]\[G.sc] caps look.
 .kp_final_br

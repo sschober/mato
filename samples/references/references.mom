@@ -46,7 +46,6 @@ GNU roff, for the production of pdfs.
 ere in this section, we present the motivation
 for creating \*[CODE]mato\*[CODE OFF]\&. Please see \c
 .PDF_LINK arch "later"\c
-
 .SPACE -1v
 .MN LEFT
 \!.ALD 1v
@@ -103,8 +102,8 @@ Then we detail the implentational approach we chose.
 .SP 1v
 .PP
 In the \c
-.PDF_LINK intro "previous section *"\c
-, we presented the
+.PDF_LINK intro SUFFIX , "previous section *"\c
+we presented the
 motivation, why we created \*[CODE]mato\*[CODE OFF]\&.
 .FT B
 .EW 2

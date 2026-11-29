@@ -2,7 +2,7 @@ use std::env;
 use std::fs;
 
 use mato::config::Config;
-use mato::create_default_chain;
+use mato::create_html_chain;
 use mato::die;
 use mato::establish_log_level;
 use mato::mato_dbg;
@@ -55,7 +55,7 @@ fn main() -> std::io::Result<()> {
 /// Rust, so this is just parse + render + write.
 fn matohtml(config: &Config) {
     let input = mato::read_input(&config.source_file);
-    let mut chain = create_default_chain(config, true);
+    let mut chain = create_html_chain(true);
     let mut render: Box<dyn Render + '_> = Box::new(html::new(config));
     let html_output = mato::transform(&mut render, &mut chain, config, &input);
 
