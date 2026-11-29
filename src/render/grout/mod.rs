@@ -277,6 +277,8 @@ struct Collector<'a> {
     /// force the first-line indent of the current paragraph
     force_indent: bool,
     warnings: Vec<String>,
+    /// the "links as plain text" warning was given
+    warned_links: bool,
 }
 
 impl<'a> Collector<'a> {
@@ -297,6 +299,7 @@ impl<'a> Collector<'a> {
             blank_line: false,
             force_indent: false,
             warnings: Vec::new(),
+            warned_links: false,
         }
     }
 
@@ -525,6 +528,13 @@ impl<'a> Collector<'a> {
                 self.blocks.push(Block::ChapterMark { text, color });
             }
             Tree::Empty() => {}
+            // no PDF links yet: keep at least the link text
+            Tree::HyperRef(text, _) | Tree::DocRef(_, text) => {
+                if !std::mem::replace(&mut self.warned_links, true) {
+                    self.warnings.push("links are set as plain text (no PDF links yet)".into());
+                }
+                self.walk(text, face, size);
+            }
             other => {
                 let name = format!("{other:?}");
                 let name = name.split('(').next().unwrap_or("?");

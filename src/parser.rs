@@ -452,11 +452,8 @@ impl Parser<'_> {
                 }
                 let exp_url = lit(&url);
                 self.consume(b')');
-                // if there is a space after the hyperlink, we swollow it
-                // to avoid a line break in the PDf after the link
-                if self.current_char == b' ' {
-                    self.consume(b' ')
-                }
+                // the space after a link stays in the text (HTML and grout
+                // need it); mom.rs drops it, as mom sets its own
                 hyperref(link_text, exp_url)
             }
         } else {

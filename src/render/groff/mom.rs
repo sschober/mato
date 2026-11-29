@@ -10,6 +10,10 @@ use crate::{syntax::DocType, Tree};
 pub struct Renderer<'a> {
     ctx: HashMap<String, String>,
     document_started: bool,
+    /// the last node was a link: mom's PDF_*LINK macros end the output
+    /// line, and a following input line that starts with a space would
+    /// break the output line, so the next literal drops its leading space
+    after_link: bool,
     doc_type: DocType,
     default_preamble: String,
     config: &'a Config,
@@ -21,6 +25,7 @@ pub fn new(config: &Config) -> Renderer<'_> {
     Renderer {
         ctx: HashMap::new(),
         document_started: false,
+        after_link: false,
         doc_type: DocType::DEFAULT,
         default_preamble: default_mom_preamble,
         config,
@@ -142,6 +147,9 @@ impl Renderer<'_> {
             }
             Tree::Paragraph() => ".PP\n".to_string(),
             Tree::LineBreak() => "\n".to_string(),
+            Tree::Literal(s) if std::mem::take(&mut self.after_link) => {
+                s.strip_prefix(' ').map_or(s.clone(), str::to_string)
+            }
             Tree::Literal(s) | Tree::PreformattedLiteral(s) => s,
             Tree::EscapeLit(s) => match s.as_str() {
                 "." => "\\&.".to_string(),
@@ -269,14 +277,18 @@ impl Renderer<'_> {
                 format!("\\c\n.FOOTNOTE\n{}\n.FOOTNOTE END\n", rnd!(*b_exp))
             }
             Tree::HyperRef(b_exp1, b_exp2) => {
-                format!(
+                let out = format!(
                     "\\c\n.PDF_WWW_LINK {} \"{}\"\\c\n",
                     rnd!(*b_exp2),
                     rnd!(*b_exp1)
-                )
+                );
+                self.after_link = true;
+                out
             }
             Tree::DocRef(target, link_text) => {
-                format!("\\c\n.PDF_LINK {} \"{}\"\\c\n", target, rnd!(*link_text))
+                let out = format!("\\c\n.PDF_LINK {} \"{}\"\\c\n", target, rnd!(*link_text));
+                self.after_link = true;
+                out
             }
             Tree::Cat(b_exp1, b_exp2) => {
                 format!(
