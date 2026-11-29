@@ -19,6 +19,58 @@ pub struct Renderer<'a> {
     config: &'a Config,
 }
 
+/// troff can only set small caps glyphs that have a groff name in the font
+/// file (Alegreya's have none) and drops the others with a warning. For
+/// every small caps letter the document uses, define a stand-in the font
+/// lacks it: the capital itself, and for lowercase letters a capital two
+/// points smaller.
+fn small_caps_fallback(body: &str) -> String {
+    let mut letters: Vec<char> = body
+        .match_indices(".sc]")
+        .filter_map(|(i, _)| {
+            let name = body[..i].strip_suffix(|c: char| c.is_ascii_alphabetic())?;
+            name.ends_with("\\[").then(|| body[i - 1..i].chars().next()).flatten()
+        })
+        .collect();
+    letters.sort_unstable();
+    letters.dedup();
+    letters
+        .iter()
+        .map(|&c| {
+            let glyph = if c.is_ascii_uppercase() {
+                c.to_string()
+            } else {
+                format!("\\s-2{}\\s+2", c.to_ascii_uppercase())
+            };
+            format!(".if !c\\[{c}.sc] .char \\[{c}.sc] {glyph}\n")
+        })
+        .collect()
+}
+
+/// mom's DROPCAP backs up one line (`.sp -1`) in TYPESET style, which a
+/// heading's `.SP 1v` before the `.PP` makes up for. A drop cap paragraph
+/// after an ordinary paragraph has no such space, and its first line was
+/// set over the last line of the paragraph before, so it gets the same
+/// `.SP 1v`.
+fn space_before_drop_caps(body: String) -> String {
+    const PP_DROPCAP: &str = "\n.PP\n\n.DROPCAP ";
+    if !body.contains(PP_DROPCAP) {
+        return body;
+    }
+    let mut out = String::with_capacity(body.len() + 32);
+    let mut rest = body.as_str();
+    while let Some(i) = rest.find(PP_DROPCAP) {
+        out.push_str(&rest[..i]);
+        if !out.ends_with("\n.SP 1v") {
+            out.push_str("\n.SP 1v");
+        }
+        out.push_str(PP_DROPCAP);
+        rest = &rest[i + PP_DROPCAP.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// a `'` at the start of an input line is troff's no-break control
 /// character: the line would vanish as an unknown request. `\&` (zero
 /// width) in front is harmless anywhere else in a line.
@@ -127,7 +179,8 @@ impl Renderer<'_> {
                         result = format!("{result}{new_line}.START\n{}", hyphenation_setup(&self.config.lang));
                     }
                 }
-                let body = rnd_pf!(*be, parent_format);
+                let body = space_before_drop_caps(rnd_pf!(*be, parent_format));
+                let body = format!("{}{body}", small_caps_fallback(&body));
                 // K-P paragraph-break processes a whole paragraph's lines in one
                 // troff call, without returning control to top-level input
                 // processing between lines. If the document's very last paragraph
@@ -277,7 +330,7 @@ impl Renderer<'_> {
                     content.clone()
                 };
                 format!(
-                    ".MN RIGHT\n.PT_SIZE +48\n{}\n.MN OFF\n.COLOR lightgrey\n\\v'15c'\\h'0c'\\s[500]{}\\s[0]\\v'-15c'\\h'-0c'\n.COLOR black",
+                    ".MN RIGHT\n.PT_SIZE +48\n{}\n.MN OFF\n.COLOR lightgrey\n\\Z'\\v'15c'\\s[500]{}\\s[0]'\n.COLOR black",
                     content, watermark_content
                 )
             }

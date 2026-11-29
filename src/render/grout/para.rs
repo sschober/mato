@@ -183,6 +183,11 @@ impl<'a> ParaBuilder<'a> {
         if self.items.is_empty() || matches!(self.items.last(), Some(Item::Space(_))) {
             return;
         }
+        // troff's `u` spaces after every letter, the last one too, so in a
+        // letter spaced heading the word space comes on top of it
+        if self.tracking != 0 && matches!(self.items.last(), Some(Item::G(_))) {
+            self.items.push(Item::Kern(self.tracking));
+        }
         self.items.push(Item::Space(self.fonts.space_width(st)));
     }
 

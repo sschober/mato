@@ -6,6 +6,9 @@
 .hym 0
 .hy 1
 .kp 1
+.if !c\[A.sc] .char \[A.sc] A
+.if !c\[S.sc] .char \[S.sc] S
+.if !c\[T.sc] .char \[T.sc] T
 .FT B
 .EW 2
 .HEADING 1 "Lose the evil Context"
@@ -19,7 +22,7 @@
 C
 .MN OFF
 .COLOR lightgrey
-\v'15c'\h'0c'\s[500]C\s[0]\v'-15c'\h'-0c'
+\Z'\v'15c'\s[500]C\s[0]'
 .COLOR black
 .FT B
 .EW 2

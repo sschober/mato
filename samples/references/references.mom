@@ -20,7 +20,7 @@
 m
 .MN OFF
 .COLOR lightgrey
-\v'15c'\h'0c'\s[500]m\s[0]\v'-15c'\h'-0c'
+\Z'\v'15c'\s[500]m\s[0]'
 .COLOR black
 .FT B
 .EW 2

@@ -18,7 +18,7 @@
 S
 .MN OFF
 .COLOR lightgrey
-\v'15c'\h'0c'\s[500]S\s[0]\v'-15c'\h'-0c'
+\Z'\v'15c'\s[500]S\s[0]'
 .COLOR black
 This document shows all the features, we have.
 .EW 2

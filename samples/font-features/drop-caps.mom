@@ -22,6 +22,7 @@ fill three lines of text, which I set as
 a default length. They are produced by
 wrapping the first letter of a paragraph
 in \*[CODE]%\*[CODE OFF] characters.
+.SP 1v
 .PP
 
 .DROPCAP I 3

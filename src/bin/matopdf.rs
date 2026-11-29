@@ -233,7 +233,7 @@ fn matopdf(config: &Config) {
             phases.push(("Writing", writing_time));
             print_timing_chart(&phases);
         } else {
-            eprint!("written in:\t\t{:?}", writing_time);
+            mato_inf!("written in:\t\t{:?}", writing_time);
         }
     }
 }
@@ -335,8 +335,23 @@ mod tests {
     fn chapter_mark() {
         assert_eq!(
             matogro(">>(c)\n"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.MN RIGHT\n.PT_SIZE +48\nc\n.MN OFF\n.COLOR lightgrey\n\\v'15c'\\h'0c'\\s[500]c\\s[0]\\v'-15c'\\h'-0c'\n.COLOR black\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.MN RIGHT\n.PT_SIZE +48\nc\n.MN OFF\n.COLOR lightgrey\n\\Z'\\v'15c'\\s[500]c\\s[0]'\n.COLOR black\n.kp_final_br\n"
         );
+    }
+    #[test]
+    fn drop_cap_after_paragraph_gets_space() {
+        let out = matogro("a\n\n%Bb\n\n# H\n\n%Cc\n");
+        assert!(out.contains("a\n.SP 1v\n.PP\n\n.DROPCAP B 2\n"), "{out}");
+        // after a heading the space is there already, and stays single
+        assert!(out.contains("\n.SP 1v\n.PP\n\n.DROPCAP C 2\n"), "{out}");
+        assert!(!out.contains(".SP 1v\n.SP 1v"), "{out}");
+    }
+    #[test]
+    fn small_caps_get_a_troff_fallback() {
+        let out = matogro("{Ab} {b}\n");
+        assert!(out.contains(".if !c\\[A.sc] .char \\[A.sc] A\n.if !c\\[b.sc] .char \\[b.sc] \\s-2B\\s+2\n"), "{out}");
+        assert_eq!(out.matches(".char").count(), 2, "{out}");
+        assert!(!matogro("plain\n").contains(".char"));
     }
     #[test]
     fn not_chapter_mark() {
