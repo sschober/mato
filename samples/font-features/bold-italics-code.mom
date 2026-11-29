@@ -19,4 +19,4 @@ This is \*[BDI]bold and italic\*[ROM] text.
 This is \*[BD]bold first and \*[BDI]then bold and italic\*[BD] and then only bold again\*[ROM] and back to normal.
 .PP
 This is \*[IT]bold first and \*[BDI]then bold and italic\*[IT] and then only bold again\*[ROM] and back to normal.
-.br
+.kp_final_br

@@ -213,4 +213,4 @@ At some point in the past, I decided to investigate the possibilites
 of reducing the amount of information stored in the context object.
 .PP
 This member is the result of this endeavours.
-.br
+.kp_final_br

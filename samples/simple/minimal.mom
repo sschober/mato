@@ -15,4 +15,4 @@ The is the second paragraph.
 It contains a few sentences.
 Use mato to inspect, what
 groff source code resides.
-.br
+.kp_final_br

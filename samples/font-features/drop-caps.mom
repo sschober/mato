@@ -37,4 +37,4 @@ be parsed as literals.
 
 .DROPCAP A 3
 t the beginning of a new paragraph.
-.br
+.kp_final_br

@@ -46,4 +46,4 @@ fn wrap_at(&mut self, s: String, col: usize) -> String {
     result
 }
 .QUOTE OFF
-.br
+.kp_final_br

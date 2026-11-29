@@ -11,4 +11,4 @@ This is a sentence\c
 And this is a footnote.
 .FOOTNOTE END
  that is quite long.
-.br
+.kp_final_br

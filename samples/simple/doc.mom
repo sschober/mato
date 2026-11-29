@@ -29,4 +29,4 @@ the url should not be broken
 .DRH
 .SP 1v
 A heading should also reset the \*[CODE]char_index\*[CODE OFF] counter.
-.br
+.kp_final_br

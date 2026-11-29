@@ -23,4 +23,4 @@ A new code block with a free line around.
 .QUOTE OFF
 .PP
 and after.
-.br
+.kp_final_br
