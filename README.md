@@ -107,6 +107,13 @@ If fonts are missing, run `mato-install-fonts.sh` to install them.
 | `matofmt` | Formats/normalises a markdown file |
 | `matoedit` | WYSIWYG editing orchestrator — opens editor and live PDF preview side by side |
 | `matochk` | Checks that groff and required fonts are installed |
+| `matolint` | Reports unclosed or broken markup as `file:line:col: warning: …` (exit 1 if any) |
+
+The parser never stops at a markup error: an unclosed `_`, `*`, `"`, `{`,
+`^(`, `>(`, `[` or `` ` `` is kept as plain text, and every renderer prints a
+`file:line:col: warning:` line for it on stderr. `matolint` reports the same
+problems (plus links to unknown `#anchors`) without rendering anything. The
+markup itself is described in [docs/syntax.md](docs/syntax.md).
 
 ## Image support
 

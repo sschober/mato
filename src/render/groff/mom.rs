@@ -309,7 +309,7 @@ impl Renderer<'_> {
                 )
             }
             Tree::VSpace() => "\n.SP 1v".to_owned(),
-            Tree::DropCap(c, l) => format!("\n.DROPCAP {} {}\n", c as char, l),
+            Tree::DropCap(c, l) => format!("\n.DROPCAP {c} {l}\n"),
             Tree::EmDash => "\\(em".to_owned(),
             Tree::EnDash => "\\(en".to_owned(),
         }

@@ -26,7 +26,7 @@ pub enum Tree {
     EscapeLit(String),
     /// A dropping capital, usually found at the beginning of chapters
     /// lowering down given amount of lines
-    DropCap(u8, u8),
+    DropCap(char, u8),
     // A color specification
     Color(Box<Tree>),
     /// Most often a single digit signifying the chapter number, and a color

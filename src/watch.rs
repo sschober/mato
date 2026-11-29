@@ -137,7 +137,7 @@ mod imp {
         fn inotify_init() -> i32;
         fn inotify_add_watch(fd: i32, pathname: *const i8, mask: u32) -> i32;
         fn inotify_rm_watch(fd: i32, wd: i32) -> i32;
-        fn read(fd: i32, buf: *mut u8, count: usize) -> isize;
+        fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize;
         fn close(fd: i32) -> i32;
     }
 
@@ -176,7 +176,7 @@ mod imp {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 };
 
-                let res = unsafe { read(self.fd, buf.as_mut_ptr(), buf.len()) };
+                let res = unsafe { read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
                 assert!(res >= 0, "{}", std::io::Error::last_os_error());
                 // inotify_event layout: wd(i32) mask(u32) cookie(u32) len(u32) name[]
                 // mask sits at byte offset 4

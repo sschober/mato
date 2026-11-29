@@ -432,16 +432,16 @@ impl<'a> Collector<'a> {
             }
             Tree::DropCap(c, _) if self.blank_line => {
                 let st = self.style(face, size);
-                self.builder().push_char(InChar::Char(*c as char), st);
+                self.builder().push_char(InChar::Char(*c), st);
                 self.force_indent = true;
             }
             Tree::DropCap(c, lines) => {
                 self.end_para();
                 let st = Style { font: F_R, size: self.r.dropcap_size(*lines as usize) };
-                let plain = self.r.fonts.glyph(self.style(face, size), &InChar::Char(*c as char));
-                match self.r.fonts.glyph(st, &InChar::Char(*c as char)) {
+                let plain = self.r.fonts.glyph(self.style(face, size), &InChar::Char(*c));
+                match self.r.fonts.glyph(st, &InChar::Char(*c)) {
                     Some(glyph) => self.dropcap = Some(DropCap { glyph, lines: *lines as usize, plain }),
-                    None => self.warnings.push(format!("no glyph for drop cap {}", *c as char)),
+                    None => self.warnings.push(format!("no glyph for drop cap {}", *c)),
                 }
             }
             Tree::Heading(b, level, _name) if *level >= 3 => {

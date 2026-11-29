@@ -289,7 +289,7 @@ impl Renderer<'_> {
             // dead end -- reverted).
             Tree::DropCap(c, lines) => format!(
                 "<span class=\"dropcap\" style=\"--dropcap-lines:{lines}\">{}</span>",
-                escape_html(&(c as char).to_string())
+                escape_html(&c.to_string())
             ),
             Tree::Quote(b) => format!("&ldquo;{}&rdquo;", self.render_inner(*b)),
             Tree::Footnote(b) => {

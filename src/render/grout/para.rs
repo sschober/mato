@@ -325,6 +325,18 @@ impl<'a> ParaBuilder<'a> {
                 }
             }
             let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
+            // small caps `X.sc` the font lacks (often the capitals): the
+            // plain letter, which is what small caps show for capitals anyway
+            let glyph = glyph.or_else(|| match c {
+                InChar::Name(n) => {
+                    let mut base = n.strip_suffix(".sc")?.chars();
+                    match (base.next(), base.next()) {
+                        (Some(ch), None) => self.fonts.glyph(*st, &InChar::Char(ch)),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            });
             match glyph {
                 Some(mut g) => {
                     if self.tracking != 0 && i > 0 {

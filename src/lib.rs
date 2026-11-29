@@ -16,6 +16,7 @@ use syntax::Tree;
 use crate::process::{canonicalize, chain, code_block, image_converter};
 
 pub mod config;
+pub mod lint;
 pub mod log;
 pub mod opts;
 pub mod parser;
@@ -203,7 +204,14 @@ pub fn transform<P: Process>(
     input: &str,
 ) -> String {
     m_trc!("parsing...");
-    let mut tree = Parser::parse(input);
+    let (mut tree, mut diagnostics) = Parser::parse_with_diagnostics(input);
+    diagnostics.extend(lint::check_tree(&tree, input));
+    diagnostics.sort_by_key(|d| (d.line, d.col));
+    // the parser goes on after a problem; tell the author where it was
+    let name = if config.source_file.is_empty() { "<stdin>" } else { &config.source_file };
+    for d in &diagnostics {
+        eprintln!("{name}:{}:{}: warning: {}", d.line, d.col, d.message);
+    }
     m_trc!("parsed: {:?}", tree);
     tree = process(p, tree);
     m_trc!("{:?}", config);

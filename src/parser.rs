@@ -17,10 +17,33 @@ pub struct Parser<'a> {
     /// the character at the current parsing position
     current_char: u8,
     doc_type: String,
+    /// problems found while parsing; the parser never stops at one
+    diagnostics: Vec<Diagnostic>,
+    /// nesting depth of parse_complete_until / parse_format_until
+    depth: usize,
+}
+
+/// a problem in the input: the parser reports it and goes on
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// 1-based line
+    pub line: usize,
+    /// 1-based column, in characters
+    pub col: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.col, self.message)
+    }
 }
 
 /// indentation unit of lists in spaces
 const LIST_INDENT: u8 = 2;
+
+/// deeper nesting than this is parsed as plain text (guards the stack)
+const MAX_DEPTH: usize = 64;
 
 impl Parser<'_> {
     fn new(input: &str) -> Parser<'_> {
@@ -32,23 +55,61 @@ impl Parser<'_> {
             current_char: input_byte_slice[0],
             current_line: 1,
             doc_type: "".to_owned(),
+            diagnostics: Vec::new(),
+            depth: 0,
         }
     }
 
     #[must_use]
     pub fn parse(input: &str) -> Tree {
-        if input.is_empty() {
-            Tree::Document(DocType::DEFAULT, Box::new(empty()))
+        Self::parse_with_diagnostics(input).0
+    }
+
+    /// parse `input` and return the tree together with the problems found;
+    /// the parser never panics and never stops at a problem
+    #[must_use]
+    pub fn parse_with_diagnostics(input: &str) -> (Tree, Vec<Diagnostic>) {
+        // CRLF line ends: the parser only knows \n
+        let normalized;
+        let input = if input.contains("\r\n") {
+            normalized = input.replace("\r\n", "\n");
+            normalized.as_str()
         } else {
-            let mut parser = Parser::new(input);
-            // passing "" as bytes parses until the end of file
-            let ast = Box::new(parser.parse_complete_until(b""));
-            match parser.doc_type.to_uppercase().as_ref() {
-                "SLIDES" => Tree::Document(DocType::SLIDES, ast),
-                "CHAPTER" => Tree::Document(DocType::CHAPTER, ast),
-                "LETTER" => Tree::Document(DocType::LETTER, ast),
-                _ => Tree::Document(DocType::DEFAULT, ast),
-            }
+            input
+        };
+        if input.is_empty() {
+            return (Tree::Document(DocType::DEFAULT, Box::new(empty())), Vec::new());
+        }
+        let mut parser = Parser::new(input);
+        // passing "" as bytes parses until the end of file
+        let ast = Box::new(parser.parse_complete_until(b""));
+        let tree = match parser.doc_type.to_uppercase().as_ref() {
+            "SLIDES" => Tree::Document(DocType::SLIDES, ast),
+            "CHAPTER" => Tree::Document(DocType::CHAPTER, ast),
+            "LETTER" => Tree::Document(DocType::LETTER, ast),
+            _ => Tree::Document(DocType::DEFAULT, ast),
+        };
+        (tree, parser.diagnostics)
+    }
+
+    /// record a problem at the current position
+    fn warn(&mut self, message: impl Into<String>) {
+        let pos = self.current_position.min(self.input_len);
+        let line_start = self.input[..pos].iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
+        let col = String::from_utf8_lossy(&self.input[line_start..pos]).chars().count() + 1;
+        self.diagnostics.push(Diagnostic { line: self.current_line, col, message: message.into() });
+    }
+
+    /// the (UTF-8) character at the current position, for messages
+    fn char_here(&self) -> String {
+        if self.at_end() {
+            return "end of input".to_string();
+        }
+        let end = (self.current_position + 4).min(self.input_len);
+        match String::from_utf8_lossy(&self.input[self.current_position..end]).chars().next() {
+            Some('\n') => "end of line".to_string(),
+            Some(c) => format!("'{c}'"),
+            None => "?".to_string(),
         }
     }
 
@@ -93,28 +154,31 @@ impl Parser<'_> {
         }
     }
 
-    /// eat up a given character, or panic if that is not found at
-    /// the current position or if we are already at the end of the
-    /// input string
+    /// eat up a given character; if it is not there, report it and stay
+    /// (the callers check first, so this is a safety net, not a code path)
     fn consume(&mut self, char: u8) {
-        assert!(
-            !self.at_end(),
-            "at line {}: consume({}): index {} out of bounds {}; was expecting '{}' but hit EOF before.",
-            self.current_line,
-            char as char,
-            self.current_position,
-            self.input_len,
-            char as char
-        );
-        assert!(
-            self.current_char == char,
-            "at line {}: expected char '{}' at index {}, but found '{}'",
-            self.current_line,
-            char as char,
-            self.current_position,
-            self.current_char as char
-        );
+        if self.at_end() || self.current_char != char {
+            let found = self.char_here();
+            self.warn(format!("expected '{}' but found {found}", char as char));
+            return;
+        }
         self.advance();
+    }
+
+    /// is there a `char` before the end of the paragraph (a blank line) or
+    /// input, looking from `offset` bytes after the current position?
+    fn closes_from(&self, offset: usize, char: u8) -> bool {
+        let from = (self.current_position + offset).min(self.input_len);
+        let rest = &self.input[from..self.input_len];
+        for (i, &c) in rest.iter().enumerate() {
+            if c == char {
+                return true;
+            }
+            if c == b'\n' && rest.get(i + 1) == Some(&b'\n') {
+                return false;
+            }
+        }
+        false
     }
 
     /// parse a symmetrically quoted sub string, like
@@ -127,6 +191,28 @@ impl Parser<'_> {
             self.consume(break_char); // ending quote
         }
         exp
+    }
+
+    /// `_italic_` and `"quote"`: an opener without a closer in the same
+    /// paragraph is plain text
+    fn parse_symmetric(&mut self, wrap: fn(Box<Tree>) -> Tree, name: &str) -> Tree {
+        let c = self.current_char;
+        if !self.closes_from(1, c) {
+            self.warn(format!("unclosed {name} '{}', taken as text", c as char));
+            self.advance();
+            return lit(&(c as char).to_string());
+        }
+        wrap(Box::new(self.parse_symmetric_quoted()))
+    }
+
+    /// an opener followed by `(`..`)` / `{`..`}`: is the closer there?
+    fn guard_quoted(&mut self, offset: usize, close: u8, what: &str) -> bool {
+        if self.closes_from(offset, close) {
+            true
+        } else {
+            self.warn(format!("{what} without closing '{}', taken as text", close as char));
+            false
+        }
     }
 
     fn try_bold_or_lit_until(&mut self, break_chars: &[u8]) -> Tree {
@@ -144,7 +230,6 @@ impl Parser<'_> {
             self.consume(break_char); // ending quote
             Tree::Bold(Box::new(exp))
         } else {
-            eprintln!("current char: {}, {:?}", self.current_char as char, exp);
             // we consumed the '*', so we prepend it again
             lit("*").cat(exp)
         }
@@ -177,18 +262,15 @@ impl Parser<'_> {
 
     /// advances over input string until a non-hash character is encountered and returns number of
     /// encountered hash characters.
-    fn parse_heading_level(&mut self, level: u8) -> u8 {
-        match self.current_char {
-            b'#' => {
-                self.advance();
-                self.parse_heading_level(level + 1)
-            }
-            b' ' => {
-                self.advance();
-                level
-            }
-            _ => level,
+    fn parse_heading_level(&mut self, mut level: u8) -> u8 {
+        while self.current_char == b'#' && !self.at_end() {
+            self.advance();
+            level = level.saturating_add(1);
         }
+        if self.current_char == b' ' {
+            self.advance();
+        }
+        level
     }
 
     /// parse markdown headings of unspecified level:
@@ -222,8 +304,9 @@ impl Parser<'_> {
     /// if the tilde `^` is not followed by `(`, a literal tilde is returned
     fn parse_footnote(&mut self) -> Tree {
         self.consume(b'^');
-        match self.current_char {
-            b'(' => footnote(self.parse_quoted(b')')),
+        let c = self.current_char;
+        match c {
+            b'(' if self.guard_quoted(1, b')', "footnote '^('") => footnote(self.parse_quoted(b')')),
             _ => lit("^"),
         }
     }
@@ -241,9 +324,23 @@ impl Parser<'_> {
         if self.current_position == 0 || self.peek_back(1, b'\n') {
             // we are at the beginning of the file,
             // or at the beginning of a line
+            let start = self.current_position;
             let drop_cap_level = self.count_drop_cap_level();
-            let drop_cap_char = self.current_char;
-            self.advance();
+            let rest = str::from_utf8(&self.input[self.current_position..]).unwrap_or("");
+            let drop_cap_char = match rest.chars().next() {
+                Some(c) if c.is_alphanumeric() => c,
+                _ => {
+                    let n = self.current_position - start;
+                    self.warn("drop cap '%' not followed by a letter, taken as text");
+                    if let Some(d) = self.diagnostics.last_mut() {
+                        d.col -= n; // point at the first '%'
+                    }
+                    return lit(&"%".repeat(n));
+                }
+            };
+            for _ in 0..drop_cap_char.len_utf8() {
+                self.advance();
+            }
             // we increase the drop cap level by one, as a drop
             // cap of 1 does not make any sense. so if the user
             // specifies a single '%' we have a character that
@@ -257,8 +354,13 @@ impl Parser<'_> {
 
     fn parse_color_spec(&mut self) -> Tree {
         self.consume(b'\\');
-        match self.current_char {
-            b'{' => color(self.parse_quoted_literal(b'}')),
+        let c = self.current_char;
+        match c {
+            b'{' if self.guard_quoted(1, b'}', "color '\\{'") => color(self.parse_quoted_literal(b'}')),
+            b'{' => {
+                self.advance();
+                lit("\\{")
+            }
             _ => lit("\\"),
         }
     }
@@ -269,11 +371,14 @@ impl Parser<'_> {
         if is_chapter_mark {
             self.consume(b'>');
         }
+        let closed = self.current_char == b'(' && self.guard_quoted(1, b')', "margin note '>('");
         match self.current_char {
-            b'(' => {
+            b'(' if closed => {
                 let box_exp = Box::new(self.parse_quoted(b')'));
                 let exp = if is_chapter_mark {
-                    self.consume(b'\n');
+                    if self.current_char == b'\n' {
+                        self.consume(b'\n');
+                    }
                     Tree::ChapterMark(box_exp)
                 } else {
                     Tree::RightSidenote(box_exp)
@@ -294,9 +399,17 @@ impl Parser<'_> {
     }
 
     fn parse_link(&mut self) -> Tree {
+        if !self.closes_from(1, b']') {
+            self.warn("'[' without closing ']', taken as text");
+            self.advance();
+            return lit("[");
+        }
         self.consume(b'[');
         let link_text = self.parse_format_until(b"]");
         self.consume(b']');
+        if self.current_char == b'(' && !self.guard_quoted(1, b')', "link target '('") {
+            return lit("[").cat(link_text).cat(lit("]"));
+        }
         if self.current_char == b'(' {
             self.consume(b'(');
             if self.current_char == b'#' {
@@ -333,6 +446,24 @@ impl Parser<'_> {
         str::from_utf8(self.parse_raw_until(break_chars))
             .unwrap()
             .to_string()
+    }
+
+    /// running text up to the next markup character or one of `break_chars`;
+    /// `!` and `\\` only end it when they start an image `![` or a color `\\{`
+    fn parse_text(&mut self, break_chars: &[u8]) -> Tree {
+        let mut stops = b"-_*#\"^`&[{>\n!\\".to_vec();
+        stops.extend_from_slice(break_chars);
+        let start = self.current_position;
+        loop {
+            let _ = self.parse_raw_until(&stops);
+            let soft = (self.current_char == b'!' && !self.peek(1, b'['))
+                || (self.current_char == b'\\' && !self.peek(1, b'{'));
+            if self.at_end() || !soft || break_chars.contains(&self.current_char) {
+                break;
+            }
+            self.advance();
+        }
+        lit(str::from_utf8(&self.input[start..self.current_position]).unwrap())
     }
 
     fn parse_literal(&mut self, break_chars: &[u8]) -> Tree {
@@ -386,7 +517,6 @@ impl Parser<'_> {
         }
         let value = self.parse_string_until(b"\n");
         if "doctype" == key {
-            println!("setting docype {value}");
             self.doc_type = value;
             empty()
         } else {
@@ -397,18 +527,42 @@ impl Parser<'_> {
     /// parse a list of key value items in a meta data block
     fn parse_meta_data_items(&mut self) -> Tree {
         let mut items = empty();
-        while self.current_char != b'-' && self.current_char != b'\n' {
+        while !self.at_end() && self.current_char != b'-' && self.current_char != b'\n' {
             items = items.cat(self.parse_meta_data_item());
             self.consume(b'\n')
         }
         items
     }
 
+    /// a `---` line followed by `key: value` lines and a closing `---` line
+    fn is_meta_data_block(&self) -> bool {
+        let rest = String::from_utf8_lossy(&self.input[self.current_position..]);
+        let mut lines = rest.split('\n');
+        if lines.next().map(str::trim_end) != Some("---") {
+            return false;
+        }
+        for line in lines {
+            if line.starts_with("---") {
+                return true;
+            }
+            match line.split_once(':') {
+                Some((k, _)) if !k.trim().is_empty() => {}
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// try to parse a meta data block. such blocks beginn with three `---` on a line, followed by
     /// a key value list of undefined length and end with a `---` line.
     fn parse_mdb_or_list_or_lit(&mut self) -> Tree {
         let at_line_start = self.current_position == 0 || self.peek_back(1, b'\n');
-        if at_line_start && self.peek(1, b'-') && self.peek(2, b'-') {
+        let dashes = at_line_start && self.peek(1, b'-') && self.peek(2, b'-');
+        let meta = dashes && self.is_meta_data_block();
+        if dashes && !meta {
+            self.warn("'---' line does not start a meta data block (key: value lines and a closing '---'), taken as an em dash");
+        }
+        if meta {
             self.consume(b'-');
             self.consume(b'-');
             self.consume(b'-');
@@ -422,7 +576,9 @@ impl Parser<'_> {
                 self.consume(b'-');
                 self.consume(b'-');
             }
-            self.consume(b'\n');
+            if self.current_char == b'\n' {
+                self.consume(b'\n');
+            }
             if self.current_char == b'\n' {
                 self.consume(b'\n');
             }
@@ -504,7 +660,17 @@ impl Parser<'_> {
         list(iterator, level)
     }
     fn parse_bold(&mut self) -> Tree {
-        if self.peek(1, b'*') {
+        let double = self.peek(1, b'*');
+        if !self.closes_from(if double { 2 } else { 1 }, b'*') {
+            self.warn("unclosed bold '*', taken as text");
+            self.advance();
+            if double {
+                self.advance();
+                return lit("**");
+            }
+            return lit("*");
+        }
+        if double {
             self.consume(b'*')
         }
         let res = bold(self.parse_symmetric_quoted());
@@ -548,20 +714,6 @@ impl Parser<'_> {
         Tree::CodeBlock(Box::new(block_type), Box::new(result))
     }
 
-    /// is there a closing `char` before the end of the paragraph (a blank line) or input?
-    fn closes_in_paragraph(&self, char: u8) -> bool {
-        let rest = &self.input[self.current_position..self.input_len];
-        for (i, &c) in rest.iter().enumerate() {
-            if c == char {
-                return true;
-            }
-            if c == b'\n' && rest.get(i + 1) == Some(&b'\n') {
-                return false;
-            }
-        }
-        false
-    }
-
     fn parse_code(&mut self) -> Tree {
         self.consume(b'`'); // opening quote
                             // here, we need to peek 1 and 2 characters ahead to see if
@@ -571,7 +723,7 @@ impl Parser<'_> {
             return self.parse_code_block();
         }
         // an unclosed backtick is just a backtick (as in CommonMark)
-        if self.at_end() || !self.closes_in_paragraph(b'`') {
+        if self.at_end() || !self.closes_from(0, b'`') {
             return escape_lit("`");
         }
 
@@ -593,6 +745,11 @@ impl Parser<'_> {
     }
 
     fn parse_image_size(&mut self) -> Tree {
+        if !self.closes_from(0, b'x') {
+            self.warn("image size needs the form WIDTHxHEIGHT");
+            let _ = self.parse_raw_until(b"]");
+            return image_size(lit("100"), lit("100"));
+        }
         let x = self.parse_complete_until(b"x");
         self.consume(b'x');
         let y = self.parse_complete_until(b"]");
@@ -600,7 +757,21 @@ impl Parser<'_> {
     }
 
     fn parse_image(&mut self) -> Tree {
-        if self.peek(1, b'[') {
+        let complete = self.peek(1, b'[') && self.closes_from(2, b']') && {
+            // `](` after the caption, and a closing `)`, all in one paragraph
+            let rest = &self.input[self.current_position..];
+            match rest.windows(2).position(|w| w == b"](") {
+                Some(i) => self.closes_from(i + 2, b')') && !rest[..i].windows(2).any(|w| w == b"\n\n"),
+                None => false,
+            }
+        };
+        if self.peek(1, b'[') && !complete {
+            self.warn("'![' is not a complete image ![caption](path), taken as text");
+            self.advance();
+            self.advance();
+            return lit("![");
+        }
+        if complete {
             self.consume(b'!');
             self.consume(b'[');
             let caption = self.parse_complete_until(b"|]");
@@ -622,6 +793,10 @@ impl Parser<'_> {
 
     /// Parses only formatting subset of markup as opposed to global_parse_until
     fn parse_format_until(&mut self, break_chars: &[u8]) -> Tree {
+        if let Some(t) = self.too_deep(break_chars) {
+            return t;
+        }
+        self.depth += 1;
         let mut expression = Tree::Empty(); // we start with
                                             // "nothing", as rust has
                                             // no null values
@@ -630,10 +805,10 @@ impl Parser<'_> {
             let expr = match self.current_char {
                 b'-' => self.parse_inline_dash(),
                 b'*' => self.try_bold_or_lit_until(b"]"),
-                b'_' => Tree::Italic(Box::new(self.parse_symmetric_quoted())),
-                b'{' => Tree::SmallCaps(Box::new(self.parse_quoted(b'}'))),
+                b'_' => self.parse_symmetric(Tree::Italic, "italic"),
+                b'{' => self.parse_small_caps(),
                 b'`' => self.parse_code(),
-                b'"' => Tree::Quote(Box::new(self.parse_symmetric_quoted())),
+                b'"' => self.parse_symmetric(Tree::Quote, "quote"),
                 b'^' => self.parse_footnote(),
                 b'%' => self.parse_drop_cap(),
                 b'&' => {
@@ -646,9 +821,7 @@ impl Parser<'_> {
                 }
                 b'/' => self.parse_pass_through(),
                 b'\\' => self.parse_color_spec(),
-                _ => self.parse_literal(
-                    format!("-_*#\"^`&[{{{}>\n", str::from_utf8(break_chars).unwrap()).as_bytes(),
-                ),
+                _ => self.parse_text(break_chars),
             };
             // a character parse_literal stops at but no arm above handles
             // (`#`, `>`, `[`, a newline): take it as text, so the loop
@@ -665,7 +838,32 @@ impl Parser<'_> {
                 _ => expression.cat(expr),
             };
         }
+        self.depth -= 1;
         expression
+    }
+
+    /// past MAX_DEPTH, the rest up to a break char is plain text
+    fn too_deep(&mut self, break_chars: &[u8]) -> Option<Tree> {
+        if self.depth < MAX_DEPTH {
+            return None;
+        }
+        self.warn(format!("nesting deeper than {MAX_DEPTH} levels, rest taken as text"));
+        let start = self.current_position;
+        let mut t = self.parse_literal(break_chars);
+        if self.current_position == start && !self.at_end() && !break_chars.contains(&self.current_char) {
+            self.advance();
+            t = lit(&String::from_utf8_lossy(&self.input[start..self.current_position]));
+        }
+        Some(t)
+    }
+
+    fn parse_small_caps(&mut self) -> Tree {
+        if self.guard_quoted(1, b'}', "small caps '{'") {
+            Tree::SmallCaps(Box::new(self.parse_quoted(b'}')))
+        } else {
+            self.advance();
+            lit("{")
+        }
     }
 
     /// `---` and `--` inside formatted text (link texts, ...); no lists or
@@ -689,18 +887,23 @@ impl Parser<'_> {
     /// parses complete mark-up set, as opposed to only formatting, like above fmt_parse_until.
     /// stops parsing when one of the characters in `break_chars` is encountered.
     fn parse_complete_until(&mut self, break_chars: &[u8]) -> Tree {
+        if let Some(t) = self.too_deep(break_chars) {
+            return t;
+        }
+        self.depth += 1;
         // we start with "nothing", as rust has no null values
         let mut expression = Tree::Empty();
         // main parsing loop. note that this function might be called recursivly.
         while !self.at_end() && !break_chars.contains(&self.current_char) {
+            let start = self.current_position;
             let expr = match self.current_char {
                 b'-' => self.parse_mdb_or_list_or_lit(),
                 b'#' => self.parse_heading(),
                 b'*' => self.parse_list_or_bold_or_lit(0, b'*'),
-                b'_' => Tree::Italic(Box::new(self.parse_symmetric_quoted())),
-                b'{' => Tree::SmallCaps(Box::new(self.parse_quoted(b'}'))),
+                b'_' => self.parse_symmetric(Tree::Italic, "italic"),
+                b'{' => self.parse_small_caps(),
                 b'`' => self.parse_code(),
-                b'"' => Tree::Quote(Box::new(self.parse_symmetric_quoted())),
+                b'"' => self.parse_symmetric(Tree::Quote, "quote"),
                 b'^' => self.parse_footnote(),
                 b'%' => self.parse_drop_cap(),
                 b'&' => {
@@ -735,15 +938,23 @@ impl Parser<'_> {
                 }
                 b'>' => self.parse_right_sidenote(),
                 b'!' => self.parse_image(),
-                _ => self.parse_literal(
-                    format!("-_*#\"^`&[{{{}>\n", str::from_utf8(break_chars).unwrap()).as_bytes(),
-                ),
+                _ => self.parse_text(break_chars),
+            };
+            // safety net: every round must move on (a parse function that
+            // stops without consuming would loop forever)
+            let expr = if self.current_position == start && !self.at_end() {
+                let c = self.current_char as char;
+                self.advance();
+                lit(&c.to_string())
+            } else {
+                expr
             };
             expression = match expression {
                 Tree::Empty() => expr,
                 _ => expression.cat(expr),
             };
         }
+        self.depth -= 1;
         expression
     }
 }
@@ -772,7 +983,7 @@ mod tests {
     #[test]
     fn construction() {
         let parser = Parser::new("\"quoted\"");
-        assert_eq!(format!("{parser:?}"), "Parser { input: [34, 113, 117, 111, 116, 101, 100, 34], input_len: 8, current_position: 0, current_line: 1, current_char: 34, doc_type: \"\" }");
+        assert_eq!(format!("{parser:?}"), "Parser { input: [34, 113, 117, 111, 116, 101, 100, 34], input_len: 8, current_position: 0, current_line: 1, current_char: 34, doc_type: \"\", diagnostics: [], depth: 0 }");
     }
     #[test]
     fn expression() {
@@ -827,7 +1038,7 @@ mod tests {
         // as best-effort based on the order markers are encountered
         assert_eq!(
             parse_to_ast("*this is _wrong* nesting_"),
-            "Document(DEFAULT, Bold(Cat(Literal(\"this is \"), Italic(Cat(Literal(\"wrong\"), Bold(Cat(Literal(\" nesting\"), Italic(Empty))))))))"
+            "Document(DEFAULT, Bold(Cat(Literal(\"this is \"), Italic(Cat(Cat(Literal(\"wrong\"), Literal(\"*\")), Literal(\" nesting\"))))))"
         )
     }
 
@@ -855,6 +1066,102 @@ mod tests {
             parse_to_ast("### Deep\n"),
             "Document(DEFAULT, Cat(Cat(Heading(Literal(\"Deep\"), 2, \"\"), VSpace), LineBreak))"
         );
+    }
+
+    use super::Diagnostic;
+    fn diags(s: &str) -> Vec<Diagnostic> {
+        Parser::parse_with_diagnostics(s).1
+    }
+
+    /// every prefix of every sample, plus mangled variants: the parser
+    /// must neither panic nor hang (it used to on unclosed constructs)
+    #[test]
+    fn never_panics_on_any_prefix() {
+        let mut inputs: Vec<String> = Vec::new();
+        for dir in ["samples/simple", "samples/font-features", "samples/chapters", "samples/slides", "samples/references", "samples/showcase", "samples/images", "samples/refactorings"] {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.extension().is_some_and(|x| x == "md") {
+                    inputs.push(std::fs::read_to_string(p).unwrap());
+                }
+            }
+        }
+        inputs.push("_*\"{^(>(>>([![x|](\\{`%-\n---\n#/a/ **x ![a](b".to_string());
+        inputs.push("_".repeat(500) + &"{".repeat(500) + &"\"".repeat(500));
+        assert!(inputs.len() > 10);
+        for input in &inputs {
+            let mut ends: Vec<usize> = (0..=input.len()).filter(|&i| input.is_char_boundary(i)).collect();
+            let step = ends.len() / 200 + 1;
+            ends = ends.into_iter().step_by(step).collect();
+            for end in ends {
+                let _ = Parser::parse_with_diagnostics(&input[..end]);
+                // the same text with a delimiter dropped in the middle
+                let cut = &input[..end];
+                for c in ["_", "*", "\"", "[", "(", "{", "`", "%", "^(", ">("] {
+                    let mid = cut.len() / 2;
+                    if cut.is_char_boundary(mid) {
+                        let _ = Parser::parse(&format!("{}{c}{}", &cut[..mid], &cut[mid..]));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unclosed_constructs_are_text_with_a_warning() {
+        for (src, text) in [
+            ("a _b\n\nc", "Literal(\"_\")"),
+            ("a \"b", "Literal(\"\\\"\")"),
+            ("a {b", "Literal(\"{\")"),
+            ("a ^(b", "Literal(\"^\")"),
+            ("a >(b", "Literal(\">\")"),
+            ("a [b", "Literal(\"[\")"),
+            ("a [b](c", "Literal(\"[\")"),
+            ("![b](c", "Literal(\"![\")"),
+            ("a \\{red", "Literal(\"\\\\{\")"),
+            ("5 * 3", "Literal(\"*\")"),
+        ] {
+            let (tree, d) = Parser::parse_with_diagnostics(src);
+            let ast = format!("{tree:?}");
+            assert!(ast.contains(text), "{src:?}: {ast}");
+            assert_eq!(d.len(), 1, "{src:?}: {d:?}");
+        }
+    }
+
+    #[test]
+    fn diagnostics_have_line_and_column() {
+        let d = diags("eins\nzwei _drei\n\nvier");
+        assert_eq!(d, vec![Diagnostic { line: 2, col: 6, message: "unclosed italic '_', taken as text".into() }]);
+        let d = diags("äöü [x");
+        assert_eq!((d[0].line, d[0].col), (1, 5));
+    }
+
+    #[test]
+    fn closed_constructs_give_no_diagnostics() {
+        for src in ["_a_ *b* **c** \"d\" {e} ^(f) >(g) [h](i) [j](#k) `l` ![m](n) \\{red}o",
+                    "---\ntitle: T\n---\n\n# H/anchor/\n%Text\n\n- a\n  - b\n"] {
+            assert_eq!(diags(src), vec![], "{src}");
+        }
+    }
+
+    #[test]
+    fn dash_line_without_meta_data_is_an_em_dash() {
+        let (tree, d) = Parser::parse_with_diagnostics("text\n---\nmore");
+        assert!(format!("{tree:?}").contains("EmDash"));
+        assert_eq!(d.len(), 1);
+    }
+
+    #[test]
+    fn drop_cap_takes_a_whole_utf8_letter() {
+        assert!(parse_to_ast("%Über").contains("DropCap('Ü', 2)"));
+        let (tree, d) = Parser::parse_with_diagnostics("% x");
+        assert!(format!("{tree:?}").contains("Literal(\"%\")"));
+        assert_eq!(d.len(), 1);
+    }
+
+    #[test]
+    fn crlf_input() {
+        assert_eq!(parse_to_ast("a\r\n\r\nb"), parse_to_ast("a\n\nb"));
     }
 
     #[test]

@@ -24,7 +24,7 @@ impl Render for ManDocRenderer {
                 "`" => "\\[ga]".to_string(),
                 _ => s,
             },
-            crate::syntax::Tree::DropCap(c, _) => format!("{}", c as char),
+            crate::syntax::Tree::DropCap(c, _) => format!("{c}"),
             crate::syntax::Tree::Color(_) => "".to_owned(),
             crate::syntax::Tree::ChapterMark(_) => "".to_owned(),
             crate::syntax::Tree::Heading(t, level, _) => match level {
