@@ -109,6 +109,36 @@ fn escape_html(s: &str) -> String {
 /// that asks the font for the same old-style-figures OpenType feature via
 /// CSS instead (Alegreya, the diary's body font, supports it) -- same
 /// typographic intent, HTML's own mechanism for it rather than groff's.
+/// The chain prepares code for groff before any renderer runs: `\\` for a
+/// backslash, `\&` in front of a period at a line start, `\[ha]` for `^`
+/// (and the parser `\[ga]` for a backtick). HTML wants the characters back.
+fn unescape_groff(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains('\\') {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('\\') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let (text, len) = if tail.starts_with("\\\\") {
+            ("\\", 2)
+        } else if tail.starts_with("\\&") {
+            ("", 2)
+        } else if tail.starts_with("\\[ha]") {
+            ("^", 5)
+        } else if tail.starts_with("\\[ga]") {
+            ("`", 5)
+        } else {
+            ("\\", 1)
+        };
+        out.push_str(text);
+        rest = &tail[len..];
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
 fn render_literal_text(s: &str) -> String {
     const DIGITS: &[(&str, char)] = &[
         ("zero", '0'), ("one", '1'), ("two", '2'), ("three", '3'), ("four", '4'),
@@ -197,8 +227,10 @@ impl Renderer<'_> {
             // forcing breaks at the source's wrap column instead of letting
             // it choose breakpoints for the actual rendered width.
             Tree::LineBreak() => "\n".to_string(),
+            // the parser's straight backtick (unclosed, or inside a code block)
+            Tree::Literal(s) if s == "\\[ga]" => "`".to_string(),
             Tree::Literal(s) => render_literal_text(&s),
-            Tree::PreformattedLiteral(s) => escape_html(&s),
+            Tree::PreformattedLiteral(s) => escape_html(&unescape_groff(&s)),
             Tree::EscapeLit(s) => escape_html(&s),
             Tree::Bold(b) => format!("<strong>{}</strong>", self.render_inner(*b)),
             Tree::Italic(b) => format!("<em>{}</em>", self.render_inner(*b)),
@@ -675,6 +707,10 @@ impl Render for Renderer<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn code_gets_its_characters_back() {
+        assert_eq!(super::unescape_groff("a\\\\b \\[ha](x)\n\\&.PP \\[ga]"), "a\\b ^(x)\n.PP `");
+    }
     #[test]
     fn small_caps_escapes_become_letters() {
         assert_eq!(super::render_literal_text("\\[K.sc]\\[a.sc]p & x"), "Kap &amp; x");

@@ -591,7 +591,7 @@ paragraph does nothing, so you can wrap the source wherever you like.
 </p>
 <p>Most marks look like ordinary Markdown:
 </p>
-<p><pre><code>_italic_, *bold*, \[ga]code\[ga], "quotes", 1990--1999, and a dash---like this.
+<p><pre><code>_italic_, *bold*, `code`, "quotes", 1990--1999, and a dash---like this.
 </code></pre>
 </p>
 <p>gives <em>italic</em>, <strong>bold</strong>, <code>code</code>, &ldquo;quotes&rdquo;, <span class="oldstyle-nums">1990</span>&ndash;<span class="oldstyle-nums">1999</span>, and a dash&mdash;like
@@ -601,7 +601,7 @@ and three an em dash.
 <p>Two marks are mato's own. A footnote follows its word directly, with a
 caret and the note in parentheses:
 </p>
-<p><pre><code>Knuth\[ha](Donald E. Knuth, who wrote TeX.) broke paragraphs as a whole.
+<p><pre><code>Knuth^(Donald E. Knuth, who wrote TeX.) broke paragraphs as a whole.
 </code></pre>
 </p>
 <p>Knuth<sup class="footnote-ref" id="fnref-1"><a href="#fn-1">1</a></sup> broke paragraphs as a whole.
@@ -653,13 +653,13 @@ is written in groff's mom macros and read by <code>matopdf</code> and, for the
 part it understands, by <code>matogrout</code>:
 </p>
 <p><pre><code>.PAPER A5
-\&amp;.FAMILY Alegreya
-\&amp;.PT_SIZE 11
-\&amp;.AUTOLEAD 2
-\&amp;.HEADING_STYLE 2 CAPS FONT B SIZE -4 NEEDS 4
-\&amp;.PARA_INDENT 1.5m
-\&amp;.NEWCOLOR mato_dark_blue RGB #127CA6
-\&amp;.hla en
+.FAMILY Alegreya
+.PT_SIZE 11
+.AUTOLEAD 2
+.HEADING_STYLE 2 CAPS FONT B SIZE -4 NEEDS 4
+.PARA_INDENT 1.5m
+.NEWCOLOR mato_dark_blue RGB #127CA6
+.hla en
 </code></pre>
 </p>
 <p>It sets the paper, the font and its size, the leading, the style of the
@@ -672,13 +672,13 @@ hyphenation language. <code>matogrout</code> also looks in
 <p>Everything together, as the diary uses it:
 </p>
 <p><pre><code># 29. November 2026
-&gt;&gt;(\\{mato_dark_green}s)
+&gt;&gt;(\{mato_dark_green}s)
 
 ## Sunday
 
 #### Morning
 
-%Slept long, then a walk along the river\[ha](The one behind the
+%Slept long, then a walk along the river^(The one behind the
 old mill, not the canal.). &gt;(Cold, 2 °C) The fog stayed until
 noon.
 
@@ -696,7 +696,7 @@ and the times of day go into the left margin.
 the end of the paragraph stays plain text, and every program says so
 on stderr, with file, line and column:
 </p>
-<p><pre><code>entry.md:7:41: warning: footnote '\[ha](' without closing ')', taken as text
+<p><pre><code>entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
 </code></pre>
 </p>
 <p><code>matolint</code> prints the same warnings without setting anything, and also
