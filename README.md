@@ -115,6 +115,12 @@ The parser never stops at a markup error: an unclosed `_`, `*`, `"`, `{`,
 problems (plus links to unknown `#anchors`) without rendering anything. The
 markup itself is described in [docs/syntax.md](docs/syntax.md).
 
+A tutorial ([docs/tutorial/tutorial.md](docs/tutorial/tutorial.md)) and a
+showcase with one short example per feature ([docs/showcase/](docs/showcase/))
+are mato documents themselves. `docs/site/build.sh` sets them with every
+renderer and builds HTML pages that show source and output side by side;
+`tests/docs.rs` keeps their groff and HTML output as reference.
+
 ## Image support
 
 Images can be embedded in markdown using the standard syntax. JPEG and PDF images are
