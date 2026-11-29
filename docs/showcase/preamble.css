@@ -1,0 +1,249 @@
+/* HTML sibling of preamble.mom -- same fonts, same NEWCOLOR palette,
+   translated to CSS. Picked up automatically by matohtml the same way
+   preamble.mom is picked up by matopdf (see locate_and_load_preamble in
+   mato/src/lib.rs -- same sibling-file lookup, different file name). */
+
+/* Self-hosted (same /fonts/ nginx alias -> /srv/www/fonts/ as Iosevka
+   below) rather than the Google Fonts CDN -- the CDN URLs are versioned
+   hashes that Google rotates periodically (the previous v34/v14 URLs
+   here had already gone stale/404, silently falling back to the
+   generic serif/cursive keyword and breaking the PDF-matching look).
+   Single-file "latin" subset (covers German incl. äöüß -- Unicode
+   U+0000-00FF plus general punctuation -- the diary's actual alphabet),
+   not the full unicode-range-split set Google normally serves. */
+@font-face {
+  font-family: 'Alegreya';
+  src: url('/fonts/Alegreya-Variable.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Alegreya';
+  src: url('/fonts/Alegreya-Italic-Variable.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: italic;
+}
+@font-face {
+  font-family: 'Grenze Gotisch';
+  src: url('/fonts/GrenzeGotisch-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Iosevka Curly Slab';
+  src: url('/fonts/IosevkaCurlySlab-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+}
+
+:root {
+  --mato-grey: #dddddd;
+  --mato-darkgrey: #888888;
+  --mato-lightgrey: #eeeeee;
+  --mato-mato_dark_red: #A62E44;    --mato-mdr: #A62E44;
+  --mato-mato_dark_blue: #127CA6;   --mato-mdb: #127CA6;
+  --mato-mato_dark_green: #86A614;  --mato-mdg: #86A614;
+  --mato-mato_dark_yellow: #D99518; --mato-mdy: #D99518;
+  --mato-mato_dark_brown: #A67449;
+
+  --text: #2b2620;
+  --muted: #6b6255;
+  --bg: #fdfaf3;
+  --link: var(--mato-mdb);
+  --rule: #d8d0bf;
+  /* mom's watermark is always plain 'lightgrey' (#eeeeee) on white paper --
+     matches --mato-lightgrey exactly, and reads as subtle against a light
+     --bg. On a dark --bg that same #eeeeee would glow instead of sitting
+     quietly behind the text, so this is themed independently of --rule
+     rather than reusing it (see the dark blocks below and .chapter-watermark
+     further down). */
+  --watermark-color: var(--mato-lightgrey);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e8e2d5;
+    --muted: #9a9081;
+    --bg: #1c1913;
+    --link: #6fb8e0;
+    --rule: #443f33;
+    --watermark-color: var(--rule);
+  }
+}
+
+/* Lets the diary app's own day/night toggle drive this document's theme
+   (via `iframe.contentDocument.documentElement.dataset.theme`) instead of
+   the browser's `prefers-color-scheme` -- see the matching override in
+   mato's default.css for why the attribute selector wins unconditionally. */
+:root[data-theme="dark"] {
+  --text: #e8e2d5;
+  --muted: #9a9081;
+  --bg: #1c1913;
+  --link: #6fb8e0;
+  --rule: #443f33;
+  --watermark-color: var(--rule);
+}
+:root[data-theme="light"] {
+  --text: #2b2620;
+  --muted: #6b6255;
+  --bg: #fdfaf3;
+  --link: var(--mato-mdb);
+  --rule: #d8d0bf;
+  --watermark-color: var(--mato-lightgrey);
+}
+
+body {
+  font-family: 'Alegreya', Georgia, serif;
+  font-size: 1.15rem;
+  line-height: 1.42;
+  max-width: 34em;
+  /* 1.15rem * 1.42 -- keep in sync with font-size/line-height above.
+     See --line-h in mato's default.css for what this drives (.dropcap's
+     float height, so it wraps exactly N real paragraph lines). */
+  --line-h: 1.633rem;
+  /* preamble.mom's .PAGE sets a 5.8in page with .75in left/right margins
+     -- a 12.9% margin/page-width ratio. default.css's generic 1.25rem
+     padding is nowhere near that (reads edge-to-edge next to the PDF
+     pane); 7.4rem reproduces that ratio (with a little extra -- reads
+     better slightly wider than the strict PDF-equivalent value) against
+     this body's own 34em content width, so the HTML pane's margins read
+     comparably to the PDF's instead of noticeably tighter.
+
+     A flat 7.4rem looked right on a desktop-width pane but was a fixed
+     ~120px bite out of a phone's ~390px-wide viewport (this document
+     gets its own iframe viewport, sized to whatever's actually
+     rendering it -- the app's mobile HTML tab is full phone width, not
+     just a narrow desktop pane) -- over half the screen gone to margin,
+     3-4 words per line, constant hyphenation. clamp() scales it by the
+     viewport it's actually in instead of a single fixed value: a small
+     flat floor on narrow phones, growing with 8vw in between, capped at
+     the original 7.4rem once there's enough room for it to make sense.
+
+     Named as a custom property, not inlined into padding-left/right
+     directly -- .chapter-mark below needs this exact value too (it
+     pokes out past the content edge into this padding zone), and a
+     desktop 3-way-split pane can be much narrower than a full desktop
+     window, so the same clamp() can resolve much smaller there than a
+     plain single-pane view -- .chapter-mark computing its own offset
+     independently briefly clipped it out of view entirely on a narrow
+     split (reported via screenshot: only a sliver of the letter
+     visible). Deriving its offset from this same variable keeps them
+     in lockstep at every width instead of drifting apart. */
+  --h-margin: clamp(1.25rem, 8vw, 7.4rem);
+  padding-left: var(--h-margin);
+  padding-right: var(--h-margin);
+}
+
+/* mom's .HEADING_STYLE: 1=CAPS FONT R SIZE-1, 2=CAPS FONT B SIZE-4, 3=FONT I SIZE-1
+   -- .heading-2 deliberately deviates from that (mom's own PDF sets it bold):
+   traded the bold weight for wider small-caps letter-spacing instead, a look
+   preferred over matching the PDF exactly here. */
+.heading-1 {
+  font-variant: small-caps; font-weight: 400; font-size: 1.3em;
+  /* mom underlines the date with a full-width rule -- default.css's
+     generic h1 already does this (border-bottom), but that got turned
+     off entirely below; restore it explicitly instead of just deleting
+     the override, since .heading-1's own larger font-size/small-caps
+     still need to stay. */
+  border: none; border-bottom: 1px solid var(--rule); padding-bottom: 0.3em;
+}
+.heading-2 {
+  font-variant: small-caps; font-weight: 400; font-size: 0.92em;
+  letter-spacing: 0.14em;
+}
+.heading-3 { font-weight: 400; font-style: italic; font-size: 1em; }
+
+/* .MN_INIT ... FONTSTYLE GrenzeGothisch SIZE -1 -- applies to margin notes
+   generally in mom (both the chapter-mark's small in-margin letter, and
+   RightSidenote's ">(...)" asides, and the #### left-margin label -- all
+   three are `.MN` margin notes in mom's own rendering). The chapter-mark
+   *watermark* (the huge pale letter, .chapter-watermark) is drawn after
+   mom's own `.MN OFF`, so it's actually set in the body font (Alegreya),
+   not GrenzeGothisch -- left alone here, inherits from body correctly
+   without an override. */
+.chapter-mark, .sidenote, .left-label {
+  font-family: 'Grenze Gotisch', cursive;
+}
+.chapter-mark {
+  font-size: 4.2rem;
+  font-weight: 400;
+  /* default.css positions this `right: 0` -- flush with the *content*
+     column's right edge. Now that body has a real right margin (padding
+     above), pull it out past that edge and into the margin itself,
+     matching mom's own `.MN RIGHT` placing it in the page's margin
+     gutter rather than overlapping the text column.
+
+     Capped at max(), not a flat -3.6rem: --h-margin (body, above) can
+     resolve much smaller than 3.6rem -- a narrow 3-way-split desktop
+     pane, not just a phone -- and body's own overflow-x:hidden then
+     clips whatever doesn't fit, which silently ate the letter down to
+     a barely-visible sliver at the pane's edge rather than erroring.
+     max() of two negatives picks whichever is closer to zero, so this
+     reaches -3.6rem when --h-margin has room to spare, and shrinks to
+     stay just inside whatever margin actually exists otherwise (1rem
+     of breathing room kept back from the true edge). */
+  right: max(-3.6rem, calc(-1 * (var(--h-margin) - 1rem)));
+}
+.sidenote { font-size: 0.95rem; }
+/* default.css's float:right;width:30%;margin:0 -35% 1em 1em assumes
+   the margin gutter is roughly proportional to the content column's
+   own width -- true for its own flat 1.25rem padding, but --h-margin
+   (above) is a clamp() that can land almost anywhere depending on the
+   viewport (or, on a desktop 3-way-split pane, how wide THAT happens
+   to be) independent of content width. At some pane widths the note
+   needed more gutter than --h-margin actually had, and the same
+   overflow-x:hidden that protects against the chapter-watermark and
+   .chapter-mark clipped this the same way (mid-word, confirmed via
+   screenshot). Below 700px this is moot -- default.css's own mobile
+   media query replaces the whole float with an in-flow block instead
+   -- so this only needs to hold above that breakpoint. Sizing the
+   float directly off --h-margin (instead of percentages of content
+   width) keeps it inside whatever margin actually exists at any
+   pane width: flush against the text column's edge (left edge at
+   the content boundary -- margin-right's magnitude equals the
+   note's own width) and never reaching past --h-margin minus a
+   small buffer into territory that'd get clipped. */
+@media (min-width: 701px) {
+  .sidenote {
+    width: calc(var(--h-margin) - 0.6rem);
+    margin: 0 calc(-1 * (var(--h-margin) - 0.6rem)) 1em 1em;
+  }
+}
+
+/* Same fix, same reasoning, mirrored for the left margin -- see the
+   .sidenote block just above. */
+.left-label { font-size: 0.95rem; }
+@media (min-width: 701px) {
+  .left-label {
+    width: calc(var(--h-margin) - 0.6rem);
+    margin: 0 1em 1em calc(-1 * (var(--h-margin) - 0.6rem));
+  }
+}
+
+.chapter-watermark { color: var(--watermark-color); }
+
+/* preamble.mom sets .PARA_INDENT 1.5m -- mom's own .PP (every paragraph
+   break, see the Paragraph() match arm in mom.rs) indents each
+   paragraph's first line by that instead of leaving a blank line
+   between paragraphs, except right after a heading (mom suppresses
+   that one automatically). default.css's generic p { margin: 0 0 1em }
+   is the opposite convention (blank-line-separated, no indent) --
+   preferred here to actually match the PDF's own look instead.
+
+   Two things stand in for "not the paragraph right after a heading":
+   every section here opens with a single-%% drop cap paragraph (see
+   parse_drop_cap in parser.rs) and nothing else ever gets one, so
+   :not(:has(.dropcap)) handles that case -- but a #### label (see
+   .left-label, .after-label in default.css/mod.rs) is *also* a
+   heading in mom's own rendering and its paragraph never gets a drop
+   cap either, so that alone isn't sufficient; :not(.after-label)
+   (hoist_sidenotes in mod.rs marks the paragraph right after a label
+   with it, same reasoning as .has-sidenote) covers that case too --
+   found missing from a user report showing "Vielleicht war es..."
+   wrongly indented right under "Jogging". */
+p { margin: 0; }
+p:not(:has(.dropcap)):not(.after-label) { text-indent: 1.5em; }
+
+code, pre, .language-npm, pre code {
+  font-family: 'Iosevka Curly Slab', ui-monospace, monospace;
+}

@@ -4,3 +4,5 @@ test*
 termpdf.log
 samples/letter/
 *.swp
+/docs/site/out
+/docs/showcase/drawing.pdf

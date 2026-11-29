@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mato document</title>
+<style>
+/* Built-in fallback stylesheet for `matohtml`, used when no sibling
+   `preamble.css` is found next to the source file (mirrors how the groff
+   renderer falls back to default-preamble.mom). Deliberately generic --
+   documents that care about matching a specific PDF look (fonts, colors,
+   heading styles) should ship their own preamble.css, the same way they'd
+   ship a preamble.mom for the groff/PDF side. */
+
+:root {
+  --text: #1a1a1a;
+  --muted: #666;
+  --bg: #fff;
+  --link: #1a5490;
+  --rule: #ccc;
+  /* Without this, native browser chrome (scrollbars foremost) renders in
+     its light default regardless of --bg -- there's nothing here telling
+     it the page might be dark. Matters most for the data-theme overrides
+     below (an embedder's dark toggle), but belongs on every variant. */
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6e6e6;
+    --muted: #999;
+    --bg: #1a1a1a;
+    --link: #7fb4e8;
+    --rule: #444;
+    color-scheme: dark;
+  }
+}
+
+/* Explicit override for embedders (e.g. the diary app's iframe pane) that
+   want this document to follow their OWN light/dark toggle rather than the
+   browser's `prefers-color-scheme`. An attribute selector on :root beats
+   the plain `:root` inside the @media block above on specificity alone --
+   no `!important`, no source-order dependency -- so a parent page can set
+   `data-theme` on this document's <html> (matohtml's wrap_document leaves
+   it unset; the embedder sets it after load, e.g. via iframe.contentDocument)
+   and it wins regardless of what the OS preference happens to be. */
+:root[data-theme="dark"] {
+  --text: #e6e6e6;
+  --muted: #999;
+  --bg: #1a1a1a;
+  --link: #7fb4e8;
+  --rule: #444;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --text: #1a1a1a;
+  --muted: #666;
+  --bg: #fff;
+  --link: #1a5490;
+  --rule: #ccc;
+  color-scheme: light;
+}
+
+/* Thumb/track tuned to the actual palette instead of the generic OS gray
+   color-scheme alone would produce, and thinned down. Standard property
+   (Chrome 121+, Safari 18.2+, Firefox long since), inherited from :root
+   so every scrollable element in the document picks it up. */
+:root { scrollbar-color: var(--rule) var(--bg); scrollbar-width: thin; }
+
+/* overflow-x:hidden on body alone (below) turned out not to be enough --
+   confirmed by actually scrolling the page horizontally, not just
+   measuring scrollWidth (which reports the same regardless of whether
+   overflow is clipped) -- html itself still allowed the viewport to
+   scroll to reveal .chapter-watermark's oversized box past the right
+   edge. Needs it here too. */
+html { background: var(--bg); overflow-x: hidden; }
+body {
+  max-width: 42em;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+  /* .chapter-watermark (below) is deliberately sized to bleed past the
+     text column, mirroring mom's own oversized watermark bleeding past
+     the page edges -- clip that overflow rather than growing a
+     horizontal scrollbar for a purely decorative element. */
+  overflow-x: hidden;
+  /* One paragraph line's actual rendered height (font-size * line-height),
+     in an absolute unit -- .dropcap (below) needs this number directly to
+     size its float to exactly N lines, which `line-height` alone can't do
+     once it's also being used to size the glyph (see .dropcap for why).
+     Preamble.css should override this alongside its own font-size/line-height
+     if it sets different values, the same way it already overrides
+     .dropcap's/​.chapter-mark's fonts -- otherwise the wrap math silently
+     goes back to matching *this* generic body, not theirs. */
+  --line-h: 1.68rem;
+}
+
+p { margin: 0 0 1em; text-align: justify; hyphens: auto; }
+
+h1, h2, h3, h4 { font-weight: 700; line-height: 1.25; margin: 1.6em 0 0.5em; }
+h1 { font-size: 1.8em; border-bottom: 1px solid var(--rule); padding-bottom: 0.2em; }
+h2 { font-size: 1.4em; }
+h3 { font-size: 1.15em; font-style: italic; font-weight: 400; }
+h4 { font-size: 1em; }
+
+code, pre { font-family: ui-monospace, 'Cascadia Code', monospace; }
+code { background: color-mix(in srgb, var(--text) 8%, transparent); padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.9em; }
+pre {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  padding: 0.8em 1em; border-radius: 6px; overflow-x: auto; margin: 1em 0;
+}
+pre code { background: none; padding: 0; }
+
+a { color: var(--link); }
+
+ul { margin: 0 0 1em; padding-left: 1.4em; }
+li { margin: 0.2em 0; }
+
+blockquote {
+  margin: 1em 0; padding-left: 1em;
+  border-left: 3px solid var(--rule); color: var(--muted);
+}
+
+figure { margin: 1.5em 0; text-align: center; }
+figure img { max-width: 100%; height: auto; }
+figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
+
+/* Class selector, not tag-qualified (was `aside.sidenote`) -- the
+   RightSidenote match arm in mod.rs renders a <span>, not an <aside>;
+   see it for why (html5's implied-end-tag rules for <p> silently ate
+   the tag-qualified version whenever it got hoisted into a <p>). CSS
+   `float` computes an element's display to block regardless of its
+   tag, so this renders identically either way. */
+.sidenote {
+  float: right; clear: right; width: 30%; margin: 0 -35% 1em 1em;
+  font-size: 0.82em; color: var(--muted);
+}
+
+/* The float+negative-margin trick above needs real spare width beyond
+   the text column to bleed into -- exactly what a phone viewport
+   doesn't have (this document gets its own iframe viewport, sized to
+   whatever's actually rendering it -- on the diary app's mobile HTML
+   tab that's the full phone width). Below that, the negative margin
+   just pushes the note half off past the edge of the screen, forcing
+   a horizontal scroll to read it at all (reported from an actual
+   iPhone). Falls back to an ordinary in-flow block instead, styled
+   like blockquote for visual consistency with other "aside" content --
+   still visually distinct from body text (indented, muted, italic),
+   just not fighting the viewport for space it doesn't have. */
+@media (max-width: 700px) {
+  .sidenote {
+    float: none; clear: both; width: auto; display: block;
+    margin: 1em 0; padding-left: 1em;
+    border-left: 3px solid var(--rule); font-style: italic;
+  }
+}
+
+/* mom's `.MN LEFT` (heading level 3, i.e. #### -- see the Heading match
+   arm's `level == 3` special case in mod.rs) -- a small label floated in
+   the left margin beside the paragraph it introduces, mirroring
+   .sidenote's own right-margin placement but flipped: float left,
+   negative *left* margin to bleed into the left gutter, positive right
+   margin to keep clear of the text that follows on the same lines. */
+.left-label {
+  float: left; clear: left; width: 30%; margin: 0 1em 1em -35%;
+  font-size: 0.82em; color: var(--muted); text-align: right;
+}
+
+/* Same reasoning as .sidenote's own mobile fallback just above --
+   no spare gutter width on a narrow phone viewport to bleed into. */
+@media (max-width: 700px) {
+  .left-label {
+    float: none; clear: both; width: auto; display: block;
+    text-align: left; margin: 1em 0 0.3em; font-style: italic;
+  }
+}
+
+sup.footnote-ref a { text-decoration: none; }
+section.footnotes {
+  margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--rule);
+  font-size: 0.88em; color: var(--muted);
+}
+section.footnotes ol { padding-left: 1.4em; }
+
+/* z-index: 0 (not just position: relative) is required here -- it's what
+   actually establishes a new stacking context. Without it, .chapter-watermark's
+   z-index: -1 below escapes past `article` entirely and paints behind the
+   *root* stacking context's content (i.e. behind all the body text), instead
+   of just behind article's own heading/badge as intended. */
+article { position: relative; z-index: 0; }
+
+/* mom draws this via `.MN RIGHT` -- a true margin note, pulled out of the
+   text column entirely and set in the right margin at roughly heading
+   height, not inline where the ChapterMark node happens to sit in the
+   markup. `position: absolute` against `article`'s stacking context
+   (see below) reproduces that: it's taken out of flow so it doesn't
+   push the heading down, and anchored to the top-right corner of the
+   entry rather than wherever it falls in reading order. */
+.chapter-mark {
+  position: absolute; top: 0; right: 0;
+  font-size: 3.2rem; line-height: 1; font-weight: 700;
+}
+
+/* mom's own chapter-mark watermark is a *separate*, always-lightgrey giant
+   letter -- MUCH bigger than the margin badge above (mom sets it via
+   `\s[500]`, an enormous absolute point size, roughly 1.5x the text
+   column's own width tall) and positioned starting below the heading,
+   biased right of center, not tucked in a corner. Approximated here at
+   a comparable scale, starting a couple lines down so it doesn't run
+   through the heading/date, and shifted right of center to match --
+   sized to bleed past the column edges the same way mom's version
+   bleeds past the page edges (`overflow-x: hidden` on body, below,
+   keeps that from adding a horizontal scrollbar). `line-height: 1` and
+   absolute positioning keep it from pushing surrounding text down
+   despite the huge font-size. */
+.chapter-watermark {
+  /* top/left use rem/%, deliberately not em -- em on this element would
+     resolve against its OWN huge font-size below, not the body's,
+     landing it many thousands of pixels down instead of a few lines. */
+  position: absolute; top: 3.4rem; left: 62%; z-index: -1;
+  transform: translateX(-38%);
+  font-size: 34rem; line-height: 1; color: var(--rule);
+  white-space: nowrap; pointer-events: none; user-select: none;
+}
+
+/* Scales with `lines` (2 for the diary's usual single-`%` drop cap, could
+   be 3+) via the --dropcap-lines custom property the DropCap match arm
+   sets inline -- a 3-line drop cap should read as visibly bigger than a
+   2-line one, matching the PDF's own relative sizing.
+
+   Deliberately the simplest possible mechanism: a plain float, sized
+   via `line-height` as an absolute length (exactly N * one real
+   paragraph line's height, --line-h from body above -- NOT a unitless
+   multiplier of the glyph's own font-size, which is what caused the
+   original version of this bug). No `display:flex`, no explicit
+   `height` property, no `transform` -- every one of those was tried
+   here at some point to get pixel-perfect top-alignment and every one
+   of them broke the line-wrap count specifically in Safari despite
+   testing correctly in Chromium (the only engine available to verify
+   against in this environment). A plain float's content height being
+   exactly its `line-height`, for a single line of content, is old,
+   boring, unambiguous CSS with no known cross-engine disagreement --
+   unlike the interaction between floats and flex/height/transform,
+   which apparently *is* an engine-disagreement minefield. `margin-top`
+   is the one adjustable knob left for nudging vertical position; kept
+   small and negative, tuned by eye against the actual rendered font
+   rather than computed, since the "fix the overshoot precisely" path
+   is exactly what led here in the first place. */
+.dropcap {
+  float: left; font-weight: 700;
+  font-size: calc(var(--dropcap-lines, 2) * 1.5em);
+  line-height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
+  margin-top: -0.03em;
+  padding-right: 0.06em;
+}
+
+/* Old-style (text) figures via OpenType, when the loaded font supports the
+   feature (Alegreya does) -- falls back to plain lining digits harmlessly
+   otherwise. See render_literal_text() in mod.rs for where this is applied. */
+.oldstyle-nums { font-variant-numeric: oldstyle-nums; }
+.smallcaps { font-variant-caps: small-caps; }
+
+</style>
+<style>
+/* HTML sibling of preamble.mom -- same fonts, same NEWCOLOR palette,
+   translated to CSS. Picked up automatically by matohtml the same way
+   preamble.mom is picked up by matopdf (see locate_and_load_preamble in
+   mato/src/lib.rs -- same sibling-file lookup, different file name). */
+
+/* Self-hosted (same /fonts/ nginx alias -> /srv/www/fonts/ as Iosevka
+   below) rather than the Google Fonts CDN -- the CDN URLs are versioned
+   hashes that Google rotates periodically (the previous v34/v14 URLs
+   here had already gone stale/404, silently falling back to the
+   generic serif/cursive keyword and breaking the PDF-matching look).
+   Single-file "latin" subset (covers German incl. äöüß -- Unicode
+   U+0000-00FF plus general punctuation -- the diary's actual alphabet),
+   not the full unicode-range-split set Google normally serves. */
+@font-face {
+  font-family: 'Alegreya';
+  src: url('/fonts/Alegreya-Variable.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Alegreya';
+  src: url('/fonts/Alegreya-Italic-Variable.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: italic;
+}
+@font-face {
+  font-family: 'Grenze Gotisch';
+  src: url('/fonts/GrenzeGotisch-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Iosevka Curly Slab';
+  src: url('/fonts/IosevkaCurlySlab-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+}
+
+:root {
+  --mato-grey: #dddddd;
+  --mato-darkgrey: #888888;
+  --mato-lightgrey: #eeeeee;
+  --mato-mato_dark_red: #A62E44;    --mato-mdr: #A62E44;
+  --mato-mato_dark_blue: #127CA6;   --mato-mdb: #127CA6;
+  --mato-mato_dark_green: #86A614;  --mato-mdg: #86A614;
+  --mato-mato_dark_yellow: #D99518; --mato-mdy: #D99518;
+  --mato-mato_dark_brown: #A67449;
+
+  --text: #2b2620;
+  --muted: #6b6255;
+  --bg: #fdfaf3;
+  --link: var(--mato-mdb);
+  --rule: #d8d0bf;
+  /* mom's watermark is always plain 'lightgrey' (#eeeeee) on white paper --
+     matches --mato-lightgrey exactly, and reads as subtle against a light
+     --bg. On a dark --bg that same #eeeeee would glow instead of sitting
+     quietly behind the text, so this is themed independently of --rule
+     rather than reusing it (see the dark blocks below and .chapter-watermark
+     further down). */
+  --watermark-color: var(--mato-lightgrey);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e8e2d5;
+    --muted: #9a9081;
+    --bg: #1c1913;
+    --link: #6fb8e0;
+    --rule: #443f33;
+    --watermark-color: var(--rule);
+  }
+}
+
+/* Lets the diary app's own day/night toggle drive this document's theme
+   (via `iframe.contentDocument.documentElement.dataset.theme`) instead of
+   the browser's `prefers-color-scheme` -- see the matching override in
+   mato's default.css for why the attribute selector wins unconditionally. */
+:root[data-theme="dark"] {
+  --text: #e8e2d5;
+  --muted: #9a9081;
+  --bg: #1c1913;
+  --link: #6fb8e0;
+  --rule: #443f33;
+  --watermark-color: var(--rule);
+}
+:root[data-theme="light"] {
+  --text: #2b2620;
+  --muted: #6b6255;
+  --bg: #fdfaf3;
+  --link: var(--mato-mdb);
+  --rule: #d8d0bf;
+  --watermark-color: var(--mato-lightgrey);
+}
+
+body {
+  font-family: 'Alegreya', Georgia, serif;
+  font-size: 1.15rem;
+  line-height: 1.42;
+  max-width: 34em;
+  /* 1.15rem * 1.42 -- keep in sync with font-size/line-height above.
+     See --line-h in mato's default.css for what this drives (.dropcap's
+     float height, so it wraps exactly N real paragraph lines). */
+  --line-h: 1.633rem;
+  /* preamble.mom's .PAGE sets a 5.8in page with .75in left/right margins
+     -- a 12.9% margin/page-width ratio. default.css's generic 1.25rem
+     padding is nowhere near that (reads edge-to-edge next to the PDF
+     pane); 7.4rem reproduces that ratio (with a little extra -- reads
+     better slightly wider than the strict PDF-equivalent value) against
+     this body's own 34em content width, so the HTML pane's margins read
+     comparably to the PDF's instead of noticeably tighter.
+
+     A flat 7.4rem looked right on a desktop-width pane but was a fixed
+     ~120px bite out of a phone's ~390px-wide viewport (this document
+     gets its own iframe viewport, sized to whatever's actually
+     rendering it -- the app's mobile HTML tab is full phone width, not
+     just a narrow desktop pane) -- over half the screen gone to margin,
+     3-4 words per line, constant hyphenation. clamp() scales it by the
+     viewport it's actually in instead of a single fixed value: a small
+     flat floor on narrow phones, growing with 8vw in between, capped at
+     the original 7.4rem once there's enough room for it to make sense.
+
+     Named as a custom property, not inlined into padding-left/right
+     directly -- .chapter-mark below needs this exact value too (it
+     pokes out past the content edge into this padding zone), and a
+     desktop 3-way-split pane can be much narrower than a full desktop
+     window, so the same clamp() can resolve much smaller there than a
+     plain single-pane view -- .chapter-mark computing its own offset
+     independently briefly clipped it out of view entirely on a narrow
+     split (reported via screenshot: only a sliver of the letter
+     visible). Deriving its offset from this same variable keeps them
+     in lockstep at every width instead of drifting apart. */
+  --h-margin: clamp(1.25rem, 8vw, 7.4rem);
+  padding-left: var(--h-margin);
+  padding-right: var(--h-margin);
+}
+
+/* mom's .HEADING_STYLE: 1=CAPS FONT R SIZE-1, 2=CAPS FONT B SIZE-4, 3=FONT I SIZE-1
+   -- .heading-2 deliberately deviates from that (mom's own PDF sets it bold):
+   traded the bold weight for wider small-caps letter-spacing instead, a look
+   preferred over matching the PDF exactly here. */
+.heading-1 {
+  font-variant: small-caps; font-weight: 400; font-size: 1.3em;
+  /* mom underlines the date with a full-width rule -- default.css's
+     generic h1 already does this (border-bottom), but that got turned
+     off entirely below; restore it explicitly instead of just deleting
+     the override, since .heading-1's own larger font-size/small-caps
+     still need to stay. */
+  border: none; border-bottom: 1px solid var(--rule); padding-bottom: 0.3em;
+}
+.heading-2 {
+  font-variant: small-caps; font-weight: 400; font-size: 0.92em;
+  letter-spacing: 0.14em;
+}
+.heading-3 { font-weight: 400; font-style: italic; font-size: 1em; }
+
+/* .MN_INIT ... FONTSTYLE GrenzeGothisch SIZE -1 -- applies to margin notes
+   generally in mom (both the chapter-mark's small in-margin letter, and
+   RightSidenote's ">(...)" asides, and the #### left-margin label -- all
+   three are `.MN` margin notes in mom's own rendering). The chapter-mark
+   *watermark* (the huge pale letter, .chapter-watermark) is drawn after
+   mom's own `.MN OFF`, so it's actually set in the body font (Alegreya),
+   not GrenzeGothisch -- left alone here, inherits from body correctly
+   without an override. */
+.chapter-mark, .sidenote, .left-label {
+  font-family: 'Grenze Gotisch', cursive;
+}
+.chapter-mark {
+  font-size: 4.2rem;
+  font-weight: 400;
+  /* default.css positions this `right: 0` -- flush with the *content*
+     column's right edge. Now that body has a real right margin (padding
+     above), pull it out past that edge and into the margin itself,
+     matching mom's own `.MN RIGHT` placing it in the page's margin
+     gutter rather than overlapping the text column.
+
+     Capped at max(), not a flat -3.6rem: --h-margin (body, above) can
+     resolve much smaller than 3.6rem -- a narrow 3-way-split desktop
+     pane, not just a phone -- and body's own overflow-x:hidden then
+     clips whatever doesn't fit, which silently ate the letter down to
+     a barely-visible sliver at the pane's edge rather than erroring.
+     max() of two negatives picks whichever is closer to zero, so this
+     reaches -3.6rem when --h-margin has room to spare, and shrinks to
+     stay just inside whatever margin actually exists otherwise (1rem
+     of breathing room kept back from the true edge). */
+  right: max(-3.6rem, calc(-1 * (var(--h-margin) - 1rem)));
+}
+.sidenote { font-size: 0.95rem; }
+/* default.css's float:right;width:30%;margin:0 -35% 1em 1em assumes
+   the margin gutter is roughly proportional to the content column's
+   own width -- true for its own flat 1.25rem padding, but --h-margin
+   (above) is a clamp() that can land almost anywhere depending on the
+   viewport (or, on a desktop 3-way-split pane, how wide THAT happens
+   to be) independent of content width. At some pane widths the note
+   needed more gutter than --h-margin actually had, and the same
+   overflow-x:hidden that protects against the chapter-watermark and
+   .chapter-mark clipped this the same way (mid-word, confirmed via
+   screenshot). Below 700px this is moot -- default.css's own mobile
+   media query replaces the whole float with an in-flow block instead
+   -- so this only needs to hold above that breakpoint. Sizing the
+   float directly off --h-margin (instead of percentages of content
+   width) keeps it inside whatever margin actually exists at any
+   pane width: flush against the text column's edge (left edge at
+   the content boundary -- margin-right's magnitude equals the
+   note's own width) and never reaching past --h-margin minus a
+   small buffer into territory that'd get clipped. */
+@media (min-width: 701px) {
+  .sidenote {
+    width: calc(var(--h-margin) - 0.6rem);
+    margin: 0 calc(-1 * (var(--h-margin) - 0.6rem)) 1em 1em;
+  }
+}
+
+/* Same fix, same reasoning, mirrored for the left margin -- see the
+   .sidenote block just above. */
+.left-label { font-size: 0.95rem; }
+@media (min-width: 701px) {
+  .left-label {
+    width: calc(var(--h-margin) - 0.6rem);
+    margin: 0 1em 1em calc(-1 * (var(--h-margin) - 0.6rem));
+  }
+}
+
+.chapter-watermark { color: var(--watermark-color); }
+
+/* preamble.mom sets .PARA_INDENT 1.5m -- mom's own .PP (every paragraph
+   break, see the Paragraph() match arm in mom.rs) indents each
+   paragraph's first line by that instead of leaving a blank line
+   between paragraphs, except right after a heading (mom suppresses
+   that one automatically). default.css's generic p { margin: 0 0 1em }
+   is the opposite convention (blank-line-separated, no indent) --
+   preferred here to actually match the PDF's own look instead.
+
+   Two things stand in for "not the paragraph right after a heading":
+   every section here opens with a single-%% drop cap paragraph (see
+   parse_drop_cap in parser.rs) and nothing else ever gets one, so
+   :not(:has(.dropcap)) handles that case -- but a #### label (see
+   .left-label, .after-label in default.css/mod.rs) is *also* a
+   heading in mom's own rendering and its paragraph never gets a drop
+   cap either, so that alone isn't sufficient; :not(.after-label)
+   (hoist_sidenotes in mod.rs marks the paragraph right after a label
+   with it, same reasoning as .has-sidenote) covers that case too --
+   found missing from a user report showing "Vielleicht war es..."
+   wrongly indented right under "Jogging". */
+p { margin: 0; }
+p:not(:has(.dropcap)):not(.after-label) { text-indent: 1.5em; }
+
+code, pre, .language-npm, pre code {
+  font-family: 'Iosevka Curly Slab', ui-monospace, monospace;
+}
+
+</style>
+<script type="module">
+import { justify } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/index.js";
+import { hyphenateDe } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/hyphenate/de.js";
+document.fonts.ready.then(() => {
+  const floatRects = [...document.querySelectorAll("article .sidenote, article .left-label")]
+    .map((el) => el.getBoundingClientRect());
+  const besideFloat = (el) => {
+    const r = el.getBoundingClientRect();
+    return floatRects.some((f) => r.top < f.bottom && r.bottom > f.top);
+  };
+  const candidates = [...document.querySelectorAll("article p, article li, article blockquote")]
+    .filter((el) => !besideFloat(el));
+  justify(candidates, {
+    hyphenate: hyphenateDe,
+  });
+});
+</script>
+</head>
+<body>
+<article>
+<p>A footnote is written right after the word it belongs
+to<sup class="footnote-ref" id="fnref-1"><a href="#fn-1">1</a></sup>, and the note may
+contain markup and parentheses of its own<sup class="footnote-ref" id="fnref-2"><a href="#fn-2">2</a></sup>.
+</p>
+<section class="footnotes"><ol><li id="fn-1">Without a space before the caret. <a href="#fnref-1">&#8617;</a></li>
+<li id="fn-2">See <em>The Elements
+of Typographic Style</em> (<span class="oldstyle-nums">4</span>th edition), p. <span class="oldstyle-nums">68</span>. <a href="#fnref-2">&#8617;</a></li>
+</ol></section>
+</article>
+</body>
+</html>

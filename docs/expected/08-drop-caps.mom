@@ -1,0 +1,54 @@
+.DOCTYPE DEFAULT
+.PRINTSTYLE TYPESET
+.PAGE 5.8i 9i 1i 1i .75i .75i
+.PAPER A5
+.FAMILY Alegreya
+.PT_SIZE 11
+.AUTOLEAD 2
+.HEADER_RULE OFF
+.HEADING_STYLE 1 CAPS FONT R SIZE -1 NEEDS 4
+.HEADING_STYLE 2 CAPS FONT B SIZE -4 NEEDS 4
+.HEADING_STYLE 3 FONT I SIZE -1 NEEDS 4
+.CODE_SIZE 80
+.CODE_FAMILY IosevkaCurlySlab
+.MN_INIT SYMMETRIC L_WIDTH 4P FONTSTYLE GrenzeGothisch SIZE -1
+.PARA_INDENT 1.5m
+.NEWCOLOR grey RGB #dddddd
+.NEWCOLOR darkgrey RGB #888888
+.NEWCOLOR lightgrey RGB #eeeeee
+.NEWCOLOR mato_dark_red RGB #A62E44
+.NEWCOLOR mdr RGB #A62E44
+.NEWCOLOR mato_dark_blue RGB #127CA6
+.NEWCOLOR mdb RGB #127CA6
+.NEWCOLOR mato_dark_green RGB #86A614
+.NEWCOLOR mdg RGB #86A614
+.NEWCOLOR mato_dark_yellow RGB #D99518
+.NEWCOLOR mdy RGB #D99518
+.NEWCOLOR mato_dark_brown RGB #A67449
+.CAPTIONS IMG FONT I SIZE -1 COLOR darkgrey QUAD CENTER
+.LABELS IMG FONT I SIZE -1 COLOR darkgrey QUAD CENTER
+.FOOTNOTE_MARKER_STYLE NUMBER
+.hla en
+.hpf hyphen.en
+.hym 0
+.START
+.hla en
+.hpf hyphen.en
+.hym 0
+.hy 1
+.kp 1
+
+.DROPCAP O 2
+nce upon a time a paragraph started with a large initial.
+The percent sign before the first letter makes the initial two
+lines deep, and the rest of the paragraph flows around it, line
+after line, as in old books.
+.SP 1v
+.PP
+
+.DROPCAP T 3
+wo percent signs make it three lines deep. That needs a
+paragraph that is long enough, so this one goes on for a while
+and says nothing much, just to fill the third line and a little
+more.
+.kp_final_br

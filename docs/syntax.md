@@ -148,7 +148,8 @@ Footnotes, margin notes and chapter marks may contain other inline markup,
 and they may contain balanced parentheses: `^(see (p. 3) there)`.
 
 **Old-style figures.** Digits in running text use the font's old-style
-figures automatically. Headings and code keep lining figures.
+figures automatically. Headings and code are left as they are and show
+the font's default figures.
 
 **Escaping for groff.** A `.` or `'` at the start of a line is escaped
 automatically, so it can never start a troff request.
@@ -184,7 +185,7 @@ between them becomes italic.
 | Construct | groff | grout | HTML |
 |---|---|---|---|
 | headings, paragraphs, italic, bold, code, quotes, dashes | yes | yes | yes |
-| small caps | font permitting¹ | yes | yes (CSS) |
+| small caps | stand-in¹ | yes | yes (CSS) |
 | footnotes, margin notes, `####` notes | yes | yes | yes |
 | drop caps, chapter marks | yes | yes | yes |
 | links | PDF links | text only | yes |
@@ -193,5 +194,7 @@ between them becomes italic.
 | meta data / doctype | yes | ignored | `title` becomes the page title |
 
 ¹ troff can only use small caps glyphs that have a groff name in the font
-file. Alegreya's (`a.sc` …) have none, so troff drops them; grout addresses
-them by their PostScript name (needs gropdf_zig 62f465b or later).
+file. Alegreya's (`a.sc` …) have none, so the groff output defines a
+stand-in for each letter the document uses: capitals stay, lowercase
+letters become capitals two points smaller. grout addresses the real
+glyphs by their PostScript name (needs gropdf_zig 62f465b or later).
