@@ -80,6 +80,9 @@ pub enum Tree {
     EmDash,
     /// typographic en dash (--)
     EnDash,
+    /// a `//` line: raw target-language input (groff requests), passed on
+    /// untouched; renderers without troff drop it
+    PassThrough(String),
 }
 
 impl Tree {
@@ -209,6 +212,7 @@ impl fmt::Display for Tree {
             Tree::Empty() => write!(f, "{} [label=\"\"]", address_of(self)),
             Tree::EmDash => write!(f, "{} [label=\"---\"]", address_of(self)),
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
+            Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
         }
     }
 }

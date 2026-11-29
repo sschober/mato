@@ -124,10 +124,10 @@ It is also possible to fill multiple columns.
 .PP
 Unfortunately, there currently is no syntax for this.
 .PP
-.TAB_SET \[one.oldstyle] \[one.oldstyle]p \[two.oldstyle]\[five.oldstyle]P
-.TAB_SET \[two.oldstyle] \[three.oldstyle]\[two.oldstyle]P \[two.oldstyle]\[five.oldstyle]P
+.TAB_SET 1 1p 25P
+.TAB_SET 2 32P 25P
 .MCO
-.TAB \[one.oldstyle]
+.TAB 1
 .PP
 Here is stuff on the left
 .PP
@@ -135,7 +135,7 @@ Even more stuff
 .PP
 A lot of stuff
 .MCR
-.TAB \[two.oldstyle]
+.TAB 2
 .PP
 And other stuff on the right
 .PP

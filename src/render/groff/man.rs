@@ -83,6 +83,7 @@ impl Render for ManRenderer {
             crate::syntax::Tree::Empty() => "".to_owned(),
             crate::syntax::Tree::EmDash => "\\(em".to_owned(),
             crate::syntax::Tree::EnDash => "\\(en".to_owned(),
+            crate::syntax::Tree::PassThrough(s) => s,
         }
     }
 }

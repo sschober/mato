@@ -392,6 +392,8 @@ impl Renderer<'_> {
             Tree::Empty() => String::new(),
             Tree::EmDash => "&mdash;".to_string(),
             Tree::EnDash => "&ndash;".to_string(),
+            // groff requests mean nothing in HTML
+            Tree::PassThrough(_) => String::new(),
         }
     }
 

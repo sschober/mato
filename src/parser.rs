@@ -513,7 +513,7 @@ impl Parser<'_> {
         self.consume(b'/');
         if self.peek(0, b'/') {
             self.consume(b'/');
-            self.parse_literal(b"\n")
+            Tree::PassThrough(self.parse_string_until(b"\n"))
         } else {
             lit("/")
         }
@@ -1456,8 +1456,15 @@ mod tests {
     fn pass_through() {
         assert_eq!(
             parse_to_ast("//raw groff"),
-            "Document(DEFAULT, Literal(\"raw groff\"))"
+            "Document(DEFAULT, PassThrough(\"raw groff\"))"
         );
+    }
+
+    #[test]
+    fn pass_through_keeps_digits_for_groff() {
+        // the old-style figure step must not touch a raw groff line
+        let tree = crate::process::canonicalize::new(true).process(Parser::parse("//.SP 2v\n"));
+        assert!(format!("{tree:?}").contains("PassThrough(\".SP 2v\")"), "{tree:?}");
     }
 
     #[test]

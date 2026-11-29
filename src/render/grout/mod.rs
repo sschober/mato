@@ -426,6 +426,8 @@ impl<'a> Collector<'a> {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Name("em".into()), st);
             }
+            // groff requests (`//.hcode …`): no troff here, nothing to set
+            Tree::PassThrough(_) => {}
             Tree::EnDash => {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Name("en".into()), st);

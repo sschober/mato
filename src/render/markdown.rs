@@ -102,6 +102,7 @@ impl Render for Renderer {
             Tree::DocRef(_, _) => todo!(),
             Tree::EmDash => "\u{2014}".to_owned(),
             Tree::EnDash => "\u{2013}".to_owned(),
+            Tree::PassThrough(s) => format!("//{s}"),
         }
     }
 }

@@ -312,6 +312,7 @@ impl Renderer<'_> {
             Tree::DropCap(c, l) => format!("\n.DROPCAP {c} {l}\n"),
             Tree::EmDash => "\\(em".to_owned(),
             Tree::EnDash => "\\(en".to_owned(),
+            Tree::PassThrough(s) => s,
         }
     }
     fn render_with_default_format(&mut self, exp: Tree) -> String {
