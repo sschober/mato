@@ -184,7 +184,7 @@ between them becomes italic.
 | Construct | groff | grout | HTML |
 |---|---|---|---|
 | headings, paragraphs, italic, bold, code, quotes, dashes | yes | yes | yes |
-| small caps | font permitting | font permitting¹ | yes (CSS) |
+| small caps | font permitting¹ | yes | yes (CSS) |
 | footnotes, margin notes, `####` notes | yes | yes | yes |
 | drop caps, chapter marks | yes | yes | yes |
 | links | PDF links | text only | yes |
@@ -192,5 +192,6 @@ between them becomes italic.
 | `//` groff lines | yes | left out | left out |
 | meta data / doctype | yes | ignored | `title` becomes the page title |
 
-¹ With Alegreya, grout's small caps currently overlap, because gropdf_zig
-mispositions glyphs that have no groff name (tracker #39).
+¹ troff can only use small caps glyphs that have a groff name in the font
+file. Alegreya's (`a.sc` …) have none, so troff drops them; grout addresses
+them by their PostScript name (needs gropdf_zig 62f465b or later).
