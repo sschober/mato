@@ -412,6 +412,13 @@ impl Renderer<'_> {
                 )
             }
             Tree::Empty() => String::new(),
+            // list items are paragraphs without a first-line indent; the
+            // outermost list restores the document's indent afterwards,
+            // or every later paragraph and code block would lose it
+            Tree::List(b_exp, 0) => format!(
+                ".nr mato-pp-indent \\n[#PP_INDENT]\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n{}.LIST OFF\n.PARA_INDENT \\n[mato-pp-indent]u\n",
+                rnd!(*b_exp)
+            ),
             Tree::List(b_exp, _) => {
                 format!(".LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n{}.LIST OFF\n", rnd!(*b_exp))
             }

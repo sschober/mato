@@ -70,7 +70,7 @@ Define font and heading sizes:
 .QUOTE_STYLE INDENT 1
 .QUOTE
 .CODE
-.FAMILY Minion
+\&.FAMILY Minion
 \\&.PT_SIZE 18
 \\&.HEADING_STYLE 1 CAPS FONT R QUAD LEFT
 \\&.HEADING_STYLE 2 CAPS FONT R SIZE -4  QUAD LEFT
@@ -92,7 +92,7 @@ Define code style
 .QUOTE_STYLE INDENT 1
 .QUOTE
 .CODE
-.QUOTE_STYLE QUAD LEFT
+\&.QUOTE_STYLE QUAD LEFT
 \\&.CODE_SIZE 80
 \\&.CODE_FAMILY IosevkaCurlySlab
 \\&.START
@@ -150,6 +150,7 @@ Last of other stuff
 .PP
 You can also make bullet lists:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -163,9 +164,11 @@ A second item
 .PP
 \&.\&.\&.and so on
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
 And use formatting in the items:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -186,5 +189,6 @@ Another item of the sublist
 .PP
 A \*[CODE]code\*[CODE OFF] item back in the top level list
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
 .TOC

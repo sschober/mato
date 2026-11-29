@@ -306,6 +306,13 @@ impl<'a> ParaBuilder<'a> {
                 i += 1;
                 continue;
             }
+            // `\~`: a word space without a break (troff also stretches it)
+            if *c == InChar::Char('\u{a0}') {
+                self.items.push(Item::Kern(self.fonts.space_width(*st)));
+                prev = None;
+                i += 1;
+                continue;
+            }
             // ligatures (not across a hyphenation point or style change)
             let mut glyph = None;
             let mut consumed = 1;

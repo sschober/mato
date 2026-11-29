@@ -61,6 +61,7 @@ Let's describe, what we see.
 .PP
 You can see:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -68,7 +69,9 @@ You can see:
 .PP
 The toplevel heading (Showcase).
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -76,7 +79,9 @@ The toplevel heading (Showcase).
 .PP
 A sub level heading (Features).
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -84,6 +89,7 @@ A sub level heading (Features).
 .PP
 A right chapter mark (S)
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
 .PP
 .kp_final_br

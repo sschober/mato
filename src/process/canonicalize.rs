@@ -114,10 +114,19 @@ fn replace_old_style_figures(s: String) -> String {
     result
 }
 
+/// a `.` or `'` at the start of a line would make troff read the line as
+/// a request, the first line of the block included
 fn prelit_escape_groff_symbols(s: String) -> String {
-    s.replace('\\', "\\\\")
+    let s = s
+        .replace('\\', "\\\\")
         .replace('^', "\\[ha]")
         .replace("\n.", "\n\\&.")
+        .replace("\n'", "\n\\&'");
+    if s.starts_with('.') || s.starts_with('\'') {
+        format!("\\&{s}")
+    } else {
+        s
+    }
 }
 
 impl Process for Canonicalizer {
@@ -280,6 +289,12 @@ mod tests {
         let input = prelit("a^b");
         let result = canonicalize(input);
         assert_eq!(format!("{result:?}"), "PreformattedLiteral(\"a\\\\[ha]b\")");
+    }
+
+    #[test]
+    fn prelit_control_chars_at_block_start_are_escaped() {
+        let result = canonicalize(prelit(".MN RIGHT\n'x"));
+        assert_eq!(format!("{result:?}"), "PreformattedLiteral(\"\\\\&.MN RIGHT\\n\\\\&'x\")");
     }
 
     #[test]

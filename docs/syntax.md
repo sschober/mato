@@ -58,7 +58,8 @@ as an anchor, so `### CI / CD` is a plain heading with a slash in it.
 
 An item starts with `- ` or `* ` at the start of a line. Each nesting level
 adds two spaces of indentation. A line indented to the item's text level
-continues the item. Not in grout yet.
+continues the item. Text right after a list, without a blank line, goes
+on without a first-line indent.
 
 ### Code blocks
 
@@ -70,8 +71,9 @@ fn main() {}
 
 The block ends at a line of three backticks. The type after the opening
 fence is optional. The type `pic` is run through groff's `pic` and drawn as
-a picture (groff only). The text inside is kept as it is, backticks
-included. Not in grout yet.
+a picture (groff only; grout warns and leaves it out). The text inside is
+kept as it is, backticks included, in the code font, indented by the
+paragraph indent. Lines are not broken.
 
 ### Meta data block
 
@@ -189,7 +191,8 @@ between them becomes italic.
 | footnotes, margin notes, `####` notes | yes | yes | yes |
 | drop caps, chapter marks | yes | yes | yes |
 | links | PDF links | text only | yes |
-| lists, code blocks, images | yes | no (warning) | yes |
+| lists, code blocks | yes | yes | yes |
+| images | yes | no (warning) | yes |
 | `//` groff lines | yes | left out | left out |
 | meta data / doctype | yes | ignored | `title` becomes the page title |
 

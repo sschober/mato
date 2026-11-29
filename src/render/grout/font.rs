@@ -235,7 +235,8 @@ impl Font {
                 return Some(i);
             }
         }
-        self.by_uni.get(&(c as u32)).copied()
+        // glyphs that afmtodit only knows by their groff name `uXXXX`
+        self.by_uni.get(&(c as u32)).copied().or_else(|| self.by_name.get(&format!("u{:04X}", c as u32)).copied())
     }
 
     pub fn kern(&self, a: usize, b: usize) -> i32 {

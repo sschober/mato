@@ -40,6 +40,7 @@
 .PP
 A list:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -61,6 +62,8 @@ a nested item
 .PP
 plums
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -68,4 +71,5 @@ plums
 .PP
 items may also start with a star
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 .kp_final_br

@@ -70,6 +70,7 @@ page itself is a mato document, \*[CODE]docs/tutorial/tutorial.md\*[CODE OFF]\&.
 .PP
 mato is a family of small programs that share one parser:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -92,6 +93,7 @@ it. \*[CODE]matogro\*[CODE OFF] prints that source instead.
 \*[CODE]matofmt\*[CODE OFF] writes the document back in a normalized form, and
 \*[CODE]matoedit\*[CODE OFF] opens an editor next to a live PDF preview.
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
 Install them all from mato's repository with
 .PP
@@ -250,7 +252,7 @@ part it understands, by \*[CODE]matogrout\*[CODE OFF]:
 .QUOTE_STYLE INDENT 1
 .QUOTE
 .CODE
-.PAPER A5
+\&.PAPER A5
 \&.FAMILY Alegreya
 \&.PT_SIZE 11
 \&.AUTOLEAD 2
@@ -320,6 +322,7 @@ scripts and editors.
 .PP
 Three mistakes are common:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -336,6 +339,7 @@ never.
 \*[CODE]>(m)\*[CODE OFF] instead of \*[CODE]>>(m)\*[CODE OFF] makes a margin note instead of a chapter
 mark.
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
 .FT B
 .EW 2

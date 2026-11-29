@@ -169,13 +169,30 @@ struct DropCap {
 enum Block {
     /// `notes`: right margin notes, which mom sets level with the
     /// paragraph's first line
-    Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>> },
+    Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem> },
     /// a left margin note (mato's level 3 heading), level with the next line
     LeftNote { items: Vec<Item> },
     Heading { level: u8, items: Vec<Item> },
     Space,
+    /// the blank line mom sets for an empty paragraph before a list or a
+    /// code block; unlike `Space` it is kept at the top of a page
+    Blank,
     ChapterMark { text: Vec<InChar>, color: Option<String> },
+    /// a code block: mom's QUOTE with CODE, one output line per source line
+    Code { lines: Vec<Line> },
 }
+
+/// a list item paragraph: all its lines start at `text_x`, the bullet
+/// sits at `bullet_x` (both relative to the left margin)
+#[derive(Clone)]
+struct ListItem {
+    text_x: i32,
+    bullet_x: i32,
+    bullet: PGlyph,
+}
+
+/// mato's mom output shifts every list level by 18p (`.SHIFT_LIST 18p`)
+const LIST_SHIFT: i32 = 18 * PT;
 
 pub struct Renderer {
     style: PageStyle,
@@ -279,6 +296,17 @@ struct Collector<'a> {
     warnings: Vec<String>,
     /// the "links as plain text" warning was given
     warned_links: bool,
+    /// the paragraph being collected is a list item
+    item: Option<ListItem>,
+    /// mom.rs ends a code block without a newline, so the line break
+    /// after it only ends the `.QUOTE OFF` line
+    eat_linebreak: bool,
+    /// a list or code block just ended: an empty source line after it is
+    /// an empty troff input line, i.e. a blank line
+    after_block: bool,
+    /// text right after a list or code block comes without `.PP`, so it
+    /// gets no first-line indent
+    cont_text: bool,
 }
 
 impl<'a> Collector<'a> {
@@ -300,6 +328,10 @@ impl<'a> Collector<'a> {
             force_indent: false,
             warnings: Vec::new(),
             warned_links: false,
+            item: None,
+            eat_linebreak: false,
+            after_block: false,
+            cont_text: false,
         }
     }
 
@@ -345,13 +377,17 @@ impl<'a> Collector<'a> {
             let dropcap = self.dropcap.take();
             let forced = std::mem::take(&mut self.force_indent);
             self.blank_line = false;
+            let item = self.item.take();
+            let cont = std::mem::take(&mut self.cont_text);
             let indent = forced
                 || dropcap.is_none()
+                && item.is_none()
+                && !cont
                 && !std::mem::take(&mut self.no_indent)
                 && !self.after_heading
-                && self.blocks.iter().any(|b| matches!(b, Block::Para { .. }));
+                && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. }));
             let notes = std::mem::take(&mut self.notes);
-            self.blocks.push(Block::Para { items, indent, dropcap, notes });
+            self.blocks.push(Block::Para { items, indent, dropcap, notes, item });
             self.after_heading = false;
         }
     }
@@ -359,6 +395,9 @@ impl<'a> Collector<'a> {
     fn text(&mut self, s: &str, face: Face, size: i32) {
         if !s.is_empty() {
             self.after_note = false;
+        }
+        if !s.trim().is_empty() {
+            self.after_block = false;
         }
         let st = self.style(face, size);
         let mut chars = literal_chars(s);
@@ -383,6 +422,11 @@ impl<'a> Collector<'a> {
         if !matches!(t, Tree::Cat(..) | Tree::LineBreak() | Tree::Empty() | Tree::RightSidenote(_) | Tree::Literal(_)) {
             self.after_note = false;
         }
+        if !matches!(t, Tree::Cat(..) | Tree::Empty() | Tree::LineBreak() | Tree::Literal(_) | Tree::List(..) | Tree::ListItem(..) | Tree::CodeBlock(..)) {
+            // only an empty line right after a list or code block is a blank line
+            self.after_block = false;
+            self.eat_linebreak = false;
+        }
         let was_para_break = self.at_para_break;
         if !matches!(t, Tree::Cat(..) | Tree::Empty()) {
             self.at_para_break = matches!(t, Tree::Paragraph());
@@ -393,7 +437,11 @@ impl<'a> Collector<'a> {
                 self.walk(a, face, size);
                 self.walk(b, face, size);
             }
-            Tree::Paragraph() => self.end_para(),
+            Tree::Paragraph() => {
+                self.end_para();
+                self.after_block = false;
+                self.cont_text = false;
+            }
             Tree::Literal(s) => self.text(s, face, size),
             Tree::EscapeLit(s) if s == "`" => {
                 let st = self.style(face, size);
@@ -406,6 +454,13 @@ impl<'a> Collector<'a> {
                 }
             }
             Tree::LineBreak() => {
+                if std::mem::take(&mut self.eat_linebreak) {
+                    return;
+                }
+                if self.after_block && self.cur.as_ref().is_none_or(|b| b.is_empty()) {
+                    self.blocks.push(Block::Space);
+                    return;
+                }
                 if std::mem::take(&mut self.after_note) {
                     self.end_para();
                     self.blocks.push(Block::Space);
@@ -527,6 +582,63 @@ impl<'a> Collector<'a> {
                 plain(b, &mut text, &mut color);
                 self.blocks.push(Block::ChapterMark { text, color });
             }
+            Tree::CodeBlock(kind, body) => {
+                self.end_para();
+                let mut k = Vec::new();
+                plain(kind, &mut k, &mut None);
+                if k == [InChar::Char('p'), InChar::Char('i'), InChar::Char('c')] {
+                    self.warnings.push("pic pictures are not supported yet".into());
+                    return;
+                }
+                // mom.rs puts `.PP` before the quote; an empty paragraph
+                // followed by another block is a blank line in mom
+                if was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                let mut src = String::new();
+                code_text(body, &mut src);
+                let st = self.style(Face::Code, size);
+                let lines = src.strip_suffix('\n').unwrap_or(&src).split('\n').map(|l| self.r.code_line(l, st)).collect();
+                self.blocks.push(Block::Code { lines });
+                self.after_heading = false;
+                self.eat_linebreak = true;
+                self.after_block = true;
+                self.cont_text = true;
+            }
+            Tree::List(b, level) => {
+                self.end_para();
+                if *level == 0 && was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                self.walk(b, face, size);
+                self.end_para();
+                if *level == 0 {
+                    self.after_heading = false;
+                    self.after_block = true;
+                    self.cont_text = true;
+                }
+            }
+            Tree::ListItem(b, level) => {
+                self.end_para();
+                if matches!(**b, Tree::Empty()) {
+                    return;
+                }
+                let st = self.style(Face::R, size);
+                let Some(bullet) = self.r.fonts.glyph(st, &InChar::Name("bu".into())) else {
+                    self.warnings.push("no bullet glyph in the text font".into());
+                    return;
+                };
+                // mom: the bullet at the list's indent, the text after
+                // it and a word space
+                let step = LIST_SHIFT + bullet.w + self.r.fonts.space_width(st);
+                let bullet_x = i32::from(*level) * step + LIST_SHIFT;
+                self.item = Some(ListItem { text_x: bullet_x + bullet.w + self.r.fonts.space_width(st), bullet_x, bullet });
+                self.walk(b, face, size);
+                if self.cur.is_none() {
+                    self.builder();
+                }
+                self.end_para();
+            }
             // title, author, doctype: nothing to set in the diary layout
             Tree::Empty() | Tree::MetaDataBlock(_) => {}
             // no PDF links yet: keep at least the link text
@@ -542,6 +654,19 @@ impl<'a> Collector<'a> {
                 self.warnings.push(format!("not supported yet: {name}"));
             }
         }
+    }
+}
+
+/// the source text of a code block (the canonicalizer's groff escapes
+/// are resolved per line in `code_line`)
+fn code_text(t: &Tree, out: &mut String) {
+    match t {
+        Tree::Cat(a, b) => {
+            code_text(a, out);
+            code_text(b, out);
+        }
+        Tree::PreformattedLiteral(s) | Tree::Literal(s) | Tree::EscapeLit(s) => out.push_str(s),
+        _ => {}
     }
 }
 
@@ -603,6 +728,17 @@ impl Pages<'_> {
         // between 18586 and 22920 units above the rule
         n <= self.s.lines_per_page()
             && (notes == 0 || self.s.grid(n - 1) + self.s.leading + FN_LEAD - FN_GAP < self.rule_y(notes))
+    }
+
+    /// troff's next trap below the text: the page bottom, or the footnote
+    /// trap above the footnotes collected so far (see `fits`)
+    fn trap(&self) -> i32 {
+        let bottom = self.s.grid(self.s.lines_per_page() - 1) + 1;
+        if self.notes.is_empty() {
+            bottom
+        } else {
+            bottom.min(self.rule_y(self.notes.len()) - self.s.leading - FN_LEAD + FN_GAP)
+        }
     }
 
     fn flush_notes(&mut self) {
@@ -695,15 +831,29 @@ impl Renderer {
         let mut first_block = true;
         let mut last_para_special = false;
         let mut prev_rule = false;
+        // mom: the blank line after the date heading's rule (`.SP 1v`
+        // after `.DRH`) only takes effect before another heading
+        let mut rule_space = false;
         for (bi, block) in blocks.iter().enumerate() {
             match block {
                 Block::Space => {
+                    rule_space |= prev_rule;
                     if !p.at_top() {
                         p.n += 1;
                     }
                 }
+                Block::Blank => {
+                    rule_space |= prev_rule;
+                    // the trap sprang after the last line: the blank line
+                    // goes to the top of the next page
+                    if !p.fits(p.n, 0) {
+                        p.new_page();
+                    }
+                    p.n += 1;
+                }
                 Block::Heading { level, items } => {
                     last_para_special = false;
+                    rule_space = false;
 
                     // one blank line before a heading; mom starts the
                     // document's first (level 0) heading on line 3
@@ -738,6 +888,7 @@ impl Renderer {
                     }
                 }
                 Block::LeftNote { items } => {
+                    rule_space = false;
                     // mom.rs moves up a line (.SPACE -1v) to undo the blank
                     // line after the heading; observed: that has no effect
                     // after a paragraph with a drop cap, one that crossed a
@@ -767,7 +918,10 @@ impl Renderer {
                         }
                     }
                 }
-                Block::Para { items, indent, dropcap, notes } => {
+                Block::Para { items, indent, dropcap, notes, item } => {
+                    if std::mem::take(&mut rule_space) {
+                        p.n -= 1;
+                    }
                     // at the top of a page mom's DROPCAP cannot move up and
                     // just prints the letter; the paragraph gets its indent
                     if let Some(dc) = dropcap {
@@ -791,17 +945,18 @@ impl Renderer {
                             note_lines[*m] = breaker.break_greedy(&footnotes[*m], ll);
                         }
                     }
+                    let shift = item.as_ref().map_or(0, |i| i.text_x);
                     let (first, dc_lines) = match dropcap {
                         Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT), dc.lines),
                         None if *indent => ((1, s.para_indent), 0),
-                        None => ((0, 0), 0),
+                        None => ((0, shift), 0),
                     };
                     breaker.trailing = items
                         .iter()
                         .rev()
                         .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
                         .unwrap_or(0);
-                    let lines = breaker.break_paragraph(items, ll, 0, first);
+                    let lines = breaker.break_paragraph(items, ll, shift, first);
                     breaker.trailing = 0;
                     let start_page = p.pages.len();
                     last_para_special = dropcap.is_some() || (p.at_top() && p.pages.len() > 1);
@@ -846,11 +1001,15 @@ impl Renderer {
                             p.deferred_notes.extend(fnotes);
                         }
                     }
-                    for l in lines {
+                    for (i, l) in lines.into_iter().enumerate() {
                         if !p.fits(p.n, 0) {
                             p.new_page();
                         }
                         let y = s.grid(p.n);
+                        if let (0, Some(it)) = (i, item) {
+                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new() };
+                            p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: None });
+                        }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
                         p.n += 1;
                     }
@@ -861,6 +1020,40 @@ impl Renderer {
                         last_para_special = true;
                     }
 
+                }
+                Block::Code { lines } => {
+                    // mom's DO_QUOTE: a quote that fits on the page with a
+                    // line to spare below sits half a line lower, between
+                    // the grid lines (Q_FITS); otherwise its lines run on
+                    // the grid and across the page break (Q_NOFIT). Either
+                    // way the text goes on two lines below its last line.
+                    last_para_special = false;
+                    if std::mem::take(&mut rule_space) {
+                        p.n -= 1;
+                    }
+                    let k = lines.len() as i32;
+                    let x = s.left + s.para_indent;
+                    // DO_QUOTE measures from the last line (p.n - 1): the
+                    // quote and one more line must end above the trap
+                    if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
+                        for (i, l) in lines.iter().enumerate() {
+                            let y = s.grid(p.n + i as i32) + s.leading / 2;
+                            p.page().push(Mark::Line { y, x, line: l.clone(), color: None });
+                        }
+                        p.n += k + 1;
+                    } else {
+                        for l in lines {
+                            if !p.fits(p.n, 0) {
+                                p.new_page();
+                            }
+                            let y = s.grid(p.n);
+                            p.page().push(Mark::Line { y, x, line: l.clone(), color: None });
+                            p.n += 1;
+                        }
+                        if !p.at_top() {
+                            p.n += 1;
+                        }
+                    }
                 }
                 Block::ChapterMark { text, color } => {
                     // mom: .MN RIGHT with PT_SIZE +48 in the right margin,
@@ -918,6 +1111,43 @@ impl Renderer {
             .filter_map(|c| self.fonts.glyph(st, &InChar::Char(c)))
             .map(|g| Item::G(PGlyph { rise: -size * 3 / 10, class: para::Class::None, ..g }))
             .collect()
+    }
+
+    /// one line of a code block, set as it is: every space a word space
+    /// of the code font, `'` and `"` straight (mom's CODE)
+    fn code_line(&self, src: &str, st: Style) -> Line {
+        let mut b = ParaBuilder::new(&self.fonts, None);
+        let sw = self.fonts.space_width(st);
+        for c in literal_chars(src) {
+            match c {
+                InChar::Char(' ') => b.push_items(vec![Item::Kern(sw)]),
+                InChar::Char('\t') => b.push_items(vec![Item::Kern(8 * sw)]),
+                InChar::Char('\'') => b.push_char(InChar::Name("aq".into()), st),
+                InChar::Char('"') => b.push_char(InChar::Name("dq".into()), st),
+                InChar::Char('`') => b.push_char(InChar::Name("ga".into()), st),
+                c => b.push_char(c, st),
+            }
+        }
+        let (items, _) = b.finish();
+        let mut x = 0;
+        let mut glyphs = Vec::new();
+        for it in items {
+            match it {
+                Item::G(g) => {
+                    let w = g.w;
+                    glyphs.push((x, g));
+                    x += w;
+                }
+                Item::Kern(k) | Item::Space(k) => x += k,
+                Item::Disc(_) | Item::Mark(_) => {}
+            }
+        }
+        // leading spaces move the line start, like troff's H command
+        let x0 = glyphs.first().map_or(0, |(gx, _)| *gx);
+        for (gx, _) in &mut glyphs {
+            *gx -= x0;
+        }
+        Line { x0, glyphs, width: x - x0, marks: Vec::new() }
     }
 
     /// a single unbroken line of plain text
@@ -1079,6 +1309,8 @@ impl GroutWriter<'_> {
         for (gx, g) in &line.glyphs {
             let gx = base + gx;
             let name = &self.r.fonts.get(g.font).glyphs[g.glyph].name;
+            // troff writes the double quote by its glyph name
+            let name = if name == "\"" { "dq" } else { name.as_str() };
             let simple = name.chars().count() == 1 && name.is_ascii();
             let change = g.font != self.font || g.size != self.size;
             let continues = !run.is_empty() && gx == run_end + g.track && track.is_none_or(|t| t == g.track);
@@ -1129,6 +1361,63 @@ mod tests {
             literal_chars("a\\[one.oldstyle]\\(em\\&b"),
             vec![InChar::Char('a'), InChar::Name("one.oldstyle".into()), InChar::Name("em".into()), InChar::Char('b')]
         );
+    }
+
+    fn lit(s: &str) -> Box<Tree> {
+        Box::new(Tree::Literal(s.into()))
+    }
+
+    fn cat(a: Tree, b: Tree) -> Tree {
+        Tree::Cat(Box::new(a), Box::new(b))
+    }
+
+    fn para_break() -> Tree {
+        cat(Tree::LineBreak(), Tree::Paragraph())
+    }
+
+    /// the diary layout, if its fonts are installed
+    fn diary() -> Option<Renderer> {
+        new(PageStyle::diary()).ok()
+    }
+
+    #[test]
+    fn code_block_sits_between_the_grid_lines() {
+        let Some(mut r) = diary() else { return };
+        let code = Tree::CodeBlock(Box::new(Tree::Empty()), Box::new(Tree::PreformattedLiteral("a\n  b'\n".into())));
+        let tree = cat(cat(cat(*lit("Text."), para_break()), code), cat(Tree::LineBreak(), *lit("After.")));
+        let out = r.typeset(&tree);
+        let s = &r.style;
+        // text on grid line 1, the empty paragraph's blank line, then the
+        // code half a line below grid line 3, indented by the para indent
+        let y = s.grid(3) + s.leading / 2;
+        let at = out.find(&format!("V{y}\n")).expect("code line");
+        assert!(out[at..].starts_with(&format!("V{y}\nx font 5 IosevkaCurlySlabR\nf5\ns8800\nH{}\nta\n", s.left + s.para_indent)), "{out}");
+        // two spaces of the code font, and a straight quote
+        let sw = r.fonts.space_width(Style { font: 4, size: s.size * s.code_size / 100 });
+        assert!(out.contains(&format!("V{}\nH{}\ntb\nH", y + s.leading, s.left + s.para_indent + 2 * sw)), "{out}");
+        assert!(out.contains("Caq"), "{out}");
+        // the text after it: one and a half lines below the last code
+        // line, without the first-line indent (no `.PP`)
+        assert!(out.contains(&format!("V{}\nf1\ns11000\nH{}\ntAfter", s.grid(6), s.left)), "{out}");
+    }
+
+    #[test]
+    fn list_items_hang_after_their_bullet() {
+        let Some(mut r) = diary() else { return };
+        let item = |t: &str, l: u8| Tree::ListItem(lit(t), l);
+        let inner = Tree::List(Box::new(item("inner", 1)), 1);
+        let list = Tree::List(Box::new(cat(cat(item("outer", 0), inner), item("last", 0))), 0);
+        let tree = cat(cat(*lit("Text."), para_break()), list);
+        let out = r.typeset(&tree);
+        let s = &r.style;
+        let st = Style { font: 0, size: s.size };
+        let bu = r.fonts.glyph(st, &InChar::Name("bu".into())).unwrap().w;
+        let step = LIST_SHIFT + bu + r.fonts.space_width(st);
+        for (n, level, word) in [(3, 0, "outer"), (4, 1, "inner"), (5, 0, "last")] {
+            let bx = s.left + level * step + LIST_SHIFT;
+            assert!(out.contains(&format!("V{}\nH{bx}\nCbu\n", s.grid(n))), "{word}: {out}");
+            assert!(out.contains(&format!("H{}\nt{word}", bx + step - LIST_SHIFT)), "{word}: {out}");
+        }
     }
 
     #[test]

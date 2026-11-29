@@ -27,8 +27,8 @@ SNIPPETS = {
     "08-drop-caps": ("Drop caps", "A percent sign before the first letter makes a two-line initial, two make it three lines deep."),
     "09-chapter-marks": ("Chapter marks", "A large letter in the right margin and a pale copy of it lower on the page, optionally colored."),
     "10-links": ("Links", "External links, addresses with parentheses, internal links to anchors. grout sets the link text without a PDF link so far."),
-    "11-lists": ("Lists", "Items with <code>-</code> or <code>*</code>, nested by indentation. Not in grout yet."),
-    "12-code-blocks": ("Code blocks", "Fenced blocks keep their text as it is. Not in grout yet."),
+    "11-lists": ("Lists", "Items with <code>-</code> or <code>*</code>, nested by indentation."),
+    "12-code-blocks": ("Code blocks", "Fenced blocks keep their text as it is."),
     "13-images": ("Images", "An image with a caption and a size in points. SVG is converted for groff. Not in grout yet."),
     "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout and HTML leave it out."),
     "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro."),
@@ -314,7 +314,7 @@ groff, and as HTML. It sets the diary on laty.</p>
 <div class="doors">
 <div class="door"><h3><a href="tutorial/tutorial.html">Tutorial</a></h3>
 <p>From a first document to a diary entry: the programs, the markup, the preamble, and what to do when something goes wrong.</p>
-<a class="btn" href="tutorial/tutorial.html">Read</a><a class="btn" href="tutorial/tutorial.groff.pdf">PDF</a></div>
+<a class="btn" href="tutorial/tutorial.html">Read</a><a class="btn" href="tutorial/tutorial.grout.pdf">PDF</a></div>
 <div class="door"><h3><a href="showcase.html">Showcase</a></h3>
 <p>Every feature in a short example, with its source and the output of all three renderers side by side.</p>
 <a class="btn" href="showcase.html">Look</a></div>
@@ -327,9 +327,8 @@ groff, and as HTML. It sets the diary on laty.</p>
 <li><a href="/shelf/mato/">The code on Shelf</a>, with the README and the samples.</li>
 <li><a href="/notroff/">Typesetting Without troff</a>, the book about how <code>matogrout</code> came to be.</li>
 </ul>
-<footer>Built from mato's <code>docs/</code> with {html.escape(VERSION)}. The tutorial page and PDF are set by mato itself; the
-PDF of the tutorial comes from <code>matopdf</code>, because <code>matogrout</code> cannot set code blocks yet
-(<a href="tutorial/tutorial.grout.pdf">its attempt</a>).</footer>"""
+<footer>Built from mato's <code>docs/</code> with {html.escape(VERSION)}. The tutorial page and PDF are set by mato itself;
+the PDF by <code>matogrout</code>, and there is also <a href="tutorial/tutorial.groff.pdf">the one groff sets</a>.</footer>"""
     (out / "index.html").write_text(page("mato", "index.html", body))
 
 

@@ -401,25 +401,25 @@ mod tests {
     fn list_1() {
         assert_eq!(
             matogro("* list item\n"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item\n.LIST OFF\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.nr mato-pp-indent \\n[#PP_INDENT]\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item\n.LIST OFF\n.PARA_INDENT \\n[mato-pp-indent]u\n.kp_final_br\n"
         );
     }
     #[test]
     fn list_2() {
         assert_eq!(
             matogro("* list item 1\n* list item 2\n"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item 1\n.ITEM\n.PP\nlist item 2\n.LIST OFF\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.nr mato-pp-indent \\n[#PP_INDENT]\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item 1\n.ITEM\n.PP\nlist item 2\n.LIST OFF\n.PARA_INDENT \\n[mato-pp-indent]u\n.kp_final_br\n"
         );
     }
     #[test]
     fn nested_list() {
-        assert_eq!(matogro("* list item 1\n  * list item 2\n"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item 1\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item 2\n.LIST OFF\n.LIST OFF\n.kp_final_br\n");
+        assert_eq!(matogro("* list item 1\n  * list item 2\n"), ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.nr mato-pp-indent \\n[#PP_INDENT]\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item 1\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item 2\n.LIST OFF\n.LIST OFF\n.PARA_INDENT \\n[mato-pp-indent]u\n.kp_final_br\n");
     }
     #[test]
     fn list_1_multiline_item() {
         assert_eq!(
             matogro("* list item\n  which continues on next line\n"),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item\nwhich continues on next line\n.LIST OFF\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.nr mato-pp-indent \\n[#PP_INDENT]\n.LIST\n.SHIFT_LIST 18p\n.PARA_INDENT 0\n.ITEM\n.PP\nlist item\nwhich continues on next line\n.LIST OFF\n.PARA_INDENT \\n[mato-pp-indent]u\n.kp_final_br\n"
         );
     }
 }

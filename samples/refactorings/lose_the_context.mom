@@ -74,7 +74,7 @@ like the following:
 .QUOTE_STYLE INDENT 1
 .QUOTE
 .CODE
-.PRINTSTYLE TYPESET
+\&.PRINTSTYLE TYPESET
 \&.PAGE 5.8i 9i 1i 1i .75i .75i
 \&.PAPER A5
 \&.FAMILY Minion
@@ -152,6 +152,7 @@ architectures?
 .PP
 I see currently the following problems:
 .PP
+.nr mato-pp-indent \n[#PP_INDENT]
 .LIST
 .SHIFT_LIST 18p
 .PARA_INDENT 0
@@ -168,6 +169,7 @@ I see currently the following problems:
 .PP
 \*[IT]Loss of expressiveness\*[ROM] - A function parameter list with a context object does not communicate which information is really needed by the function.
 .LIST OFF
+.PARA_INDENT \n[mato-pp-indent]u
 
 As all of these problems aggregate, I think it is favorable to 
 strive towards other solutions. Solutions that are \*[IT]type safe\*[ROM], 
