@@ -52,7 +52,7 @@
 .PP
 Braces set small capitals. Capitals stay capitals and lowercase
 letters become small capitals, so \[S.sc]\[m.sc]\[a.sc]\[l.sc]\[l.sc] \[C.sc]\[a.sc]\[p.sc]\[s.sc] has a full S and
-C. For abbreviations write the letters in lowercase: \[u.sc]\[s.sc]\[b.sc],
-\[n.sc]\[a.sc]\[s.sc]\[a.sc] and \[h.sc]\[t.sc]\[m.sc]\[l.sc] sit calmer in the line than USB, NASA and
-HTML.
+C. A word in capitals only becomes small capitals throughout:
+\[u.sc]\[s.sc]\[b.sc], \[n.sc]\[a.sc]\[s.sc]\[a.sc] and \[h.sc]\[t.sc]\[m.sc]\[l.sc] sit calmer in the line than USB, NASA
+and HTML.
 .kp_final_br

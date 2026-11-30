@@ -146,7 +146,7 @@ leaves these lines out, and `matofmt` keeps them.
 |---|---|---|
 | `_italic_` | *italic* | |
 | `*bold*` or `**bold**` | **bold** | `_*both*_` or `*_both_*` is bold italic |
-| `{Small Caps}` | small caps | needs a font with `.sc` glyphs; capitals the font lacks fall back to plain capitals |
+| `{Small Caps}` | small caps | capitals stay capitals, lowercase letters become small capitals; a word of two or more capitals and no lowercase letter (`{USB}`, `{USB-C}`) becomes small capitals throughout. Needs a font with `.sc` glyphs |
 | `` `code` `` | code font | contents are not parsed |
 | `"quoted"` | typographic quotes | |
 | `--` / `---` | en dash – / em dash — | |

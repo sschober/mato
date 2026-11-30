@@ -243,8 +243,8 @@ may carry a color from the preamble, as at the top of this page:
 \*[CODE]>>(\{mato_dark_blue}m)\*[CODE OFF]\&.
 .PP
 Braces set small capitals: \*[CODE]{Small Caps}\*[CODE OFF] keeps the capitals and turns
-the lowercase letters into small capitals. For abbreviations write the
-letters in lowercase, \*[CODE]{usb}\*[CODE OFF]\&.
+the lowercase letters into small capitals. A word in capitals only, as
+abbreviations are written, becomes small capitals throughout: \*[CODE]{USB}\*[CODE OFF]\&.
 .PP
 Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: \[one.oldstyle]\[nine.oldstyle]\[eight.oldstyle]\[four.oldstyle] or \[three.oldstyle].\[one.oldstyle]\[four.oldstyle]\[one.oldstyle]\[five.oldstyle]\[nine.oldstyle]. Headings and code

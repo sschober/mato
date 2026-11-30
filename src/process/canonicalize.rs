@@ -80,9 +80,18 @@ impl Canonicalizer {
         })
     }
 }
-/// appends a `.sc` to characters
+/// appends a `.sc` to characters. A word written in capitals only, like
+/// `{USB}`, is meant as small capitals throughout: fonts have small caps
+/// for the lowercase letters (`u.sc`), capitals stay capitals
 fn replace_small_caps(s: String) -> String {
     let mut result = String::new();
+    let s: String = s
+        .split_inclusive(char::is_whitespace)
+        .map(|w| {
+            let upper = w.chars().filter(|c| c.is_ascii_uppercase()).count();
+            if upper >= 2 && !w.chars().any(|c| c.is_lowercase()) { w.to_ascii_lowercase() } else { w.to_string() }
+        })
+        .collect();
     for c in s.chars() {
         if c.is_ascii_alphabetic() {
             result.push_str(&format!("\\[{c}.sc]"));
@@ -266,6 +275,14 @@ mod tests {
             format!("{result:?}"),
             "SmallCaps(Literal(\"\\\\[A.sc]\\\\[b.sc]\"))"
         );
+    }
+
+    #[test]
+    fn small_caps_words_in_capitals_become_small_caps() {
+        assert_eq!(replace_small_caps("USB-C".into()), "\\[u.sc]\\[s.sc]\\[b.sc]-\\[c.sc]");
+        // mixed case keeps its capitals, and so does a single capital
+        assert_eq!(replace_small_caps("A Tea".into()), "\\[A.sc] \\[T.sc]\\[e.sc]\\[a.sc]");
+        assert_eq!(replace_small_caps("NASA and EU".into()), "\\[n.sc]\\[a.sc]\\[s.sc]\\[a.sc] \\[a.sc]\\[n.sc]\\[d.sc] \\[e.sc]\\[u.sc]");
     }
 
     #[test]

@@ -6,13 +6,13 @@
 .hym 0
 .hy 1
 .kp 1
-.if !c\[B.sc] .char \[B.sc] B
-.if !c\[G.sc] .char \[G.sc] G
-.if !c\[I.sc] .char \[I.sc] I
 .if !c\[a.sc] .char \[a.sc] \s-2A\s+2
+.if !c\[b.sc] .char \[b.sc] \s-2B\s+2
 .if !c\[c.sc] .char \[c.sc] \s-2C\s+2
+.if !c\[g.sc] .char \[g.sc] \s-2G\s+2
+.if !c\[i.sc] .char \[i.sc] \s-2I\s+2
 .if !c\[p.sc] .char \[p.sc] \s-2P\s+2
 .if !c\[s.sc] .char \[s.sc] \s-2S\s+2
 .PP
-Real small \[c.sc]\[a.sc]\[p.sc]\[s.sc] are a rare beast. Let's see how \[B.sc]\[I.sc]\[G.sc] caps look.
+Real small \[c.sc]\[a.sc]\[p.sc]\[s.sc] are a rare beast. Let's see how \[b.sc]\[i.sc]\[g.sc] caps look.
 .kp_final_br

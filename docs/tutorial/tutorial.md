@@ -123,8 +123,8 @@ may carry a color from the preamble, as at the top of this page:
 `>>(\{mato_dark_blue}m)`.
 
 Braces set small capitals: `{Small Caps}` keeps the capitals and turns
-the lowercase letters into small capitals. For abbreviations write the
-letters in lowercase, `{usb}`.
+the lowercase letters into small capitals. A word in capitals only, as
+abbreviations are written, becomes small capitals throughout: `{USB}`.
 
 Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: 1984 or 3.14159. Headings and code
