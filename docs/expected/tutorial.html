@@ -558,9 +558,10 @@ Install them all from mato's repository with
 <p><pre><code>cargo install --path .
 </code></pre>
 </p>
-<p><code>matopdf</code> needs groff, and <code>matogrout</code> needs <code>gropdf_zig</code> in the <code>PATH</code>
-(it falls back to groff's <code>gropdf</code>). Both need the fonts as groff font
-descriptions. <code>matochk</code> checks what is there.
+<p><code>matopdf</code> needs groff, and <code>matogrout</code> needs <code>gropdf_zig</code> in the <code>PATH</code>.
+Both take the fonts (as groff font descriptions) and the hyphenation
+patterns from mato's data directory, <code>~/.local/share/mato</code>, which
+<code>mato-install-fonts.sh</code> fills. <code>matochk</code> checks what is there.
 <h2 class="heading-2">A first document</h2><span class="vspace"></span>
 </p>
 <p>Write a file <code>hello.md</code>:

@@ -2,20 +2,16 @@ use std::env;
 use std::process::{Command, Stdio};
 
 use mato::term_cli::TermCli;
-use mato::{die, establish_log_level, mato_dbg, opt_flag, opt_val, opts};
+use mato::{die, establish_log_level, mato_dbg, opt_flag, opts};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const PROG_NAME: &str = "matoedit";
 
-/// spawns a new wezterm pane in a new tab and opens the
-/// passed in file in an editor in said pane.
-/// then splits the pane and launches `matopdf` on the file.
-/// then waits for a sec to let `matopdf` finish, then
-/// proceeds to create a toplevel split pane to the right,
-/// wehere `termpdf.py` is launched on the resulting pdf.
+/// opens the passed in file in an editor, with `termpdf.py` showing
+/// the PDF to the right and, below the editor, `matogrout -w` setting
+/// the file again after every save (mato's own typesetter, no groff).
 fn main() -> std::io::Result<()> {
     let mut p = opts::Parser::new();
-    p.add_opt(opt_val!("l", "lang", "Language of source file.", "den"));
     let opt_groff = p.add_opt(opt_flag!(
         "g",
         "groff",
@@ -28,8 +24,6 @@ fn main() -> std::io::Result<()> {
     parsed_opts.handle_standard_flags(PROG_NAME, VERSION);
 
     mato::log::set_log_level(establish_log_level(&parsed_opts));
-
-    let lang = parsed_opts.get_opt("lang");
 
     let mut args: Vec<String> = parsed_opts.params.clone();
     if args.len() != 1 {
@@ -57,8 +51,10 @@ fn main() -> std::io::Result<()> {
     let term_cli = TermCli::get();
 
     // CHECK required tools are available
-    if mato::find_in_path("groff").is_none() {
-        die!("groff not found in PATH");
+    for tool in ["matogrout", "gropdf_zig"] {
+        if mato::find_in_path(tool).is_none() {
+            die!("{tool} not found in PATH");
+        }
     }
     if let TermCli::WezTerm = term_cli {
         if mato::find_in_path("termpdf.py").is_none() {
@@ -87,9 +83,10 @@ fn main() -> std::io::Result<()> {
         term_cli.exec_termpdf(&format!("{}", target_file_path.display()), editor_handle);
     mato_dbg!("termpdf handle: {}", termpdf_handle);
 
-    // LAUNCH matopdf — bottom-split of editor so the log pane sits only
+    // LAUNCH matogrout — bottom-split of editor so the log pane sits only
     // under the editor column, not spanning the full window width
-    let mato_handle = term_cli.exec_matopdf(&source_file, &lang, true, editor_handle);
+    let mato_handle =
+        term_cli.exec_matogrout(&source_file, &format!("{}", target_file_path.display()), editor_handle);
     mato_dbg!("mato handle: {}", mato_handle);
 
     // FOCUS the EDITOR

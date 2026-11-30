@@ -85,18 +85,21 @@ rust binary directory.
 
 ### Checking your installation
 
-Run `matochk` to verify that `groff` is installed and that the required fonts
-are available:
+Run `matochk` to verify that `matogrout` has what it needs:
 
 ```
 matochk
 ```
 
 It checks for:
-- `groff` on your `PATH`
-- Required font families (Minion Pro and Iosevka Curly Slab) in groff's devpdf directories
+- `gropdf_zig` on your `PATH`, new enough for `-F`
+- mato's data directory (see below)
+- the fonts of grout's default layout (Alegreya, Iosevka Curly Slab
+  regular, Grenze Gothisch), each with its Type1 file, and `hyphen.den`
+- and lists the other fonts and patterns that are there
 
-If fonts are missing, run `mato-install-fonts.sh` to install them.
+`groff` is only reported: just `matopdf` and `matogro` use it. If something
+is missing, run `mato-install-fonts.sh`.
 
 ### Fonts and hyphenation patterns
 
@@ -118,10 +121,10 @@ fonts an older version installed into groff's site-font.
 |--------|-------------|
 | `matopdf` | Transforms a markdown file into a PDF |
 | `matogro` | Renders markdown to groff/mom source (stdout), similar to groff's `-T` interface |
-| `matogrout` | Typesets markdown itself (no troff) to grout, `-o x.pdf` via gropdf_zig |
+| `matogrout` | Typesets markdown itself (no troff) to grout, `-o x.pdf` via gropdf_zig, `-w` to watch |
 | `matofmt` | Formats/normalises a markdown file |
-| `matoedit` | WYSIWYG editing orchestrator — opens editor and live PDF preview side by side |
-| `matochk` | Checks that groff and required fonts are installed |
+| `matoedit` | Opens the editor next to a live PDF preview (`matogrout -w`, WezTerm/Alacritty) |
+| `matochk` | Checks that gropdf_zig, the fonts and the hyphenation patterns are installed |
 | `matolint` | Reports unclosed or broken markup as `file:line:col: warning: …` (exit 1 if any) |
 
 The parser never stops at a markup error: an unclosed `_`, `*`, `"`, `{`,

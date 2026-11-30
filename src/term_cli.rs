@@ -75,15 +75,17 @@ impl TermCli {
         }
     }
 
-    pub fn exec_matopdf(&self, source_file: &str, lang: &str, timing_chart: bool, t_handle: usize) -> usize {
-        let timing_flag = if timing_chart { " --timing-chart" } else { "" };
+    /// starts the preview: `matogrout` watching `source_file` and setting
+    /// it into `target_file` after every write
+    pub fn exec_matogrout(&self, source_file: &str, target_file: &str, t_handle: usize) -> usize {
+        let cmd = format!("matogrout -w {source_file} -o {target_file}");
         match self {
             Self::WezTerm => {
                 let editor_pane = WTPane {
                     id: t_handle.to_string(),
                 };
                 let mato_pane = editor_pane
-                    .split(format!("matopdf -w -V -l {lang}{timing_flag} {source_file}").as_str())
+                    .split(cmd.as_str())
                     .percent(15)
                     .bottom()
                     .exec();
@@ -92,7 +94,7 @@ impl TermCli {
             }
             Self::Alacritty => {
                 let window = AlaCli::new()
-                    .spawn_window(&format!("matopdf -w -V -l {lang}{timing_flag} {source_file}"));
+                    .spawn_window(&cmd);
                 window.pid as usize
             }
             _ => 0,
