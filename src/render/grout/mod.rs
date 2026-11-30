@@ -197,6 +197,12 @@ enum Block {
     Code { lines: Vec<Line> },
     /// mom's PDF_IMAGE, centered, with its label below
     Image(Image),
+    /// `//.SP n`: n lines of space (negative: up)
+    Skip(i32),
+    /// `//.NEWPAGE`, `//.bp`
+    NewPage,
+    /// `//.ne n`: a new page unless n lines fit
+    Need(i32),
 }
 
 /// an image as mom's PDF_IMAGE sets it (a float): `path` is None when
@@ -402,6 +408,80 @@ impl<'a> Collector<'a> {
         Style { font, size }
     }
 
+    /// a `//` line: the groff requests that move text are set, the ones
+    /// grout has no use for are dropped quietly, anything else warns
+    fn groff_line(&mut self, line: &str, was_para_break: bool) {
+        let mut words = line.split_whitespace();
+        let req = words.next().unwrap_or("");
+        let arg = words.next();
+        // any request between two paragraphs leaves mom's empty `.PP`
+        // behind: a blank line
+        let blank_only = |c: &mut Self| {
+            if was_para_break {
+                c.end_para();
+                c.blocks.push(Block::Blank);
+            }
+        };
+        let Some(name) = req.strip_prefix('.').or_else(|| req.strip_prefix('\'')) else {
+            self.warnings.push(format!("groff line '{line}' is not a request, left out"));
+            return;
+        };
+        let block = match name {
+            // grout's hyphenation already treats umlauts as letters
+            "hcode" => return blank_only(self),
+            "SP" | "sp" | "ALD" | "SPACE" => {
+                let l = self.r.style.leading;
+                // `v` is a line; a number without unit too
+                let amount = match arg {
+                    None => Some(l),
+                    Some(a) => match a.strip_suffix('v') {
+                        Some(n) => n.parse::<f64>().ok().map(|n| (n * l as f64).round() as i32),
+                        None if a.parse::<f64>().is_ok() => a.parse::<f64>().ok().map(|n| (n * l as f64).round() as i32),
+                        None => preamble::length(a, 'v', self.r.style.size),
+                    },
+                };
+                let Some(amount) = amount else {
+                    self.warnings.push(format!("groff line '{line}': length not understood, left out"));
+                    return;
+                };
+                let lines = (amount as f64 / l as f64).round() as i32;
+                if lines * l != amount {
+                    self.warnings.push(format!("groff line '{line}': grout keeps the line grid, {lines} line(s)"));
+                }
+                Block::Skip(lines)
+            }
+            "NEWPAGE" | "bp" => Block::NewPage,
+            "ne" | "NEED" => {
+                let l = self.r.style.leading;
+                let need = arg.and_then(|a| match a.strip_suffix('v') {
+                    Some(n) => n.parse::<f64>().ok().map(|n| n.ceil() as i32),
+                    None => preamble::length(a, 'v', self.r.style.size).map(|u| (u + l - 1) / l),
+                });
+                Block::Need(need.unwrap_or(1))
+            }
+            _ => {
+                self.warnings.push(format!("groff line '{line}' is not understood by grout, left out"));
+                return blank_only(self);
+            }
+        };
+        self.end_para();
+        // like a code block: an empty paragraph before it is a blank line;
+        // troff sets it after a `.ne` (on the new page), not after `.bp`
+        let blank = was_para_break && !matches!(block, Block::NewPage);
+        let after = matches!(block, Block::Need(_));
+        if blank && !after {
+            self.blocks.push(Block::Blank);
+        }
+        self.blocks.push(block);
+        if blank && after {
+            self.blocks.push(Block::Blank);
+        }
+        self.after_heading = false;
+        self.eat_linebreak = true;
+        self.after_block = true;
+        self.cont_text = true;
+    }
+
     /// an image node: the size in points (the parser's default is
     /// 100x100), the file as the image converter left it (SVG is PDF by
     /// now), the caption as a label line
@@ -569,8 +649,7 @@ impl<'a> Collector<'a> {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Name("em".into()), st);
             }
-            // groff requests (`//.hcode …`): no troff here, nothing to set
-            Tree::PassThrough(_) => {}
+            Tree::PassThrough(line) => self.groff_line(line, was_para_break),
             Tree::EnDash => {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Name("en".into()), st);
@@ -1237,6 +1316,36 @@ impl Renderer {
                         p.deferred_images.push(img.clone());
                     }
                 }
+                Block::Skip(lines) => {
+                    // ignored at the top of a page (troff's no-space mode,
+                    // also after the blank line of an empty paragraph); space
+                    // that runs past the bottom is lost with the page break
+                    let fresh = p.pages.len() > 1 && p.n <= p.top_n + 1;
+                    if !fresh {
+                        p.n = (p.n + lines).max(p.top_n);
+                        if p.n > lpp && bi + 1 < blocks.len() {
+                            p.new_page();
+                        }
+                    }
+                }
+                Block::NewPage => {
+                    // troff ejects an empty page when the last line was
+                    // just set (2026-07-23); grout does not
+                    if !p.at_top() {
+                        p.new_page();
+                    }
+                }
+                Block::Need(lines) => {
+                    // troff's .ne: the distance from the last baseline to
+                    // the next trap must hold the lines
+                    let mut trap = s.paper_height - s.bottom;
+                    if !p.notes.is_empty() {
+                        trap = trap.min(p.trap());
+                    }
+                    if !p.at_top() && s.grid(p.n - 1) + lines * s.leading > trap {
+                        p.new_page();
+                    }
+                }
                 Block::ChapterMark { text, color } => {
                     // mom: .MN RIGHT with PT_SIZE +48 in the right margin,
                     // plus a 500pt light grey watermark 15cm further down
@@ -1662,6 +1771,25 @@ mod tests {
         let out = r.typeset(&tree);
         assert!(!out.contains("mr 34952"), "{out}");
         assert_eq!(at(&out, "tAfter"), (s.grid(4 + 11), s.left + s.para_indent), "{out}");
+    }
+
+    #[test]
+    fn groff_lines_that_move_text() {
+        let Some(mut r) = diary() else { return };
+        let s = r.style.clone();
+        let doc = |req: &str| cat(cat(cat(cat(*lit("First."), para_break()), Tree::PassThrough(req.into())), para_break()), *lit("After."));
+        let y_of = |out: &str| {
+            let head = &out[..out.find("tAfter").unwrap()];
+            head.lines().rev().find_map(|l| l.strip_prefix('V')?.parse::<i32>().ok()).unwrap()
+        };
+        // text on line 2, the empty paragraph's blank line, then the space
+        assert_eq!(y_of(&r.typeset(&doc(".SP 2v"))), s.grid(6));
+        assert_eq!(y_of(&r.typeset(&doc(".sp"))), s.grid(5));
+        assert_eq!(y_of(&r.typeset(&doc(".SP -1v"))), s.grid(3));
+        assert_eq!(y_of(&r.typeset(&doc(".hcode ä ä"))), s.grid(4));
+        let out = r.typeset(&doc(".NEWPAGE"));
+        assert!(out.contains("\np2\n") && y_of(&out[out.find("\np2\n").unwrap()..]) == s.grid(0), "{out}");
+        r.typeset(&doc(".ft B"));
     }
 
     #[test]

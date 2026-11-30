@@ -130,8 +130,11 @@ marks as the weekday's initial.
 ```
 
 A line starting with `//` passes the rest of the line to groff unchanged.
-Use it for requests the markup has no syntax for. grout and HTML leave
-these lines out, and `matofmt` keeps them.
+Use it for requests the markup has no syntax for. grout sets the requests
+that move text: `.SP`/`.sp`/`.ALD` (space in lines; other lengths are
+rounded to whole lines, since grout keeps the line grid), `.ne` and
+`.NEWPAGE`/`.bp`; it ignores `.hcode` and warns about anything else. HTML
+leaves these lines out, and `matofmt` keeps them.
 
 ## Inline markup
 
@@ -196,7 +199,7 @@ between them becomes italic.
 | links | PDF links | colored text, not clickable | yes |
 | lists, code blocks | yes | yes | yes |
 | images | yes | yes (PDF, SVG) | yes |
-| `//` groff lines | yes | left out | left out |
+| `//` groff lines | yes | `.SP`, `.ne`, `.NEWPAGE` | left out |
 | meta data / doctype | yes | ignored | `title` becomes the page title |
 
 ¹ troff can only use small caps glyphs that have a groff name in the font

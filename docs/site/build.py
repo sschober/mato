@@ -30,7 +30,7 @@ SNIPPETS = {
     "11-lists": ("Lists", "Items with <code>-</code> or <code>*</code>, nested by indentation."),
     "12-code-blocks": ("Code blocks", "Fenced blocks keep their text as it is."),
     "13-images": ("Images", "An image with a caption and a size in points, centered as a float. SVG is converted to PDF first."),
-    "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout and HTML leave it out."),
+    "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout sets the requests that move text; HTML leaves the line out."),
     "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and every program says where. The parser goes on with the rest."),
 }

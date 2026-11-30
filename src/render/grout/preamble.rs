@@ -12,7 +12,7 @@ use super::{Face, HeadingStyle, PageStyle, PT};
 const INCH: f64 = 72_000.0;
 
 /// a groff length like `5.8i`, `1.5m`, `4P`, `11` (in `default` units)
-fn length(s: &str, default: char, size: i32) -> Option<i32> {
+pub(super) fn length(s: &str, default: char, size: i32) -> Option<i32> {
     let s = s.trim();
     let (num, unit) = match s.chars().last()? {
         c if c.is_ascii_alphabetic() => (&s[..s.len() - 1], c),
