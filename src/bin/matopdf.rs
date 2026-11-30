@@ -298,7 +298,7 @@ mod tests {
             matogro(
                 "# heading\n\n## subheading"
             ),
-            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.FT B\n.EW 2\n.HEADING 1 \"heading\"\n.EW 0\n.FT R\n.DRH\n.FT B\n.EW 2\n.HEADING 2 \"subheading\"\n.EW 0\n.FT R\n.kp_final_br\n"
+            ".DOCTYPE DEFAULT\n.START\n.hym 0\n.hy 1\n.kp 1\n.FT B\n.EW 2\n.HEADING 1 \"heading\"\n.EW 0\n.FT R\n.DRH\n.FT B\n.EW 2\n.WS +12\n.HEADING 2 \"subheading\"\n.WS -12\n.EW 0\n.FT R\n.kp_final_br\n"
         );
     }
 

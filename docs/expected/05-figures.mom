@@ -39,7 +39,9 @@
 .kp 1
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Figures in 2026"
+.WS -12
 .EW 0
 .FT R
 .SP 1v

@@ -63,7 +63,9 @@ This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, \*[CODE]docs/tutorial/tutorial.md\*[CODE OFF]\&.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "The programs"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -108,7 +110,9 @@ cargo install --path .
 descriptions. \*[CODE]matochk\*[CODE OFF] checks what is there.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "A first document"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -145,7 +149,9 @@ A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Marking up text"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -188,7 +194,9 @@ A note in the margin is written with \*[CODE]>(...)\*[CODE OFF]\&. It
 appears in the right margin next to the line where it was written.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Headings and links"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -211,7 +219,9 @@ point to it: \*[CODE][see below](#where)\*[CODE OFF]\&. Links to the web work as
 Markdown, \*[CODE][groff](https://www.gnu.org/software/groff/)\*[CODE OFF]\&.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Typographic touches"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -240,7 +250,9 @@ the line like lowercase letters: \[one.oldstyle]\[nine.oldstyle]\[eight.oldstyle
 are left as they are and show the font's default figures.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "The preamble"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -269,7 +281,9 @@ hyphenation language. \*[CODE]matogrout\*[CODE OFF] also looks in
 \*[CODE]matohtml\*[CODE OFF] reads \*[CODE]preamble.css\*[CODE OFF] next to the document in the same way.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "A diary entry"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -300,7 +314,9 @@ The date is the heading, the chapter mark shows the weekday's initial,
 and the times of day go into the left margin.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "When something goes wrong"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -343,7 +359,9 @@ mark.
 
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Where to go next"
+.WS -12
 .EW 0
 .FT R
 .SP 1v

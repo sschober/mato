@@ -30,7 +30,9 @@ n the middle of a line % characters should
 be parsed as literals.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Heading"
+.WS -12
 .EW 0
 .FT R
 .SP 1v

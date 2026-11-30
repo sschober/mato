@@ -146,6 +146,9 @@ pub struct ParaBuilder<'a> {
     /// extra space between the letters of a word (mom's letter spacing
     /// in heading styles; troff's `u` output command)
     pub tracking: i32,
+    /// word space in twelfths of the font's space width (troff's `.ss`;
+    /// letter spaced headings double it so the words stay apart)
+    pub word_space: i32,
     /// minimum letters before the first / after the last hyphenation
     /// point (troff's `.hy` mode)
     pub hyph_min: (usize, usize),
@@ -167,7 +170,7 @@ const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), explicit: Vec::new(), warnings: Vec::new(), tracking: 0, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), explicit: Vec::new(), warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -188,7 +191,7 @@ impl<'a> ParaBuilder<'a> {
         if self.tracking != 0 && matches!(self.items.last(), Some(Item::G(_))) {
             self.items.push(Item::Kern(self.tracking));
         }
-        self.items.push(Item::Space(self.fonts.space_width(st)));
+        self.items.push(Item::Space(self.fonts.space_width(st) * self.word_space / 12));
     }
 
     /// append ready-made items to the current word's end (no break

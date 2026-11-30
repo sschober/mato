@@ -350,15 +350,21 @@ impl Renderer<'_> {
                                 &rnd!(*b_exp)
                             )
                         } else if 1 == level {
+                            // .EW spaces the letters (track kerning on
+                            // font B, which only HEADING_STYLE 2 uses);
+                            // .WS doubles the word space to match
                             format!(
-                                ".FT B\n.EW 2\n.HEADING {}{} \"{}\"\n.EW 0\n.FT R",
+                                ".FT B\n.EW 2\n.WS +12\n.HEADING {}{} \"{}\"\n.WS -12\n.EW 0\n.FT R",
                                 level + 1,
                                 name_string,
                                 &rnd!(*b_exp)
                             )
                         } else {
+                            // no .EW here: it would track the current font
+                            // (roman), not the heading's italic, and the
+                            // tracking stuck to the page number below
                             format!(
-                                ".EW 2\n.HEADING {}{} \"{}\"\n.EW 0",
+                                ".HEADING {}{} \"{}\"",
                                 level + 1,
                                 name_string,
                                 rnd!(*b_exp)
@@ -405,11 +411,15 @@ impl Renderer<'_> {
                 out
             }
             Tree::Cat(b_exp1, b_exp2) => {
-                format!(
-                    "{}{}",
-                    rnd_pf!(*b_exp1, parent_format),
-                    rnd_pf!(*b_exp2, parent_format)
-                )
+                let left = rnd_pf!(*b_exp1, parent_format);
+                let right = rnd_pf!(*b_exp2, parent_format);
+                // a request line that is not ended yet (a chapter mark ends
+                // with `.COLOR black`) must not swallow the next request:
+                // `>>(x)` directly followed by a heading gave
+                // `.COLOR black.FT B`, so troff never switched to bold
+                let open_request = !left.ends_with('\n') && left.rsplit('\n').next().is_some_and(|l| l.starts_with('.'));
+                let sep = if open_request && right.starts_with('.') { "\n" } else { "" };
+                format!("{left}{sep}{right}")
             }
             Tree::Empty() => String::new(),
             // list items are paragraphs without a first-line indent; the

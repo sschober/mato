@@ -6,3 +6,4 @@ samples/letter/
 *.swp
 /docs/site/out
 /docs/showcase/drawing.pdf
+!/tests/

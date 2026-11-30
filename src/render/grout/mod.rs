@@ -522,6 +522,11 @@ impl<'a> Collector<'a> {
                 sub.caps = caps;
                 let mut pb = ParaBuilder::new(&self.r.fonts, None);
                 pb.tracking = tracking;
+                // mom.rs widens the word space with `.WS +12` wherever it
+                // spaces the letters
+                if tracking != 0 {
+                    pb.word_space = 24;
+                }
                 sub.cur = Some(pb);
                 sub.walk(b, hface, hsize);
                 let items = sub.cur.take().map(|b| b.finish().0).unwrap_or_default();
@@ -1043,6 +1048,16 @@ impl Renderer {
                         p.n += k + 1;
                     } else {
                         for l in lines {
+                            // an empty line is a blank input line in mom,
+                            // i.e. `.sp 1v`: one that springs the trap is
+                            // gone, and troff's no-space mode drops one at
+                            // the top of a page
+                            if l.glyphs.is_empty() && (!p.fits(p.n, 0) || p.at_top()) {
+                                if !p.fits(p.n, 0) {
+                                    p.new_page();
+                                }
+                                continue;
+                            }
                             if !p.fits(p.n, 0) {
                                 p.new_page();
                             }

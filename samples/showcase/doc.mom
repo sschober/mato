@@ -21,15 +21,11 @@ S
 \Z'\v'15c'\s[500]S\s[0]'
 .COLOR black
 This document shows all the features, we have.
-.EW 2
 .HEADING 3 "Markup"
-.EW 0
 .SP 1v
 .PP
 \*[IT]Italic text\*[ROM], \*[BD]fat text\*[ROM], \*[CODE]code formatting\*[CODE OFF]\&.
-.EW 2
 .HEADING 3 "Listings and Side notes"
-.EW 0
 .SP 1v
 .PP
 The following is a listing:
@@ -48,15 +44,15 @@ hello world
 .QUOTE OFF
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Features"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
 .PP
 Let's describe, what we see.
-.EW 2
 .HEADING 3 "Enumeration"
-.EW 0
 .SP 1v
 .PP
 You can see:

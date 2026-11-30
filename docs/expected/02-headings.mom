@@ -45,12 +45,12 @@
 .DRH
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Level two"
+.WS -12
 .EW 0
 .FT R
-.EW 2
 .HEADING 3 "Level three"
-.EW 0
 .SP 1v
 .SPACE -1v
 .MN LEFT
@@ -63,7 +63,9 @@ A level-four heading is a note in the left margin, next to the
 paragraph that follows it. The diary uses it for the time of day.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Continuous Integration / Continuous Deployment"
+.WS -12
 .EW 0
 .FT R
 .SP 1v

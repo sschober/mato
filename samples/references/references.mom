@@ -24,7 +24,9 @@ m
 .COLOR black
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 NAMED intro "Introduction "
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -36,9 +38,7 @@ architecture and implementation of \*[CODE]mato\*[CODE OFF]\&.
 \*[CODE]mato\*[CODE OFF] is a set of tools to transform markdown
 formatted text into pdf files. It uses \*[CODE]groff\*[CODE OFF],
 GNU roff, for the production of pdfs.
-.EW 2
 .HEADING 3 NAMED moti "Motivation "
-.EW 0
 .SP 1v
 .PP
 
@@ -86,9 +86,7 @@ code base is being developed rather constantly.
 Bugs that were reported are being addressed
 thoroughly and quickly. And discussions are
 friendly and in a welcoming tone.
-.EW 2
 .HEADING 3 "Structure"
-.EW 0
 .SP 1v
 .PP
 The structure of this document is as follows: first,
@@ -96,7 +94,9 @@ we present the architecture of the chosen solution.
 Then we detail the implentational approach we chose.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 NAMED arch "Architecture "
+.WS -12
 .EW 0
 .FT R
 .SP 1v
@@ -107,12 +107,16 @@ we presented the
 motivation, why we created \*[CODE]mato\*[CODE OFF]\&.
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 NAMED impl "Implementation "
+.WS -12
 .EW 0
 .FT R
 .FT B
 .EW 2
+.WS +12
 .HEADING 2 "Conclusion"
+.WS -12
 .EW 0
 .FT R
 .SP 1v
