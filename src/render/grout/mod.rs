@@ -839,12 +839,7 @@ impl<'a> Collector<'a> {
             }
             Tree::CodeBlock(kind, body) => {
                 self.end_para();
-                let mut k = Vec::new();
-                plain(kind, &mut k, &mut None);
-                if k == [InChar::Char('p'), InChar::Char('i'), InChar::Char('c')] {
-                    self.warnings.push("pic pictures are not supported yet".into());
-                    return;
-                }
+                let _ = kind;
                 // mom.rs puts `.PP` before the quote; an empty paragraph
                 // followed by another block is a blank line in mom
                 if was_para_break {
@@ -855,6 +850,30 @@ impl<'a> Collector<'a> {
                 let st = self.style(Face::Code, size);
                 let lines = src.strip_suffix('\n').unwrap_or(&src).split('\n').map(|l| self.r.code_line(l, st)).collect();
                 self.blocks.push(Block::Code { lines });
+                self.after_heading = false;
+                self.eat_linebreak = true;
+                self.after_block = true;
+                self.cont_text = true;
+            }
+            // a Pikchr diagram: a PDF image at Pikchr's scale, no wider
+            // than the line (mom.rs sets it with PDF_IMAGE too)
+            Tree::Diagram(svg) => {
+                self.end_para();
+                if was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                let (w, h) = crate::diagram::size_pt(svg);
+                let ll = f64::from(self.r.style.line_length()) / f64::from(PT);
+                let k = if w > ll { ll / w } else { 1.0 };
+                let (w, h) = ((w * k * f64::from(PT)).round() as i32, (h * k * f64::from(PT)).round() as i32);
+                let path = match crate::diagram::pdf(&crate::diagram::with_font(svg, &self.r.style.family)) {
+                    Ok(p) => Some(p.to_string_lossy().into_owned()),
+                    Err(e) => {
+                        self.warnings.push(format!("diagram: {e}, space left empty"));
+                        None
+                    }
+                };
+                self.blocks.push(Block::Image(Image { path, w, h, label: None }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.after_block = true;

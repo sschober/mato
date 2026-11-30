@@ -1,9 +1,10 @@
-# PIC images in markdown
+# Diagrams in markdown
 >>(p)
 
-The following `pic` code block is being passed to the `pic` binary and its output put in place at the exact location of the code:
+A code block of type `pikchr` (or `pic`) is drawn with Pikchr, a
+language in the spirit of pic, at the place of the code. This source
 
-``` pic
+```
 box "doc" "<md>";
 arrow;
 ellipse "parser";
@@ -11,9 +12,9 @@ arrow;
 box "AST";
 ```
 
-The rendered output looks like this:
+comes out like this:
 
-```pic
+```pikchr
 box "doc" "<md>";
 arrow;
 ellipse "parser";

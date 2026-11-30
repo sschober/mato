@@ -58,6 +58,7 @@ impl Render for ManDocRenderer {
             crate::syntax::Tree::BoldItalic(_) => todo!(),
             crate::syntax::Tree::SmallCaps(_) => todo!(),
             crate::syntax::Tree::CodeBlock(_, _) => todo!(),
+            crate::syntax::Tree::Diagram(_) => todo!(),
             crate::syntax::Tree::InlineCode(t) => {
                 if self.in_title {
                     let mut sy_closing = "";

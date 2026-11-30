@@ -32,6 +32,7 @@ SNIPPETS = {
     "13-images": ("Images", "An image with a caption and a size in points, centered as a float. SVG is converted to PDF first."),
     "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout sets the requests that move text; HTML leaves the line out."),
     "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro, and both PDFs show title and author in their document properties."),
+    "17-diagrams": ("Diagrams", "A <code>pikchr</code> code block is drawn as a diagram, by all three renderers, without groff."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and every program says where. The parser goes on with the rest."),
 }
 

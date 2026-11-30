@@ -44,6 +44,8 @@ pub enum Tree {
     /// Encapsulates code placed as a separate block, set apart from
     /// normal, flowing text
     CodeBlock(Box<Tree>, Box<Tree>),
+    /// a diagram drawn from a `pikchr` code block: its SVG
+    Diagram(String),
     /// Encapsulates text rendered in non-proportional font, usually
     /// used for computer code, placed in line with normal text
     InlineCode(Box<Tree>),
@@ -172,6 +174,7 @@ impl fmt::Display for Tree {
             Tree::BoldItalic(_) => todo!(),
             Tree::SmallCaps(_) => todo!(),
             Tree::CodeBlock(_, _) => todo!(),
+            Tree::Diagram(_) => todo!(),
             Tree::InlineCode(t) => write!(
                 f,
                 "{} [label=\"C\"]; {} -> {};\n{}",

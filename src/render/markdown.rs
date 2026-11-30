@@ -103,6 +103,8 @@ impl Render for Renderer {
             Tree::EmDash => "\u{2014}".to_owned(),
             Tree::EnDash => "\u{2013}".to_owned(),
             Tree::PassThrough(s) => format!("//{s}"),
+            // only the renderers' chain draws diagrams; matofmt keeps the block
+            Tree::Diagram(_) => String::new(),
         }
     }
 }

@@ -16,6 +16,7 @@ use syntax::Tree;
 use crate::process::{canonicalize, chain, code_block, image_converter};
 
 pub mod config;
+pub mod diagram;
 pub mod lint;
 pub mod log;
 pub mod opts;
@@ -70,11 +71,9 @@ pub fn read_input(source_file: &str) -> String {
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
     m_trc!("constructing chain...");
-    let chain = chain::new(
-        canonicalize::new(replace_numerals),
-        image_converter::new(config),
-    )
-    .append(code_block::new());
+    // diagrams first: canonicalize escapes the text of code blocks for groff
+    let chain = chain::new(code_block::new(), canonicalize::new(replace_numerals))
+        .append(image_converter::new(config));
     m_trc!("done");
     m_dbg!("chain: {:?}", chain);
     chain
@@ -85,7 +84,7 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
 /// directory and SVG into PDF for groff. A browser wants the path as
 /// written, relative to the page next to the source.
 pub fn create_html_chain(replace_numerals: bool) -> Chain<'static> {
-    chain::new(canonicalize::new(replace_numerals), code_block::new())
+    chain::new(code_block::new(), canonicalize::new(replace_numerals))
 }
 
 const MATO_CONFIG_DIR_NAME: &str = "mato";

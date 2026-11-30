@@ -30,6 +30,23 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
             });
         }
     }
+    // diagrams Pikchr cannot draw: the position inside the block, counted
+    // from the line of its opening fence
+    let fences: Vec<usize> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.strip_prefix("```").is_some_and(|k| matches!(k.trim(), "pikchr" | "pic")))
+        .map(|(i, _)| i + 1)
+        .collect();
+    for (i, src) in w.diagrams.iter().enumerate() {
+        if let Err(e) = crate::diagram::svg(src) {
+            diags.push(Diagnostic {
+                line: fences.get(i).map_or(1, |f| f + e.line),
+                col: e.col,
+                message: format!("diagram: {}, shown as code", e.message),
+            });
+        }
+    }
     for name in &w.stray_colors {
         let (line, col) = find(text, &format!("\\{{{name}}}"), ">>(");
         diags.push(Diagnostic {
@@ -46,6 +63,8 @@ struct Walk {
     anchors: BTreeSet<String>,
     refs: Vec<String>,
     stray_colors: Vec<String>,
+    /// the source of every diagram block, in order
+    diagrams: Vec<String>,
 }
 
 impl Walk {
@@ -69,6 +88,7 @@ impl Walk {
                 }
             }
             Tree::ChapterMark(b) => self.walk(b, true),
+            Tree::CodeBlock(kind, b) if crate::diagram::is_diagram(kind) => self.diagrams.push(crate::diagram::code_source(b)),
             Tree::Document(_, b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) => self.walk(b, in_mark),
@@ -103,6 +123,14 @@ fn find(text: &str, needle: &str, not_after: &str) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::lint;
+
+    #[test]
+    fn diagram_errors_point_into_the_block() {
+        let d = lint("Text.\n\n```pikchr\nbox \"ok\"\nbox \"unclosed\n```\n");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!((d[0].line, d[0].col), (5, 5));
+        assert!(lint("```pikchr\nbox \"fine\"; arrow\n```\n").is_empty());
+    }
 
     #[test]
     fn clean_text() {

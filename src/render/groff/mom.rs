@@ -17,6 +17,22 @@ pub struct Renderer<'a> {
     doc_type: DocType,
     default_preamble: String,
     config: &'a Config,
+    /// the preamble's `.FAMILY`, for the labels of diagrams
+    family: String,
+}
+
+/// a diagram as mom's PDF_IMAGE. Kept out of the renderer's big match,
+/// which recurses once per node: its stack frame stays small
+#[inline(never)]
+fn diagram_image(svg: &str, family: &str) -> String {
+    let (w, h) = crate::diagram::size_pt(svg);
+    match crate::diagram::pdf(&crate::diagram::with_font(svg, family)) {
+        Ok(path) => format!(".PDF_IMAGE {} {w:.2}p {h:.2}p", path.display()),
+        Err(e) => {
+            eprintln!("mato: diagram: {e}");
+            String::new()
+        }
+    }
 }
 
 /// mom's link macros end with a space, so punctuation right after a link
@@ -137,6 +153,7 @@ pub fn new(config: &Config) -> Renderer<'_> {
         doc_type: DocType::DEFAULT,
         default_preamble: default_mom_preamble,
         config,
+        family: "Alegreya".into(),
     }
 }
 
@@ -195,6 +212,9 @@ impl Renderer<'_> {
                             &self.default_preamble
                         )
                     );
+                }
+                if let Some(f) = result.lines().rev().find_map(|l| l.strip_prefix(".FAMILY ")) {
+                    self.family = f.trim().trim_matches('"').to_string();
                 }
 
                 for (key, value) in self.ctx.clone().into_iter() {
@@ -468,6 +488,8 @@ impl Renderer<'_> {
             Tree::EmDash => "\\(em".to_owned(),
             Tree::EnDash => "\\(en".to_owned(),
             Tree::PassThrough(s) => s,
+            // drawn as a PDF image, like the SVG images, at Pikchr's scale
+            Tree::Diagram(svg) => diagram_image(&svg, &self.family),
         }
     }
     fn render_with_default_format(&mut self, exp: Tree) -> String {

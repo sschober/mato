@@ -246,6 +246,7 @@ impl Renderer<'_> {
                 format!("<pre><code{}>{}</code></pre>", class, self.render_inner(*code))
             }
             Tree::InlineCode(b) => format!("<code>{}</code>", self.render_inner(*b)),
+            Tree::Diagram(svg) => format!("<figure class=\"diagram\">{}</figure>", crate::diagram::for_html(&svg)),
             // Level 3 (####) is not a heading at all in mom's own rendering
             // -- `.MN LEFT` (see mom.rs's identical `3 == level` special
             // case) floats it as a small label in the left margin beside
