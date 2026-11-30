@@ -28,6 +28,8 @@ pub struct PGlyph {
     pub pre_kern: i32,
     /// letter spacing added before this glyph (0 at the start of a word)
     pub track: i32,
+    /// text color (links), 16 bit RGB; None is the line's color
+    pub color: Option<Rgb>,
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +69,9 @@ pub enum InChar {
     /// a groff special character name (`em`, `one.oldstyle`, ...)
     Name(String),
 }
+
+/// a color as 16 bit RGB, like troff's `mr` command
+pub type Rgb = (u16, u16, u16);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
@@ -121,6 +126,7 @@ impl Fonts {
             rise: 0,
             pre_kern: 0,
             track: 0,
+            color: None,
         })
     }
 
@@ -140,6 +146,10 @@ pub struct ParaBuilder<'a> {
     hyph: Option<&'a Hyphenator>,
     pub items: Vec<Item>,
     word: Vec<(InChar, Style)>,
+    /// the color of each letter of `word`
+    word_color: Vec<Option<Rgb>>,
+    /// color of the text pushed now (links)
+    pub color: Option<Rgb>,
     /// explicit hyphenation points of the current word (char indices)
     explicit: Vec<usize>,
     pub warnings: Vec<String>,
@@ -170,7 +180,7 @@ const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), explicit: Vec::new(), warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, explicit: Vec::new(), warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -179,6 +189,7 @@ impl<'a> ParaBuilder<'a> {
             return;
         }
         self.word.push((c, st));
+        self.word_color.push(self.color);
     }
 
     pub fn push_space(&mut self, st: Style) {
@@ -287,6 +298,7 @@ impl<'a> ParaBuilder<'a> {
         };
         self.drop_points_inside_ligatures(&mut points);
         let word = std::mem::take(&mut self.word);
+        let colors = std::mem::take(&mut self.word_color);
         let mut prev: Option<PGlyph> = None;
         let mut i = 0;
         while i < word.len() {
@@ -294,6 +306,7 @@ impl<'a> ParaBuilder<'a> {
             if i > 0 && points.contains(&i) {
                 let hy_style = word[i - 1].1;
                 let hy = self.fonts.hyphen(hy_style).map(|mut h| {
+                    h.color = colors[i - 1];
                     if let Some(p) = &prev {
                         if p.font == h.font && p.size == h.size {
                             h.pre_kern = scale(self.fonts.get(h.font).kern(p.glyph, h.glyph), h.size);
@@ -354,6 +367,7 @@ impl<'a> ParaBuilder<'a> {
             });
             match glyph {
                 Some(mut g) => {
+                    g.color = colors[i];
                     if self.tracking != 0 && i > 0 {
                         self.items.push(Item::Kern(self.tracking));
                         g.track = self.tracking;

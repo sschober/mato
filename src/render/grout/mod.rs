@@ -48,6 +48,8 @@ pub struct PageStyle {
     pub headings: [HeadingStyle; 3],
     /// named colors (`.NEWCOLOR`), 16 bit RGB
     pub colors: Vec<(String, (u16, u16, u16))>,
+    /// text color of links (mom's `.PDF_LINK_COLOR`, default 0.0 0.3 0.9)
+    pub link_color: (u16, u16, u16),
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +106,8 @@ impl PageStyle {
             .iter()
             .map(|(n, h)| (n.to_string(), hex_rgb(h)))
             .collect(),
+            // troff turns rgb 0.0 0.3 0.9 into `mr 0 19660 58982`
+            link_color: (0, 19660, 58982),
         }
     }
 
@@ -296,6 +300,8 @@ struct Collector<'a> {
     warnings: Vec<String>,
     /// the "links as plain text" warning was given
     warned_links: bool,
+    /// color of the text being collected (inside a link)
+    color: Option<para::Rgb>,
     /// the paragraph being collected is a list item
     item: Option<ListItem>,
     /// mom.rs ends a code block without a newline, so the line break
@@ -328,6 +334,7 @@ impl<'a> Collector<'a> {
             force_indent: false,
             warnings: Vec::new(),
             warned_links: false,
+            color: None,
             item: None,
             eat_linebreak: false,
             after_block: false,
@@ -364,7 +371,10 @@ impl<'a> Collector<'a> {
 
     fn builder(&mut self) -> &mut ParaBuilder<'a> {
         let r = self.r;
-        self.cur.get_or_insert_with(|| ParaBuilder::new(&r.fonts, r.hyph.as_ref()))
+        let color = self.color;
+        let b = self.cur.get_or_insert_with(|| ParaBuilder::new(&r.fonts, r.hyph.as_ref()));
+        b.color = color;
+        b
     }
 
     fn end_para(&mut self) {
@@ -646,12 +656,17 @@ impl<'a> Collector<'a> {
             }
             // title, author, doctype: nothing to set in the diary layout
             Tree::Empty() | Tree::MetaDataBlock(_) => {}
-            // no PDF links yet: keep at least the link text
+            // the link text in mom's link color; not clickable yet
             Tree::HyperRef(text, _) | Tree::DocRef(_, text) => {
                 if !std::mem::replace(&mut self.warned_links, true) {
-                    self.warnings.push("links are set as plain text (no PDF links yet)".into());
+                    self.warnings.push("links are not clickable yet (set in color only)".into());
                 }
+                let outer = self.color.replace(self.r.style.link_color);
                 self.walk(text, face, size);
+                self.color = outer;
+                if let Some(b) = self.cur.as_mut() {
+                    b.color = outer;
+                }
             }
             other => {
                 let name = format!("{other:?}");
@@ -1225,15 +1240,7 @@ impl Renderer {
             let mut w = GroutWriter { r: self, declared: vec![false; self.font_names.len()], font: usize::MAX, size: 0 };
             for m in page.iter().chain(self.folio(pn + 1).iter()) {
                 match m {
-                    Mark::Line { y, x, line, color } => {
-                        if let Some((r, g, b)) = color {
-                            let _ = writeln!(o, "mr {r} {g} {b}");
-                        }
-                        w.line(&mut o, *y, *x, line);
-                        if color.is_some() {
-                            let _ = writeln!(o, "md");
-                        }
-                    }
+                    Mark::Line { y, x, line, color } => w.line(&mut o, *y, *x, line, *color),
                     Mark::Rule { y, x, len, thickness } => {
                         let _ = writeln!(o, "V{y}\nH{x}\nDt {thickness} 0\nDl {len} 0");
                     }
@@ -1298,7 +1305,21 @@ impl GroutWriter<'_> {
         }
     }
 
-    fn line(&mut self, o: &mut String, y: i32, x: i32, line: &Line) {
+    /// a line in `color` (None: the default, black); glyphs with a color
+    /// of their own (links) switch to it and back like troff's `mr`/`md`
+    fn line(&mut self, o: &mut String, y: i32, x: i32, line: &Line, color: Option<para::Rgb>) {
+        let set_color = |o: &mut String, c: Option<para::Rgb>| match c {
+            Some((r, g, b)) => {
+                let _ = writeln!(o, "mr {r} {g} {b}");
+            }
+            None => {
+                let _ = writeln!(o, "md");
+            }
+        };
+        if color.is_some() {
+            set_color(o, color);
+        }
+        let mut cur = color;
         let _ = writeln!(o, "V{y}");
         let base = x + line.x0;
         let mut run = String::new();
@@ -1327,6 +1348,12 @@ impl GroutWriter<'_> {
             // troff writes the double quote by its glyph name
             let name = if name == "\"" { "dq" } else { name.as_str() };
             let simple = name.chars().count() == 1 && name.is_ascii();
+            let want = g.color.or(color);
+            if want != cur {
+                flush(o, &mut run, &mut track);
+                set_color(o, want);
+                cur = want;
+            }
             let change = g.font != self.font || g.size != self.size;
             let continues = !run.is_empty() && gx == run_end + g.track && track.is_none_or(|t| t == g.track);
             if !run.is_empty() && (!continues || !simple || change) {
@@ -1357,6 +1384,9 @@ impl GroutWriter<'_> {
         // like troff: end the output line (gropdf_zig only writes the
         // pending text on a new line, not on a page change)
         let _ = writeln!(o, "n0 0");
+        if cur.is_some() {
+            set_color(o, None);
+        }
     }
 }
 
@@ -1433,6 +1463,17 @@ mod tests {
             assert!(out.contains(&format!("V{}\nH{bx}\nCbu\n", s.grid(n))), "{word}: {out}");
             assert!(out.contains(&format!("H{}\nt{word}", bx + step - LIST_SHIFT)), "{word}: {out}");
         }
+    }
+
+    #[test]
+    fn links_are_set_in_the_link_color() {
+        let Some(mut r) = diary() else { return };
+        let link = Tree::HyperRef(lit("groff"), lit("https://www.gnu.org/software/groff/"));
+        let tree = cat(cat(*lit("See "), link), *lit(" now."));
+        let out = r.typeset(&tree);
+        let (c0, c1) = (out.find("mr 0 19660 58982\n").expect(&out), out.find("\nmd\n").expect(&out));
+        let colored = &out[c0..c1];
+        assert!(colored.contains("tgr") && !colored.contains("tS") && !colored.contains("tno"), "{out}");
     }
 
     #[test]

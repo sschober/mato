@@ -265,11 +265,17 @@ impl Renderer<'_> {
             }
             Tree::Literal(s) => guard_apostrophe(s),
             Tree::PreformattedLiteral(s) => s,
-            Tree::EscapeLit(s) => match s.as_str() {
-                "." => "\\&.".to_string(),
-                "`" => "\\[ga]".to_string(),
-                _ => s,
-            },
+            Tree::EscapeLit(s) => {
+                // text after a link: the next line break is a real one
+                // again (a period right after a link ate the newline
+                // before `.PP`, giving `SUFFIX ..` and a printed "PP")
+                self.after_link = false;
+                match s.as_str() {
+                    "." => "\\&.".to_string(),
+                    "`" => "\\[ga]".to_string(),
+                    _ => s,
+                }
+            }
             Tree::Bold(b_exp) => {
                 format!("\\*[BD]{}\\*[{}]", rnd_pf!(*b_exp, "BD"), parent_format)
             }

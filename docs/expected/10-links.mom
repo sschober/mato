@@ -50,8 +50,8 @@ Links work as in Markdown: the \c
 .PDF_WWW_LINK https://www.gnu.org/software/groff/ "groff homepage"\c
 or an article with parentheses in its address, such as
 \c
-.PDF_WWW_LINK https://en.wikipedia.org/wiki/Small_caps_(typography) SUFFIX .. "Small caps"\c
-PP
+.PDF_WWW_LINK https://en.wikipedia.org/wiki/Small_caps_(typography) SUFFIX . "Small caps"\c
+.PP
 An internal link points to a heading with an anchor: back to
 \c
 .PDF_LINK more SUFFIX . "the heading above"\c

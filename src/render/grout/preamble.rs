@@ -320,6 +320,23 @@ pub fn parse(text: &str) -> Setup {
                     _ => bad(),
                 }
             }
+            "PDF_LINK_COLOR" => {
+                // .PDF_LINK_COLOR r g b (decimal 0..1), a color name or #rrggbb
+                let dec: Vec<f64> = a.iter().filter_map(|v| v.parse().ok()).collect();
+                let c = match (a.len(), dec.as_slice()) {
+                    (3, [r, g, b]) => {
+                        // like troff: 0.3 gives 19660, 0.9 gives 58982
+                        let u = |v: &f64| (v.clamp(0.0, 1.0) * 65536.0).min(65535.0) as u16;
+                        Some((u(r), u(g), u(b)))
+                    }
+                    (1, _) => a[0].strip_prefix('#').map_or_else(|| st.color(a[0]), rgb),
+                    _ => None,
+                };
+                match c {
+                    Some(c) => st.link_color = c,
+                    None => bad(),
+                }
+            }
             "hla" => lang = a.first().map(|s| s.to_string()),
             "hpf" => st.hyphenation_file = a.first().map(|s| s.to_string()),
             // no effect on grout's layout (or grout behaves this way anyway)
@@ -481,6 +498,15 @@ mod tests {
         assert_eq!(length("2c", 'i', 0), Some(56_693));
         assert_eq!(adjust_lead(13_000, 595_000, 54_000, 54_000), 13_167);
         assert_eq!(words("a \"b c\" d"), vec!["a", "b c", "d"]);
+    }
+
+    #[test]
+    fn link_color() {
+        assert_eq!(parse("").style.link_color, (0, 19660, 58982));
+        assert_eq!(parse(".PDF_LINK_COLOR 0.0 0.3 0.9\n").style.link_color, (0, 19660, 58982));
+        assert_eq!(parse(".PDF_LINK_COLOR #ff0000\n").style.link_color, (65535, 0, 0));
+        assert_eq!(parse(".PDF_LINK_COLOR mdr\n").style.link_color, (42662, 11822, 17476));
+        assert_eq!(parse(".PDF_LINK_COLOR nope\n").warnings.len(), 1);
     }
 
     #[test]

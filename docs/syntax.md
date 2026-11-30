@@ -143,7 +143,7 @@ these lines out, and `matofmt` keeps them.
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
 | `>(margin note)` | note in the right margin | a space after the closing `)` is dropped |
 | `%Initial` | drop cap, two lines deep | only at the start of a line; `%%I` makes it three lines deep |
-| `[text](https://…)` | link | the URL may contain balanced parentheses; grout sets the text only |
+| `[text](https://…)` | link | the URL may contain balanced parentheses; grout sets the text in the link color, not clickable yet |
 | `[text](#name)` | internal link | to a heading with the anchor `/name/` |
 
 Footnotes, margin notes and chapter marks may contain other inline markup,
@@ -190,7 +190,7 @@ between them becomes italic.
 | small caps | stand-in¹ | yes | yes (CSS) |
 | footnotes, margin notes, `####` notes | yes | yes | yes |
 | drop caps, chapter marks | yes | yes | yes |
-| links | PDF links | text only | yes |
+| links | PDF links | colored text, not clickable | yes |
 | lists, code blocks | yes | yes | yes |
 | images | yes | no (warning) | yes |
 | `//` groff lines | yes | left out | left out |

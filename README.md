@@ -55,6 +55,7 @@ macros that shape its layout:
 | `.MN_INIT FONTSTYLE f SIZE ±n L_WIDTH w GUTTER g` | margin notes and chapter marks |
 | `.HEADING_STYLE n [CAPS\|NO_CAPS] FONT R\|I\|B\|BI SIZE ±n` | headings |
 | `.PARA_INDENT`, `.NEWCOLOR name RGB #rrggbb`, `.hla`, `.hpf` | indent, colors, hyphenation |
+| `.PDF_LINK_COLOR r g b` (0..1), a color name or `#rrggbb` | color of link text (default mom's 0.0 0.3 0.9) |
 
 Other macros are reported and ignored. Without any preamble the diary
 setup is used (A5, Alegreya 11pt). Fonts must exist as groff `devpdf`
