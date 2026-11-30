@@ -37,8 +37,9 @@
 .hym 0
 .hy 1
 .kp 1
-.TITLE A document with meta data
-.AUTHOR A. Writer
+.TITLE "A document with meta data"
+.PDF_TITLE "A document with meta data"
+.AUTHOR "A. Writer"
 The block at the top sets the title. In HTML it becomes the
 page title. For groff every key becomes a mom macro.
 .kp_final_br

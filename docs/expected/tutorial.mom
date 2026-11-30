@@ -37,7 +37,8 @@
 .hym 0
 .hy 1
 .kp 1
-.TITLE A mato tutorial
+.TITLE "A mato tutorial"
+.PDF_TITLE "A mato tutorial"
 .FT B
 .EW 2
 .HEADING 1 "A mato tutorial"

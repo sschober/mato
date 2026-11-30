@@ -12,6 +12,7 @@ pub mod para;
 pub mod preamble;
 
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use crate::syntax::Tree;
 use crate::Render;
@@ -132,6 +133,17 @@ impl PageStyle {
         self.paper_width - self.left - self.right
     }
 
+    /// the link color as mom's `PDF_LINK_COLOR` writes it: 0.0 0.3 0.9
+    fn link_color_pdf(&self) -> String {
+        let f = |v: u16| {
+            let s = format!("{:.3}", f64::from(v) / 65535.0);
+            let s = s.trim_end_matches('0');
+            if s.ends_with('.') { format!("{s}0") } else { s.to_string() }
+        };
+        let (r, g, b) = self.link_color;
+        format!("{} {} {}", f(r), f(g), f(b))
+    }
+
     /// leading of an image label: a point smaller than the text, two
     /// points lead (the preamble's `.LABELS IMG ... SIZE -1`, AUTOLEAD 2)
     fn label_lead(&self) -> i32 {
@@ -187,7 +199,8 @@ enum Block {
     Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem> },
     /// a left margin note (mato's level 3 heading), level with the next line
     LeftNote { items: Vec<Item> },
-    Heading { level: u8, items: Vec<Item> },
+    /// `title` and `name` for the PDF bookmark (mom's pdfmark /OUT)
+    Heading { level: u8, items: Vec<Item>, title: String, name: String },
     Space,
     /// the blank line mom sets for an empty paragraph before a list or a
     /// code block; unlike `Space` it is kept at the top of a page
@@ -304,7 +317,71 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
         }
         Tree::EscapeLit(s) if s == "`" => out.push(InChar::Name("ga".into())),
         Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
-        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) => plain(b, out, color),
+        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) => plain(b, out, color),
+        Tree::Quote(b) => {
+            out.push(InChar::Name("lq".into()));
+            plain(b, out, color);
+            out.push(InChar::Name("rq".into()));
+        }
+        Tree::EmDash => out.push(InChar::Name("em".into())),
+        Tree::EnDash => out.push(InChar::Name("en".into())),
+        _ => {}
+    }
+}
+
+/// a heading or meta data value as a string in a pdfmark: troff escapes
+/// for parentheses, backslashes and anything beyond ASCII
+fn pdf_text(chars: &[InChar]) -> String {
+    let mut out = String::new();
+    let push = |c: char, out: &mut String| match c {
+        '(' | ')' | '\\' => {
+            out.push('\\');
+            out.push(c);
+        }
+        c if c.is_ascii() && !c.is_ascii_control() => out.push(c),
+        '\u{a0}' => out.push(' '),
+        c if c.is_control() => {}
+        c => out.push_str(&format!("\\[u{:04X}]", c as u32)),
+    };
+    // straight double quotes (a heading keeps them as written) become
+    // typographic ones, opening and closing in turn
+    let mut open_quote = true;
+    for c in chars {
+        match c {
+            InChar::Char(ch) if *ch == NOKERN || *ch == SHY => {}
+            InChar::Char('"') => {
+                push(if open_quote { '\u{201C}' } else { '\u{201D}' }, &mut out);
+                open_quote = !open_quote;
+            }
+            InChar::Char(ch) => push(*ch, &mut out),
+            InChar::Name(n) => {
+                let ch = match n.as_str() {
+                    "em" => '\u{2014}',
+                    "en" => '\u{2013}',
+                    "lq" => '\u{201C}',
+                    "rq" => '\u{201D}',
+                    "oq" => '\u{2018}',
+                    "cq" => '\u{2019}',
+                    "aq" => '\'',
+                    "dq" => '"',
+                    "ga" => '`',
+                    _ => continue,
+                };
+                push(ch, &mut out);
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+/// the keys and values of a meta data block
+fn collect_meta(t: &Tree, out: &mut Vec<(String, String)>) {
+    match t {
+        Tree::Cat(a, b) => {
+            collect_meta(a, out);
+            collect_meta(b, out);
+        }
+        Tree::MetaDataItem(k, v) => out.push((k.to_lowercase(), v.clone())),
         _ => {}
     }
 }
@@ -338,9 +415,12 @@ struct Collector<'a> {
     force_indent: bool,
     warnings: Vec<String>,
     /// the "links as plain text" warning was given
-    warned_links: bool,
     /// color of the text being collected (inside a link)
     color: Option<para::Rgb>,
+    /// the link around the text being collected: its annotation
+    link: Option<Rc<str>>,
+    /// the meta data block's keys and values
+    meta: Vec<(String, String)>,
     /// the paragraph being collected is a list item
     item: Option<ListItem>,
     /// mom.rs ends a code block without a newline, so the line break
@@ -372,8 +452,9 @@ impl<'a> Collector<'a> {
             blank_line: false,
             force_indent: false,
             warnings: Vec::new(),
-            warned_links: false,
             color: None,
+            link: None,
+            meta: Vec::new(),
             item: None,
             eat_linebreak: false,
             after_block: false,
@@ -527,8 +608,10 @@ impl<'a> Collector<'a> {
     fn builder(&mut self) -> &mut ParaBuilder<'a> {
         let r = self.r;
         let color = self.color;
+        let link = self.link.clone();
         let b = self.cur.get_or_insert_with(|| ParaBuilder::new(&r.fonts, r.hyph.as_ref()));
         b.color = color;
+        b.link = link;
         b
     }
 
@@ -677,6 +760,7 @@ impl<'a> Collector<'a> {
             }
             Tree::Heading(b, level, _name) => {
                 self.end_para();
+                let _name = &*_name;
                 // mato level n is mom's HEADING n+1 (see groff/mom.rs);
                 // styles as in the diary preamble's HEADING_STYLE lines.
                 // level 3 (a left margin note in mom) is not handled yet.
@@ -695,7 +779,9 @@ impl<'a> Collector<'a> {
                 sub.walk(b, hface, hsize);
                 let items = sub.cur.take().map(|b| b.finish().0).unwrap_or_default();
                 self.warnings.extend(sub.warnings);
-                self.blocks.push(Block::Heading { level: *level, items });
+                let mut chars = Vec::new();
+                plain(b, &mut chars, &mut None);
+                self.blocks.push(Block::Heading { level: *level, items, title: pdf_text(&chars), name: _name.clone() });
                 self.after_heading = true;
             }
             Tree::VSpace() => {
@@ -823,17 +909,30 @@ impl<'a> Collector<'a> {
                 self.end_para();
             }
             // title, author, doctype: nothing to set in the diary layout
-            Tree::Empty() | Tree::MetaDataBlock(_) => {}
-            // the link text in mom's link color; not clickable yet
-            Tree::HyperRef(text, _) | Tree::DocRef(_, text) => {
-                if !std::mem::replace(&mut self.warned_links, true) {
-                    self.warnings.push("links are not clickable yet (set in color only)".into());
-                }
+            Tree::Empty() => {}
+            Tree::MetaDataBlock(items) => collect_meta(items, &mut self.meta),
+            // the link text in mom's link color, with the annotation mom's
+            // pdfhref hands to gropdf
+            Tree::HyperRef(_, _) | Tree::DocRef(_, _) => {
+                let (text, target) = match t {
+                    Tree::HyperRef(text, url) => {
+                        let mut u = Vec::new();
+                        plain(url, &mut u, &mut None);
+                        let url: String = u.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect();
+                        (text, format!("/Action << /Subtype /URI /URI ({}) >>", url.trim()))
+                    }
+                    Tree::DocRef(name, text) => (text, format!("/Dest /{name}")),
+                    _ => unreachable!(),
+                };
+                let annot: Rc<str> = format!("/Subtype /Link {target} /Border [0 0 0] /Color  [{}]", self.r.style.link_color_pdf()).into();
                 let outer = self.color.replace(self.r.style.link_color);
+                let outer_link = self.link.replace(annot);
                 self.walk(text, face, size);
                 self.color = outer;
+                self.link = outer_link.clone();
                 if let Some(b) = self.cur.as_mut() {
                     b.color = outer;
+                    b.link = outer_link;
                 }
             }
             other => {
@@ -864,6 +963,8 @@ enum Mark {
     Rule { y: i32, x: i32, len: i32, thickness: i32 },
     /// a PDF drawn with its top left corner at (x, y)
     Image { y: i32, x: i32, w: i32, h: i32, path: String },
+    /// a named destination at y and a bookmark to it
+    Bookmark { y: i32, name: String, title: String, level: u8 },
 }
 
 /// footnote layout (mom defaults with the diary preamble)
@@ -1062,6 +1163,8 @@ impl Renderer {
         let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
+        // mom numbers its bookmarks pdf:bm1 (the document title), 2, ...
+        let mut bookmarks = 1;
         let mut last_para_special = false;
         let mut prev_rule = false;
         // mom: the blank line after the date heading's rule (`.SP 1v`
@@ -1089,7 +1192,7 @@ impl Renderer {
                     }
                     p.n += 1;
                 }
-                Block::Heading { level, items } => {
+                Block::Heading { level, items, title, name } => {
                     last_para_special = false;
                     rule_space = false;
 
@@ -1113,6 +1216,12 @@ impl Renderer {
                     if !p.at_top() || first_block {
                         p.n += before;
                     }
+                    // mom's bookmark: a destination at the line above the
+                    // heading, levels 2..4 (1 is the document title)
+                    bookmarks += 1;
+                    let name = if name.is_empty() { format!("pdf:bm{bookmarks}") } else { name.clone() };
+                    let y = s.grid(p.n - 1);
+                    p.page().push(Mark::Bookmark { y, name, title: title.clone(), level: *level + 2 });
                     for l in lines {
                         let y = s.grid(p.n) - s.leading / 10;
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
@@ -1491,19 +1600,60 @@ impl Renderer {
         ]
     }
 
-    fn write_grout(&self, pages: &[Vec<Mark>]) -> String {
+    fn write_grout(&self, pages: &[Vec<Mark>], meta: &[(String, String)]) -> String {
         let s = &self.style;
         let mut o = String::new();
+        let mut link_extents: std::collections::HashMap<usize, (i32, i32)> = std::collections::HashMap::new();
+        for m in pages.iter().flatten() {
+            if let Mark::Line { line, .. } = m {
+                for (_, g) in &line.glyphs {
+                    if let Some(l) = &g.link {
+                        let gl = &self.fonts.get(g.font).glyphs[g.glyph];
+                        let e = link_extents.entry(link_id(l)).or_insert((0, 0));
+                        e.0 = e.0.max(gl.height * g.size / 1000);
+                        e.1 = e.1.max(gl.depth * g.size / 1000);
+                    }
+                }
+            }
+        }
+        let mut links_started = std::collections::HashSet::new();
         let _ = writeln!(o, "x T pdf\nx res 72000 1 1\nx init");
         for (pn, page) in pages.iter().enumerate() {
             let _ = writeln!(o, "p{}", pn + 1);
             let _ = writeln!(o, "x X papersize={}z,{}z", s.paper_width, s.paper_height);
-            let mut w = GroutWriter { r: self, declared: vec![false; self.font_names.len()], font: usize::MAX, size: 0 };
+            if pn == 0 {
+                // like mom: show the bookmarks when the PDF opens, and the
+                // meta data's title and author as document info
+                if pages.iter().flatten().any(|m| matches!(m, Mark::Bookmark { .. })) {
+                    let _ = writeln!(o, "x X ps:exec [/PageMode /UseOutlines /DOCVIEW pdfmark");
+                }
+                for (k, v) in meta {
+                    let key = match k.as_str() {
+                        "title" => "Title",
+                        "author" => "Author",
+                        _ => continue,
+                    };
+                    let chars: Vec<InChar> = v.trim().chars().map(InChar::Char).collect();
+                    let _ = writeln!(o, "x X ps:exec [/{key} ({}) /DOCINFO pdfmark", pdf_text(&chars));
+                }
+            }
+            let mut w = GroutWriter {
+                r: self,
+                declared: vec![false; self.font_names.len()],
+                font: usize::MAX,
+                size: 0,
+                link_extents: &link_extents,
+                links_started: &mut links_started,
+            };
             for m in page.iter().chain(self.folio(pn + 1).iter()) {
                 match m {
                     Mark::Line { y, x, line, color } => w.line(&mut o, *y, *x, line, *color),
                     Mark::Rule { y, x, len, thickness } => {
                         let _ = writeln!(o, "V{y}\nH{x}\nDt {thickness} 0\nDl {len} 0");
+                    }
+                    Mark::Bookmark { y, name, title, level } => {
+                        let _ = writeln!(o, "x X ps:exec [/Dest /{name} /View [/FitH -{y} u] /DEST pdfmark");
+                        let _ = writeln!(o, "x X ps:exec [/Dest /{name} /Title ({title}) /Level {level} /OUT pdfmark");
                     }
                     Mark::Image { y, x, w, h, path } => {
                         let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: pdfpic {path} -L {w}z {h}z\nn{} 0", s.leading);
@@ -1533,8 +1683,9 @@ impl Renderer {
                 }
             }
         }
+        let meta = std::mem::take(&mut c.meta);
         let pages = self.set_pages(&blocks, &footnotes);
-        let out = self.write_grout(&pages);
+        let out = self.write_grout(&pages, &meta);
         warnings.sort();
         warnings.dedup();
         for w in &warnings {
@@ -1550,6 +1701,19 @@ struct GroutWriter<'a> {
     declared: Vec<bool>,
     font: usize,
     size: i32,
+    /// per link (by address): the height and depth of its tallest and
+    /// deepest glyph, over all its lines (troff's \w on the link text)
+    link_extents: &'a std::collections::HashMap<usize, (i32, i32)>,
+    /// links whose first line is written
+    links_started: &'a mut std::collections::HashSet<usize>,
+}
+
+/// mom's pdfhref widens a link's rectangle by 2 points on every side
+const LINK_LEAD: i32 = 2000;
+
+/// the address of a link annotation, which identifies the link
+fn link_id(l: &Rc<str>) -> usize {
+    Rc::as_ptr(l) as *const u8 as usize
 }
 
 impl GroutWriter<'_> {
@@ -1606,6 +1770,12 @@ impl GroutWriter<'_> {
                 run.clear();
             }
         };
+        // links: mom's pdfhref brackets the text with markstart/markend;
+        // the rectangle reaches as high and as deep as the link's glyphs
+        // (troff's \w registers rst and rsb) plus 2 points all round.
+        // Each line gets its own pair; gropdf starts a link's further
+        // lines right at their first glyph, without the 2 points
+        let mut open: Option<(Rc<str>, i32)> = None;
         for (gx, g) in &line.glyphs {
             let gx = base + gx;
             let name = &self.r.fonts.get(g.font).glyphs[g.glyph].name;
@@ -1617,6 +1787,27 @@ impl GroutWriter<'_> {
                 flush(o, &mut run, &mut track);
                 set_color(o, want);
                 cur = want;
+            }
+            let same_link = match (&open, &g.link) {
+                (Some((l, _)), Some(m)) => Rc::ptr_eq(l, m),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_link {
+                flush(o, &mut run, &mut track);
+                if let Some((_, end)) = open.take() {
+                    let _ = writeln!(o, "H{end}\nx X pdf: markend");
+                }
+                if let Some(l) = &g.link {
+                    let (a, b) = self.link_extents.get(&link_id(l)).copied().unwrap_or((0, 0));
+                    let start = if self.links_started.insert(link_id(l)) { gx } else { gx + LINK_LEAD };
+                    let _ = writeln!(o, "H{start}\nx X pdf: markstart {a} {} {LINK_LEAD} {l}", -b);
+                    open = Some((l.clone(), gx));
+                }
+                run_end = i32::MIN;
+            }
+            if let Some((_, end)) = open.as_mut() {
+                *end = gx + g.w;
             }
             let change = g.font != self.font || g.size != self.size;
             let continues = !run.is_empty() && gx == run_end + g.track && track.is_none_or(|t| t == g.track);
@@ -1645,6 +1836,9 @@ impl GroutWriter<'_> {
             }
         }
         flush(o, &mut run, &mut track);
+        if let Some((_, end)) = open {
+            let _ = writeln!(o, "H{end}\nx X pdf: markend");
+        }
         // like troff: end the output line (gropdf_zig only writes the
         // pending text on a new line, not on a page change)
         let _ = writeln!(o, "n0 0");
@@ -1790,6 +1984,30 @@ mod tests {
         let out = r.typeset(&doc(".NEWPAGE"));
         assert!(out.contains("\np2\n") && y_of(&out[out.find("\np2\n").unwrap()..]) == s.grid(0), "{out}");
         r.typeset(&doc(".ft B"));
+    }
+
+    #[test]
+    fn links_bookmarks_and_document_info_for_the_pdf() {
+        let Some(mut r) = diary() else { return };
+        let meta = Tree::MetaDataBlock(Box::new(cat(
+            Tree::MetaDataItem("title".into(), "Über (alles)".into()),
+            Tree::MetaDataItem("author".into(), "A. Writer".into()),
+        )));
+        let heading = Tree::Heading(lit("Wörter"), 1, "here".into());
+        let link = Tree::HyperRef(lit("groff"), lit("https://www.gnu.org/"));
+        let back = Tree::DocRef("here".into(), lit("up"));
+        let tree = cat(cat(meta, heading), cat(cat(cat(*lit("See "), link), *lit(" and ")), back));
+        let out = r.typeset(&tree);
+        assert!(out.contains("x X ps:exec [/PageMode /UseOutlines /DOCVIEW pdfmark\n"), "{out}");
+        assert!(out.contains("x X ps:exec [/Title (\\[u00DC]ber \\(alles\\)) /DOCINFO pdfmark\n"), "{out}");
+        assert!(out.contains("x X ps:exec [/Author (A. Writer) /DOCINFO pdfmark\n"), "{out}");
+        // the anchor names the destination; level 1 is mom's HEADING 2
+        assert!(out.contains("x X ps:exec [/Dest /here /Title (W\\[u00F6]rter) /Level 3 /OUT pdfmark\n"), "{out}");
+        assert!(out.contains("/Dest /here /View [/FitH -"), "{out}");
+        // f is the tallest glyph of "groff" (742), g the deepest (242)
+        assert!(out.contains("x X pdf: markstart 8162 -2662 2000 /Subtype /Link /Action << /Subtype /URI /URI (https://www.gnu.org/) >> /Border [0 0 0] /Color  [0.0 0.3 0.9]\n"), "{out}");
+        assert!(out.contains("x X pdf: markstart 5115 -2607 2000 /Subtype /Link /Dest /here"), "{out}");
+        assert_eq!(out.matches("x X pdf: markend").count(), 2, "{out}");
     }
 
     #[test]

@@ -16,9 +16,10 @@
 .AUTO_RELOCATE_TOC AFTER_COVER
 .COVER TITLE SUBTITLE AUTHOR
 .TOC_HEADER_STYLE FAMILY Minion FONT R CAPS SIZE +8
-.TITLE "Slides with MaTo"
-.SUBTITLE "How to create presentations"
-.AUTHOR "Sven Schober"
+.TITLE "\(dqSlides with MaTo\(dq"
+.PDF_TITLE "\(dqSlides with MaTo\(dq"
+.SUBTITLE "\(dqHow to create presentations\(dq"
+.AUTHOR "\(dqSven Schober\(dq"
 .START
 .HEADING 1 "Doctype"
 

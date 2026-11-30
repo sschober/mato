@@ -14,6 +14,8 @@ pub struct Glyph {
     pub width: i32,
     /// height above the baseline at `unitwidth`
     pub height: i32,
+    /// depth below the baseline at `unitwidth`
+    pub depth: i32,
     /// the name used to address this glyph in grout (`t` for one-char
     /// names, `C<name>` otherwise)
     pub name: String,
@@ -169,6 +171,7 @@ impl Font {
                     let mut metrics = cols[1].split(',').map(|v| v.parse::<i32>().unwrap_or(0));
                     let width = metrics.next().unwrap_or(0);
                     let height = metrics.next().unwrap_or(0);
+                    let depth = metrics.next().unwrap_or(0);
                     let ps = cols.get(4).map(|s| s.to_string());
                     let uni = l
                         .split("-- ")
@@ -180,7 +183,7 @@ impl Font {
                         gname.clone()
                     };
                     let idx = f.glyphs.len();
-                    f.glyphs.push(Glyph { width, height, name: emit_name });
+                    f.glyphs.push(Glyph { width, height, depth, name: emit_name });
                     if gname != "---" {
                         f.by_name.insert(gname, idx);
                     }

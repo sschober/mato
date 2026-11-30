@@ -26,12 +26,12 @@ SNIPPETS = {
     "07-margin-notes": ("Margin notes", "A short note in the right margin, next to the line where it was written."),
     "08-drop-caps": ("Drop caps", "A percent sign before the first letter makes a two-line initial, two make it three lines deep."),
     "09-chapter-marks": ("Chapter marks", "A large letter in the right margin and a pale copy of it lower on the page, optionally colored."),
-    "10-links": ("Links", "External links, addresses with parentheses, internal links to anchors. grout sets the link text in mom's link color but makes no PDF link yet."),
+    "10-links": ("Links", "External links, addresses with parentheses, internal links to anchors. Both PDFs have clickable links in the link color."),
     "11-lists": ("Lists", "Items with <code>-</code> or <code>*</code>, nested by indentation."),
     "12-code-blocks": ("Code blocks", "Fenced blocks keep their text as it is."),
     "13-images": ("Images", "An image with a caption and a size in points, centered as a float. SVG is converted to PDF first."),
     "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout sets the requests that move text; HTML leaves the line out."),
-    "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro."),
+    "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro, and both PDFs show title and author in their document properties."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and every program says where. The parser goes on with the rest."),
 }
 

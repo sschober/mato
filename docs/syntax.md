@@ -46,6 +46,10 @@ heading gets no extra space between them.
 for internal links. The name has no spaces. Only a trailing `/name/` counts
 as an anchor, so `### CI / CD` is a plain heading with a slash in it.
 
+**Bookmarks.** In the PDF (groff and grout) every heading of levels one
+to three is a bookmark, nested by level, and the PDF opens with the
+bookmarks shown.
+
 ### Lists
 
 ```
@@ -149,7 +153,7 @@ leaves these lines out, and `matofmt` keeps them.
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
 | `>(margin note)` | note in the right margin | a space after the closing `)` is dropped |
 | `%Initial` | drop cap, two lines deep | only at the start of a line; `%%I` makes it three lines deep |
-| `[text](https://…)` | link | the URL may contain balanced parentheses; grout sets the text in the link color, not clickable yet |
+| `[text](https://…)` | link | the URL may contain balanced parentheses; a clickable PDF link in the link color |
 | `[text](#name)` | internal link | to a heading with the anchor `/name/` |
 
 Footnotes, margin notes and chapter marks may contain other inline markup,
@@ -196,11 +200,11 @@ between them becomes italic.
 | small caps | stand-in¹ | yes | yes (CSS) |
 | footnotes, margin notes, `####` notes | yes | yes | yes |
 | drop caps, chapter marks | yes | yes | yes |
-| links | PDF links | colored text, not clickable | yes |
+| links | PDF links | PDF links | yes |
 | lists, code blocks | yes | yes | yes |
 | images | yes | yes (PDF, SVG) | yes |
 | `//` groff lines | yes | `.SP`, `.ne`, `.NEWPAGE` | left out |
-| meta data / doctype | yes | ignored | `title` becomes the page title |
+| meta data / doctype | yes | `title`, `author` as PDF document info; doctype ignored | `title` becomes the page title |
 
 ¹ troff can only use small caps glyphs that have a groff name in the font
 file. Alegreya's (`a.sc` …) have none, so the groff output defines a

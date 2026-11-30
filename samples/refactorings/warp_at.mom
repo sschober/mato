@@ -6,8 +6,9 @@
 .hym 0
 .hy 1
 .kp 1
-.TITLE Refactoring diary: warp_at
-.AUTHOR Sven Schober
+.TITLE "Refactoring diary: warp_at"
+.PDF_TITLE "Refactoring diary: warp_at"
+.AUTHOR "Sven Schober"
 .FT B
 .EW 2
 .HEADING 1 "Motivation"

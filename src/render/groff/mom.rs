@@ -444,7 +444,13 @@ impl Renderer<'_> {
             },
             Tree::MetaDataBlock(b_exp) => rnd!(*b_exp),
             Tree::MetaDataItem(key, value) => {
-                format!(".{} {}\n", key.to_uppercase().replace(' ', "_"), value)
+                // quoted, or mom takes every word as an argument of its own
+                // (`.AUTHOR A. Writer` made two authors, "A., Writer,")
+                let quoted = format!("\"{}\"", value.trim().replace('"', "\\(dq"));
+                let macro_name = key.to_uppercase().replace(' ', "_");
+                // the title also goes into the PDF's document info
+                let pdf_title = if macro_name == "TITLE" { format!(".PDF_TITLE {quoted}\n") } else { String::new() };
+                format!(".{macro_name} {quoted}\n{pdf_title}")
             }
             Tree::ImageSizeSpec(b_exp1, b_exp2) => {
                 format!("{}p {}p", rnd!(*b_exp1), rnd!(*b_exp2))

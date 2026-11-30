@@ -2,6 +2,7 @@
 //! troff-kp's `kp_break_paragraph()` (same cost function, same epoch
 //! handling for a narrower first line, same space distribution and
 //! optical margin protrusion), so the two can be compared line by line.
+use std::rc::Rc;
 use super::font::{scale, Font};
 use super::hyph::Hyphenator;
 
@@ -30,6 +31,9 @@ pub struct PGlyph {
     pub track: i32,
     /// text color (links), 16 bit RGB; None is the line's color
     pub color: Option<Rgb>,
+    /// the link this glyph belongs to: its annotation, as mom's pdfhref
+    /// passes it to `markstart`
+    pub link: Option<Rc<str>>,
 }
 
 #[derive(Debug, Clone)]
@@ -127,6 +131,7 @@ impl Fonts {
             pre_kern: 0,
             track: 0,
             color: None,
+            link: None,
         })
     }
 
@@ -146,10 +151,12 @@ pub struct ParaBuilder<'a> {
     hyph: Option<&'a Hyphenator>,
     pub items: Vec<Item>,
     word: Vec<(InChar, Style)>,
-    /// the color of each letter of `word`
-    word_color: Vec<Option<Rgb>>,
+    /// the color and link of each letter of `word`
+    word_color: Vec<(Option<Rgb>, Option<Rc<str>>)>,
     /// color of the text pushed now (links)
     pub color: Option<Rgb>,
+    /// the link of the text pushed now
+    pub link: Option<Rc<str>>,
     /// explicit hyphenation points of the current word (char indices)
     explicit: Vec<usize>,
     pub warnings: Vec<String>,
@@ -180,7 +187,7 @@ const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, explicit: Vec::new(), warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, explicit: Vec::new(), warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -189,7 +196,7 @@ impl<'a> ParaBuilder<'a> {
             return;
         }
         self.word.push((c, st));
-        self.word_color.push(self.color);
+        self.word_color.push((self.color, self.link.clone()));
     }
 
     pub fn push_space(&mut self, st: Style) {
@@ -306,7 +313,7 @@ impl<'a> ParaBuilder<'a> {
             if i > 0 && points.contains(&i) {
                 let hy_style = word[i - 1].1;
                 let hy = self.fonts.hyphen(hy_style).map(|mut h| {
-                    h.color = colors[i - 1];
+                    (h.color, h.link) = colors[i - 1].clone();
                     if let Some(p) = &prev {
                         if p.font == h.font && p.size == h.size {
                             h.pre_kern = scale(self.fonts.get(h.font).kern(p.glyph, h.glyph), h.size);
@@ -367,7 +374,7 @@ impl<'a> ParaBuilder<'a> {
             });
             match glyph {
                 Some(mut g) => {
-                    g.color = colors[i];
+                    (g.color, g.link) = colors[i].clone();
                     if self.tracking != 0 && i > 0 {
                         self.items.push(Item::Kern(self.tracking));
                         g.track = self.tracking;

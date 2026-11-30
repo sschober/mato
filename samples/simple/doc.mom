@@ -6,8 +6,9 @@
 .hym 0
 .hy 1
 .kp 1
-.TITLE Test
-.AUTHOR Sven Schober
+.TITLE "Test"
+.PDF_TITLE "Test"
+.AUTHOR "Sven Schober"
 .FT B
 .EW 2
 .HEADING 1 "Showcase"
