@@ -34,10 +34,11 @@ comparison: groff and troff-kp set its output to make the reference lines
 The styling of the rendered PDF output (think of padding, fonts,
 etc.) is configurable, depending on the back-end chosen.
 
-The `groff` back-end has a default preamble
-(see [here](src/render/groff/default-preamble.mom)), which defines
-standard styles. Settings therein can be overwritten by placing a
-`preamble.mom` file next to your markdown file.
+The `groff` back-end (`matogro`) has a default preamble
+(see [here](src/render/groff/default-preamble.mom)): the diary's, which
+is also what `matogrout` assumes without one, so that both set such a
+document alike. A `preamble.mom` file next to your markdown file (or
+`~/.config/mato/preamble.mom`) replaces it.
 
 `matogrout` (the grout back-end, no troff) reads the same
 `preamble.mom` (next to the input, else `~/.config/mato/preamble.mom`;

@@ -342,7 +342,8 @@ mod golden_tests {
 /// Smoke tests: verify that the `.mom` golden files produced by mato are
 /// accepted by `groff` without errors (exit 0, no stderr output).
 ///
-/// These tests are marked `#[ignore]` because they require `groff` in PATH.
+/// These tests are marked `#[ignore]` because they require `groff` and
+/// `gropdf_zig` in PATH.
 /// Run them explicitly with:
 ///
 ///   cargo test --bin matogro -- --ignored
@@ -352,12 +353,15 @@ mod groff_smoke_tests {
     use std::process::{Command, Stdio};
     use std::io::Write;
 
-    /// Render `md_path` to groff mom source and pipe it through `groff -Tpdf`.
-    /// Panics if groff exits non-zero or writes anything to stderr.
+    /// Render `md_path` to groff mom source, set it with `groff -Z` and make
+    /// the PDF with gropdf_zig, as the comparisons do (docs/site/build.sh).
+    /// Panics if either exits non-zero or writes anything to stderr.
     fn assert_groff_accepts(md_path: &str) {
-        if mato::find_in_path("groff").is_none() {
-            eprintln!("skipping {md_path}: groff not found in PATH");
-            return;
+        for tool in ["groff", "gropdf_zig"] {
+            if mato::find_in_path(tool).is_none() {
+                eprintln!("skipping {md_path}: {tool} not found in PATH");
+                return;
+            }
         }
 
         let mut config = Config::default();
@@ -369,27 +373,33 @@ mod groff_smoke_tests {
         let mut render: Box<dyn Render + '_> = Box::new(super::groff::mom::new(&config));
         let groff_src = mato::transform(&mut render, &mut chain, &config, &input);
 
-        let mut child = Command::new("groff")
-            .arg("-Tpdf")
-            .args(mato::data::groff_args())
-            .args(["-mom", &format!("-m{}", config.lang), "-K", "UTF-8"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("failed to spawn groff");
+        let run = |cmd: &mut Command, stdin: &[u8]| -> (Vec<u8>, String, bool) {
+            let mut child = cmd
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("failed to spawn");
+            let mut pipe = child.stdin.take().unwrap();
+            let data = stdin.to_vec();
+            let writer = std::thread::spawn(move || {
+                let _ = pipe.write_all(&data);
+            });
+            let out = child.wait_with_output().expect("failed to wait");
+            writer.join().unwrap();
+            (out.stdout, String::from_utf8_lossy(&out.stderr).into_owned(), out.status.success())
+        };
 
-        {
-            let mut stdin = child.stdin.take().unwrap();
-            stdin.write_all(groff_src.as_bytes()).expect("failed to write to groff stdin");
-        }
-
-        let out = child.wait_with_output().expect("groff failed");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            out.status.success() && stderr.is_empty(),
-            "groff reported errors for {md_path}:\n{stderr}"
+        let (grout, err, ok) = run(
+            Command::new("groff")
+                .args(["-Z", "-Tpdf"])
+                .args(mato::data::groff_args())
+                .args(["-mom", &format!("-m{}", config.lang), "-K", "UTF-8"]),
+            groff_src.as_bytes(),
         );
+        assert!(ok && err.is_empty(), "groff reported errors for {md_path}:\n{err}");
+        let (_, err, ok) = run(Command::new("gropdf_zig").args(mato::data::font_args()), &grout);
+        assert!(ok && err.is_empty(), "gropdf_zig reported errors for {md_path}:\n{err}");
     }
 
     // simple/

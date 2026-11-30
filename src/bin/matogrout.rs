@@ -1,7 +1,7 @@
 //! matogrout: typeset a mato markdown file directly to groff
 //! intermediate output (grout), without troff/mom.
 //!
-//! usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble]
+//! usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble] [-v]
 //!
 //! without -o the grout goes to stdout; with -o it is piped through
 //! gropdf_zig into the given PDF file. Fonts and hyphenation patterns
@@ -38,6 +38,10 @@ fn main() -> std::io::Result<()> {
             "--preamble" => preamble_file = it.next().cloned(),
             "--no-preamble" => no_preamble = true,
             "-w" | "--watch" => watch = true,
+            "-v" | "--version" => {
+                println!("matogrout - {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -70,7 +74,7 @@ fn main() -> std::io::Result<()> {
     }
 }
 
-const USAGE: &str = "usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble]";
+const USAGE: &str = "usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble] [-v]";
 
 struct Job {
     input: String,
