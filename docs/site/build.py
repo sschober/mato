@@ -29,7 +29,7 @@ SNIPPETS = {
     "10-links": ("Links", "External links, addresses with parentheses, internal links to anchors. grout sets the link text in mom's link color but makes no PDF link yet."),
     "11-lists": ("Lists", "Items with <code>-</code> or <code>*</code>, nested by indentation."),
     "12-code-blocks": ("Code blocks", "Fenced blocks keep their text as it is."),
-    "13-images": ("Images", "An image with a caption and a size in points. SVG is converted for groff. Not in grout yet."),
+    "13-images": ("Images", "An image with a caption and a size in points, centered as a float. SVG is converted to PDF first."),
     "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout and HTML leave it out."),
     "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and every program says where. The parser goes on with the rest."),

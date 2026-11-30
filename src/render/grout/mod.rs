@@ -132,6 +132,17 @@ impl PageStyle {
         self.paper_width - self.left - self.right
     }
 
+    /// leading of an image label: a point smaller than the text, two
+    /// points lead (the preamble's `.LABELS IMG ... SIZE -1`, AUTOLEAD 2)
+    fn label_lead(&self) -> i32 {
+        self.size - PT + 2 * PT
+    }
+
+    /// size of an image label
+    fn label_size(&self) -> i32 {
+        self.size - PT
+    }
+
     /// baseline of grid line `n` (1 = first line of the page)
     fn grid(&self, n: i32) -> i32 {
         self.top + n * self.leading
@@ -184,7 +195,29 @@ enum Block {
     ChapterMark { text: Vec<InChar>, color: Option<String> },
     /// a code block: mom's QUOTE with CODE, one output line per source line
     Code { lines: Vec<Line> },
+    /// mom's PDF_IMAGE, centered, with its label below
+    Image(Image),
 }
+
+/// an image as mom's PDF_IMAGE sets it (a float): `path` is None when
+/// the file cannot be embedded, which keeps the space but draws nothing
+#[derive(Clone)]
+struct Image {
+    path: Option<String>,
+    w: i32,
+    h: i32,
+    /// the caption, set as mom's LABEL (italic, a point smaller, grey)
+    label: Option<Line>,
+}
+
+/// measured from troff-kp with the diary preamble: the text after an
+/// image resumes on the first grid line at least `IMG_SHIM` plus one
+/// leading below the image (plus the label's leading), and the label's
+/// baseline is `LABEL_DROP` below the image
+const IMG_SHIM: i32 = 3841;
+/// the same for a float mom deferred to the top of the next page
+const IMG_SHIM_DEFERRED: i32 = 14813;
+const LABEL_DROP: i32 = 13647;
 
 /// a list item paragraph: all its lines start at `text_x`, the bullet
 /// sits at `bullet_x` (both relative to the left margin)
@@ -367,6 +400,48 @@ impl<'a> Collector<'a> {
         };
         let size = if face == Face::Code { size * self.r.style.code_size / 100 } else { size };
         Style { font, size }
+    }
+
+    /// an image node: the size in points (the parser's default is
+    /// 100x100), the file as the image converter left it (SVG is PDF by
+    /// now), the caption as a label line
+    fn image(&mut self, caption: &Tree, path: &Tree, size_spec: &Tree) -> Image {
+        let text = |t: &Tree| {
+            let mut v = Vec::new();
+            plain(t, &mut v, &mut None);
+            v.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect::<String>().trim().to_string()
+        };
+        let (w, h) = match size_spec {
+            Tree::ImageSizeSpec(a, b) => (text(a), text(b)),
+            _ => (String::new(), String::new()),
+        };
+        let pts = |v: &str| v.parse::<f64>().ok().filter(|v| *v > 0.0).map(|v| (v * PT as f64).round() as i32);
+        let (w, h) = (pts(&w).unwrap_or(100 * PT), pts(&h).unwrap_or(100 * PT));
+        let file = text(path);
+        let path = if !file.to_lowercase().ends_with(".pdf") {
+            self.warnings.push(format!("image {file}: only PDF and SVG can be embedded, space left empty"));
+            None
+        } else if file.contains(char::is_whitespace) {
+            self.warnings.push(format!("image {file}: a path with spaces cannot be embedded, space left empty"));
+            None
+        } else {
+            match std::fs::canonicalize(&file) {
+                Ok(p) => Some(p.to_string_lossy().into_owned()),
+                Err(e) => {
+                    self.warnings.push(format!("image {file}: {e}, space left empty"));
+                    None
+                }
+            }
+        };
+        let mut chars = Vec::new();
+        plain(caption, &mut chars, &mut None);
+        let label = if text(caption).is_empty() {
+            None
+        } else {
+            let st = self.style(Face::I, self.r.style.label_size());
+            self.r.plain_line(&chars, st)
+        };
+        Image { path, w, h, label }
     }
 
     fn builder(&mut self) -> &mut ParaBuilder<'a> {
@@ -620,6 +695,20 @@ impl<'a> Collector<'a> {
                 self.after_block = true;
                 self.cont_text = true;
             }
+            Tree::Image(caption, path, size_spec) => {
+                self.end_para();
+                // like a code block: mom.rs puts `.PP` before it, and the
+                // macro line ends with the source line
+                if was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                let img = self.image(caption, path, size_spec);
+                self.blocks.push(Block::Image(img));
+                self.after_heading = false;
+                self.eat_linebreak = true;
+                self.after_block = true;
+                self.cont_text = true;
+            }
             Tree::List(b, level) => {
                 self.end_para();
                 if *level == 0 && was_para_break {
@@ -694,6 +783,8 @@ fn code_text(t: &Tree, out: &mut String) {
 enum Mark {
     Line { y: i32, x: i32, line: Line, color: Option<(u16, u16, u16)> },
     Rule { y: i32, x: i32, len: i32, thickness: i32 },
+    /// a PDF drawn with its top left corner at (x, y)
+    Image { y: i32, x: i32, w: i32, h: i32, path: String },
 }
 
 /// footnote layout (mom defaults with the diary preamble)
@@ -720,6 +811,9 @@ struct Pages<'s> {
     left_carry: Vec<(i32, Line)>,
     /// footnotes that did not fit where their paragraph started
     deferred_notes: Vec<Line>,
+    /// images that did not fit; mom's floats go to the top of the next
+    /// page while the text after them fills this one
+    deferred_images: Vec<Image>,
 }
 
 impl Pages<'_> {
@@ -810,10 +904,50 @@ impl Pages<'_> {
             y += self.s.mn_lead();
             self.margin.push((y, x, l));
         }
+        for img in std::mem::take(&mut self.deferred_images) {
+            self.n = self.image(&img, self.n, IMG_SHIM_DEFERRED);
+        }
+    }
+
+    /// lines an image takes from its top grid line to the next text line
+    fn image_lines(&self, img: &Image, shim: i32) -> i32 {
+        let label = if img.label.is_some() { self.s.label_lead() } else { 0 };
+        (img.h + shim + label + self.s.leading - 1) / self.s.leading + 1
+    }
+
+    /// does an image fit with its top on grid line `n`?
+    fn image_fits(&self, img: &Image, n: i32) -> bool {
+        let label = if img.label.is_some() { self.s.label_lead() } else { 0 };
+        // measured: it fits when the text after it, placed as after a
+        // deferred float, could still take the page's last line
+        let mut limit = self.s.grid(self.s.lines_per_page());
+        if !self.notes.is_empty() {
+            limit = limit.min(self.trap());
+        }
+        self.s.grid(n) + img.h + IMG_SHIM_DEFERRED + label <= limit
+    }
+
+    /// draw an image with its top on grid line `n`; returns the grid line
+    /// where the text goes on
+    fn image(&mut self, img: &Image, n: i32, shim: i32) -> i32 {
+        let s = self.s;
+        let y = s.grid(n);
+        if let Some(path) = &img.path {
+            let x = s.left + (s.line_length() - img.w) / 2;
+            self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone() });
+        }
+        if let Some(l) = &img.label {
+            let x = s.left + ((s.line_length() - l.width) / 2).max(0);
+            self.page().push(Mark::Line { y: y + img.h + LABEL_DROP, x, line: l.clone(), color: s.color("darkgrey") });
+        }
+        let next = n + self.image_lines(img, shim);
+        // the extra line below a float is lost at the bottom of the
+        // page: the text still takes the last line (measured)
+        if next == s.lines_per_page() + 1 { next - 1 } else { next }
     }
 
     fn finish(mut self) -> Vec<Vec<Mark>> {
-        if !self.deferred_notes.is_empty() {
+        if !self.deferred_notes.is_empty() || !self.deferred_images.is_empty() {
             self.new_page();
         }
         while !self.margin.is_empty() {
@@ -846,7 +980,7 @@ impl Renderer {
         let ll = s.line_length();
         let lpp = s.lines_per_page();
         let mut breaker = Breaker::default();
-        let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new() };
+        let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
         let mut last_para_special = false;
@@ -855,6 +989,11 @@ impl Renderer {
         // after `.DRH`) only takes effect before another heading
         let mut rule_space = false;
         for (bi, block) in blocks.iter().enumerate() {
+            // a document that starts with mom's `.PP` (a paragraph, a code
+            // block, an image) starts a line lower; a list has no `.PP`
+            if first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Image(_)) {
+                p.n += 1;
+            }
             match block {
                 Block::Space => {
                     rule_space |= prev_rule;
@@ -876,9 +1015,9 @@ impl Renderer {
                     rule_space = false;
 
                     // one blank line before a heading; mom starts the
-                    // document's first (level 0) heading on line 3
+                    // document's first heading on line 3, whatever its level
                     // no blank line right after the date heading's rule
-                    let before = if first_block && *level == 0 {
+                    let before = if first_block {
                         2
                     } else if p.at_top() || prev_rule {
                         0
@@ -1085,6 +1224,19 @@ impl Renderer {
                         }
                     }
                 }
+                Block::Image(img) => {
+                    last_para_special = false;
+                    if std::mem::take(&mut rule_space) {
+                        p.n -= 1;
+                    }
+                    // a float that does not fit waits for the next page;
+                    // on an empty page it goes in anyway
+                    if p.at_top() || p.image_fits(img, p.n) {
+                        p.n = p.image(img, p.n, IMG_SHIM);
+                    } else {
+                        p.deferred_images.push(img.clone());
+                    }
+                }
                 Block::ChapterMark { text, color } => {
                     // mom: .MN RIGHT with PT_SIZE +48 in the right margin,
                     // plus a 500pt light grey watermark 15cm further down
@@ -1243,6 +1395,9 @@ impl Renderer {
                     Mark::Line { y, x, line, color } => w.line(&mut o, *y, *x, line, *color),
                     Mark::Rule { y, x, len, thickness } => {
                         let _ = writeln!(o, "V{y}\nH{x}\nDt {thickness} 0\nDl {len} 0");
+                    }
+                    Mark::Image { y, x, w, h, path } => {
+                        let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: pdfpic {path} -L {w}z {h}z\nn{} 0", s.leading);
                     }
                 }
             }
@@ -1432,9 +1587,10 @@ mod tests {
         let tree = cat(cat(cat(*lit("Text."), para_break()), code), cat(Tree::LineBreak(), *lit("After.")));
         let out = r.typeset(&tree);
         let s = &r.style;
-        // text on grid line 1, the empty paragraph's blank line, then the
-        // code half a line below grid line 3, indented by the para indent
-        let y = s.grid(3) + s.leading / 2;
+        // text on grid line 2 (a document that starts with `.PP`), the
+        // empty paragraph's blank line, then the code half a line below
+        // grid line 4, indented by the para indent
+        let y = s.grid(4) + s.leading / 2;
         let at = out.find(&format!("V{y}\n")).expect("code line");
         assert!(out[at..].starts_with(&format!("V{y}\nx font 5 IosevkaCurlySlabR\nf5\ns8800\nH{}\nta\n", s.left + s.para_indent)), "{out}");
         // two spaces of the code font, and a straight quote
@@ -1443,7 +1599,7 @@ mod tests {
         assert!(out.contains("Caq"), "{out}");
         // the text after it: one and a half lines below the last code
         // line, without the first-line indent (no `.PP`)
-        assert!(out.contains(&format!("V{}\nf1\ns11000\nH{}\ntAfter", s.grid(6), s.left)), "{out}");
+        assert!(out.contains(&format!("V{}\nf1\ns11000\nH{}\ntAfter", s.grid(7), s.left)), "{out}");
     }
 
     #[test]
@@ -1458,7 +1614,7 @@ mod tests {
         let st = Style { font: 0, size: s.size };
         let bu = r.fonts.glyph(st, &InChar::Name("bu".into())).unwrap().w;
         let step = LIST_SHIFT + bu + r.fonts.space_width(st);
-        for (n, level, word) in [(3, 0, "outer"), (4, 1, "inner"), (5, 0, "last")] {
+        for (n, level, word) in [(4, 0, "outer"), (5, 1, "inner"), (6, 0, "last")] {
             let bx = s.left + level * step + LIST_SHIFT;
             assert!(out.contains(&format!("V{}\nH{bx}\nCbu\n", s.grid(n))), "{word}: {out}");
             assert!(out.contains(&format!("H{}\nt{word}", bx + step - LIST_SHIFT)), "{word}: {out}");
@@ -1474,6 +1630,38 @@ mod tests {
         let (c0, c1) = (out.find("mr 0 19660 58982\n").expect(&out), out.find("\nmd\n").expect(&out));
         let colored = &out[c0..c1];
         assert!(colored.contains("tgr") && !colored.contains("tS") && !colored.contains("tno"), "{out}");
+    }
+
+    #[test]
+    fn images_are_centered_floats_with_a_label() {
+        let Some(mut r) = diary() else { return };
+        let pdf = std::env::temp_dir().join("mato-grout-test-image.pdf");
+        std::fs::write(&pdf, b"").unwrap();
+        let img = |cap: &str| {
+            Tree::Image(lit(cap), lit(pdf.to_str().unwrap()), Box::new(Tree::ImageSizeSpec(lit("200"), lit("120"))))
+        };
+        // text, empty paragraph (a blank line), the image, text
+        let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("A drawing")), para_break()), *lit("After."));
+        let out = r.typeset(&tree);
+        let s = r.style.clone();
+        let top = s.grid(4);
+        let x = s.left + (s.line_length() - 200 * PT) / 2;
+        assert!(out.contains(&format!("V{top}\nH{x}\nx X pdf: pdfpic {} -L 200000z 120000z", pdf.canonicalize().unwrap().display())), "{out}");
+        // label: 13647 below the image, in grey
+        assert!(out.contains(&format!("mr 34952 34952 34952\nV{}\n", top + 120 * PT + LABEL_DROP)), "{out}");
+        // the V and H in force where a text run starts
+        let at = |out: &str, run: &str| {
+            let head = &out[..out.find(run).unwrap()];
+            let last = |c: char| head.lines().rev().find_map(|l| l.strip_prefix(c)?.parse::<i32>().ok()).unwrap();
+            (last('V'), last('H'))
+        };
+        // (120000 + 3841 + 12000) / 13167 rounded up, plus one line
+        assert_eq!(at(&out, "tAfter"), (s.grid(4 + 12), s.left + s.para_indent), "{out}");
+        // without a label one line less
+        let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("")), para_break()), *lit("After."));
+        let out = r.typeset(&tree);
+        assert!(!out.contains("mr 34952"), "{out}");
+        assert_eq!(at(&out, "tAfter"), (s.grid(4 + 11), s.left + s.para_indent), "{out}");
     }
 
     #[test]

@@ -105,8 +105,11 @@ A `---` line that is not followed by such a block is an em dash, and
 ```
 
 The optional `|WIDTHxHEIGHT` gives the size in points (the default is
-100x100). JPEG and PDF are embedded directly, and SVG is converted to PDF
-first (groff). HTML uses an `<img>`. Not in grout yet.
+100x100). The image is centered, with the caption below it in small grey
+italics, and goes to the top of the next page when it does not fit (mom's
+float); the text after it fills the page. PDF is embedded directly, SVG is
+converted to PDF first (`rsvg-convert`); other formats leave the space
+empty with a warning. HTML uses an `<img>`.
 
 ### Chapter marks
 
@@ -192,7 +195,7 @@ between them becomes italic.
 | drop caps, chapter marks | yes | yes | yes |
 | links | PDF links | colored text, not clickable | yes |
 | lists, code blocks | yes | yes | yes |
-| images | yes | no (warning) | yes |
+| images | yes | yes (PDF, SVG) | yes |
 | `//` groff lines | yes | left out | left out |
 | meta data / doctype | yes | ignored | `title` becomes the page title |
 
