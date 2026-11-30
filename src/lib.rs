@@ -16,6 +16,7 @@ use syntax::Tree;
 use crate::process::{canonicalize, chain, code_block, image_converter};
 
 pub mod config;
+pub mod data;
 pub mod diagram;
 pub mod lint;
 pub mod log;
@@ -399,6 +400,7 @@ pub fn grotopdf(config: &Config, input: &str, custom_gropdf: Option<&Path>) -> (
             .arg("groff")
             .arg("-Z")
             .arg("-Tpdf")
+            .args(crate::data::groff_args())
             .arg("-mom")
             .arg(format!("-m{}", config.lang))
             .args(["-K", "UTF-8"])
@@ -430,6 +432,7 @@ pub fn grotopdf(config: &Config, input: &str, custom_gropdf: Option<&Path>) -> (
         // Stage 2: pipe the ditroff output into the custom gropdf binary.
         let start = Instant::now();
         let mut gropdf_cmd = Command::new(gropdf_path);
+        gropdf_cmd.args(crate::data::font_args());
         if config.gropdf_zig_debug {
             gropdf_cmd.arg("-d");
         }
@@ -464,6 +467,7 @@ pub fn grotopdf(config: &Config, input: &str, custom_gropdf: Option<&Path>) -> (
         let mut child = Command::new("/usr/bin/env")
             .arg("groff")
             .arg("-Tpdf")
+            .args(crate::data::groff_args())
             .arg("-mom")
             .arg(format!("-m{}", config.lang))
             .args(["-K", "UTF-8"]) // process with preconv to support utf-8

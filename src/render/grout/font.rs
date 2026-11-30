@@ -66,19 +66,10 @@ pub fn scale(w: i32, size: i32) -> i32 {
     ((v + UNITWIDTH / 2) / UNITWIDTH) as i32
 }
 
+/// the font directories, each holding a `devpdf/`: mato's data
+/// directories (see `crate::data`), not groff's
 pub fn font_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(p) = std::env::var("GROFF_FONT_PATH") {
-        dirs.extend(p.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
-    }
-    for d in [
-        "/usr/local/share/groff/site-font",
-        "/usr/share/groff/current/font",
-        "/usr/share/groff/site-font",
-    ] {
-        dirs.push(PathBuf::from(d));
-    }
-    dirs
+    crate::data::dirs()
 }
 
 impl Font {
@@ -88,7 +79,7 @@ impl Font {
             .into_iter()
             .map(|d| d.join("devpdf").join(name))
             .find(|p| p.is_file())
-            .ok_or_else(|| format!("font '{name}' not found in devpdf of {:?}", font_dirs()))
+            .ok_or_else(|| format!("font '{name}' not found; {}", crate::data::missing_hint()))
     }
 
     pub fn load(name: &str) -> Result<Font, String> {
@@ -100,7 +91,7 @@ impl Font {
                 return Ok(Font::parse(name, &text));
             }
         }
-        Err(format!("font '{name}' not found in devpdf of {:?}", font_dirs()))
+        Err(format!("font '{name}' not found; {}", crate::data::missing_hint()))
     }
 
     pub fn parse(name: &str, text: &str) -> Font {

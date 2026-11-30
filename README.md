@@ -98,6 +98,20 @@ It checks for:
 
 If fonts are missing, run `mato-install-fonts.sh` to install them.
 
+### Fonts and hyphenation patterns
+
+`matogrout` and `gropdf_zig` take their fonts and hyphenation patterns
+from mato's own data directory, not from groff:
+`$MATO_DATA_DIR`, else `$XDG_DATA_HOME/mato` (`~/.local/share/mato`),
+then `/usr/local/share/mato` and `/usr/share/mato`. It holds `devpdf/`
+(groff font descriptions, Type1 `.pfa` files, `download`) and `hyphen/`
+(`hyphen.den`, `hyphen.en`, ...). `matogrout` passes it to `gropdf_zig`
+with `-F`, and `matopdf` passes it to groff with `-F` and `-M`.
+
+`mato-install-fonts.sh` fills it without root. Making the fonts still
+needs fontforge and groff's `afmtodit`; `--from-groff` instead copies
+fonts an older version installed into groff's site-font.
+
 ## Binaries
 
 | Binary | Description |

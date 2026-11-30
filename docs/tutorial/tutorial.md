@@ -31,9 +31,10 @@ Install them all from mato's repository with
 cargo install --path .
 ```
 
-`matopdf` needs groff, and `matogrout` needs `gropdf_zig` in the `PATH`
-(it falls back to groff's `gropdf`). Both need the fonts as groff font
-descriptions. `matochk` checks what is there.
+`matopdf` needs groff, and `matogrout` needs `gropdf_zig` in the `PATH`.
+Both take the fonts (as groff font descriptions) and the hyphenation
+patterns from mato's data directory, `~/.local/share/mato`, which
+`mato-install-fonts.sh` fills. `matochk` checks what is there.
 
 ## A first document
 

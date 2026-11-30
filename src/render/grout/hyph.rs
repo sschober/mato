@@ -1,7 +1,7 @@
-//! Liang hyphenation with groff's TeX-style pattern files (`hyphen.den`).
+//! Liang hyphenation with groff's TeX-style pattern files (`hyphen.den`),
+//! read from mato's data directory (`hyphen/`, see `crate::data`).
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
 
 pub struct Hyphenator {
     patterns: HashMap<String, Vec<u8>>,
@@ -11,31 +11,17 @@ pub struct Hyphenator {
     pub right_min: usize,
 }
 
-fn tmac_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(p) = std::env::var("GROFF_TMAC_PATH") {
-        dirs.extend(p.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
-    }
-    for d in [
-        "/usr/local/share/groff/site-tmac",
-        "/usr/share/groff/current/tmac",
-        "/usr/share/groff/site-tmac",
-    ] {
-        dirs.push(PathBuf::from(d));
-    }
-    dirs
-}
 
 impl Hyphenator {
     pub fn load(file: &str) -> Result<Hyphenator, String> {
-        for d in tmac_dirs() {
+        for d in crate::data::hyphen_dirs() {
             if let Ok(bytes) = fs::read(d.join(file)) {
                 // groff pattern files are latin-1
                 let text: String = bytes.iter().map(|&b| b as char).collect();
                 return Ok(Hyphenator::parse(&text));
             }
         }
-        Err(format!("hyphenation file '{file}' not found in {:?}", tmac_dirs()))
+        Err(format!("hyphenation file '{file}' not found; {}", crate::data::missing_hint()))
     }
 
     pub fn parse(text: &str) -> Hyphenator {

@@ -539,7 +539,9 @@ mod groff_smoke_tests {
         let groff_src = mato::transform(&mut render, &mut chain, &config, &input);
 
         let mut child = Command::new("groff")
-            .args(["-Tpdf", "-mom", &format!("-m{}", config.lang), "-K", "UTF-8"])
+            .arg("-Tpdf")
+            .args(mato::data::groff_args())
+            .args(["-mom", &format!("-m{}", config.lang), "-K", "UTF-8"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

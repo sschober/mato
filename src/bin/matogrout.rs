@@ -4,7 +4,9 @@
 //! usage: matogrout <file.md> [-o out.pdf] [--preamble file.mom | --no-preamble]
 //!
 //! without -o the grout goes to stdout; with -o it is piped through
-//! gropdf_zig (or gropdf) into the given PDF file.
+//! gropdf_zig into the given PDF file. Fonts and hyphenation patterns
+//! come from mato's data directory (see `mato::data`), for grout and
+//! gropdf_zig alike (`-F`); groff is not involved.
 //!
 //! The page setup (paper, margins, fonts, sizes, colors) comes from the
 //! same `preamble.mom` the groff back-end uses: next to the input file,
@@ -68,8 +70,15 @@ fn main() -> std::io::Result<()> {
     match pdf_out {
         None => std::io::stdout().write_all(out.as_bytes())?,
         Some(pdf) => {
-            let post = mato::find_in_path("gropdf_zig").map(|p| p.display().to_string()).unwrap_or_else(|| "gropdf".into());
-            let mut child = Command::new(&post).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+            let Some(post) = mato::find_in_path("gropdf_zig") else {
+                die!("gropdf_zig not found in PATH: matogrout needs it to write a PDF (or leave out -o for the grout)")
+            };
+            let post = post.display().to_string();
+            let mut child = Command::new(&post)
+                .args(mato::data::font_args())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?;
             child.stdin.take().unwrap().write_all(out.as_bytes())?;
             let res = child.wait_with_output()?;
             if !res.status.success() {

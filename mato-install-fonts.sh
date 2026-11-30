@@ -1,15 +1,34 @@
 #!/bin/bash
+# Installs the fonts and hyphenation patterns mato's typesetter (matogrout)
+# and gropdf_zig need into mato's own data directory:
+#
+#   ${MATO_DATA_DIR:-${XDG_DATA_HOME:-~/.local/share}/mato}
+#     devpdf/   groff font descriptions + Type1 (.pfa) files + download
+#     hyphen/   hyphenation patterns (hyphen.den, hyphen.en, ...)
+#
+# Making the fonts still needs groff's afmtodit and its devpdf
+# encoding/map files, and fontforge; using them later needs neither.
+#
+#   --reinstall   regenerate fonts that are already installed
+#   --from-groff  copy fonts an older version installed into groff's
+#                 site-font instead of regenerating them (same files,
+#                 so the same metrics), then install the rest as usual
 set -e
 
 OS="$(uname -s)"
 
 REINSTALL=0
+FROM_GROFF=0
 for arg in "$@"; do
   case "$arg" in
     --reinstall) REINSTALL=1 ;;
+    --from-groff) FROM_GROFF=1 ;;
     *) echo "unknown argument: $arg" 1>&2; exit 1 ;;
   esac
 done
+
+MATO_DATA="${MATO_DATA_DIR%%:*}"
+[[ -z "$MATO_DATA" ]] && MATO_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/mato"
 
 # ── Locate groff font directory ────────────────────────────────────────────────
 echo "checking for groff..."
@@ -26,16 +45,10 @@ echo "found: $(groff --version | head -1)"
 
 echo "locating groff font directory..."
 if [[ "$OS" == "Darwin" ]]; then
-  # Derive site-font from the groff binary prefix (e.g. /opt/homebrew/bin/groff -> /opt/homebrew/etc/groff/site-font)
+  # where older versions of this script installed (for --from-groff)
   GROFF_BIN=$(command -v groff)
   GROFF_PREFIX=$(dirname "$(dirname "$GROFF_BIN")")
-  GROFF_SITE_FONT="$GROFF_PREFIX/etc/groff/site-font"
-  if [[ ! -d "$GROFF_SITE_FONT" && ! -d "$(dirname "$GROFF_SITE_FONT")" ]]; then
-    echo "could not determine groff site-font directory (expected $GROFF_SITE_FONT)" 1>&2
-    exit 1
-  fi
-  GROFF_FONT_DIR="$GROFF_SITE_FONT/devpdf"
-  mkdir -p "$GROFF_FONT_DIR"
+  OLD_SITE_FONT="$GROFF_PREFIX/etc/groff/site-font/devpdf"
   # Find the system devpdf for enc/ and map/ references
   GROFF_CELLAR=$(brew ls groff 2>/dev/null | grep "bin/groff" | sed 's;/bin/groff;;')
   if [[ -n "$GROFF_CELLAR" ]]; then
@@ -54,16 +67,68 @@ else
     echo "could not locate groff devpdf font directory under /usr/share/groff!" 1>&2
     exit 1
   fi
-  # Install into site-font so system groff upgrades don't wipe our fonts
-  GROFF_FONT_DIR="/usr/local/share/groff/site-font/devpdf"
-  mkdir -p "$GROFF_FONT_DIR"
+  # where older versions of this script installed (for --from-groff)
+  OLD_SITE_FONT="/usr/local/share/groff/site-font/devpdf"
 fi
+GROFF_TMAC=$(dirname "$(dirname "$GROFF_SYSTEM_DEVPDF")")/tmac
+# the name is historical: this is mato's font directory, not groff's
+GROFF_FONT_DIR="$MATO_DATA/devpdf"
+HYPHEN_DIR="$MATO_DATA/hyphen"
+mkdir -p "$GROFF_FONT_DIR" "$HYPHEN_DIR"
 echo "found system devpdf: $GROFF_SYSTEM_DEVPDF"
-echo "install target:      $GROFF_FONT_DIR"
+echo "install target:      $MATO_DATA"
 
-if [[ ! -w "$GROFF_FONT_DIR" ]]; then
-  echo "no write permission for $GROFF_FONT_DIR — re-run with sudo" 1>&2
+# ── Hyphenation patterns ───────────────────────────────────────────────────────
+echo ""
+echo "── Hyphenation patterns ──────────────────────────────────────────────────────"
+if [[ ! -d "$GROFF_TMAC" ]]; then
+  echo "could not locate groff's tmac directory (expected $GROFF_TMAC)" 1>&2
   exit 1
+fi
+# hyphen.LANG plus the hyphenex.LANG exception lists they load
+for f in "$GROFF_TMAC"/hyphen.* "$GROFF_TMAC"/hyphenex.*; do
+  [[ -f "$f" ]] || continue
+  cp "$f" "$HYPHEN_DIR/"
+done
+echo "installed $(ls "$HYPHEN_DIR" | wc -l | tr -d ' ') pattern files into $HYPHEN_DIR"
+
+# ── Fonts from an older install into groff's site-font ─────────────────────────
+# Copies each font description with its .pfa (and the PFA aliases) and points
+# the download entries at the new place. Regenerating with fontforge could
+# give different metrics if fontforge or the source font has changed since.
+if [[ "$FROM_GROFF" -eq 1 ]]; then
+  echo ""
+  echo "── Fonts from $OLD_SITE_FONT ──"
+  if [[ ! -d "$OLD_SITE_FONT" ]]; then
+    echo "  nothing there, skipping"
+  else
+    for desc in "$OLD_SITE_FONT"/*; do
+      name=$(basename "$desc")
+      case "$name" in download|*.pfa|*.afm) continue ;; esac
+      [[ -f "$desc" ]] && grep -q '^name ' "$desc" || continue
+      if [[ -f "$GROFF_FONT_DIR/$name" && "$REINSTALL" -eq 0 ]]; then
+        echo "  $name already installed, skipping"
+        continue
+      fi
+      cp "$desc" "$GROFF_FONT_DIR/$name"
+      [[ -f "$OLD_SITE_FONT/$name.pfa" ]] && cp -L "$OLD_SITE_FONT/$name.pfa" "$GROFF_FONT_DIR/$name.pfa"
+      echo "  copied $name"
+    done
+    # PFA files named after a PostScript name (aliases for gropdf_zig)
+    for pfa in "$OLD_SITE_FONT"/*.pfa; do
+      [[ -e "$GROFF_FONT_DIR/$(basename "$pfa")" ]] || cp -L "$pfa" "$GROFF_FONT_DIR/"
+    done
+    if [[ -f "$OLD_SITE_FONT/download" ]]; then
+      # lines are TAB ps-name TAB path; read drops the leading tab
+      while IFS=$'\t' read -r ps path; do
+        [[ -z "$ps" ]] && continue
+        new="$GROFF_FONT_DIR/$(basename "$path")"
+        [[ -f "$new" ]] || continue
+        grep -q "^	$ps	" "$GROFF_FONT_DIR/download" 2>/dev/null && continue
+        printf '\t%s\t%s\n' "$ps" "$new" >> "$GROFF_FONT_DIR/download"
+      done < "$OLD_SITE_FONT/download"
+    fi
+  fi
 fi
 
 _REF_DIR="$GROFF_SYSTEM_DEVPDF"
@@ -159,8 +224,7 @@ install_font_variant() {
 
   echo "  processing $groff_name ($font_spec)..."
 
-  # Generate into WORK_DIR so fontforge never needs to write to the protected
-  # groff font directory.  Use the Python API: handles plain files and TTC specs.
+  # Generate into WORK_DIR first.  Use the Python API: handles plain files and TTC specs.
   fontforge -lang=py -c "
 import fontforge
 f = fontforge.open('$font_spec')
@@ -259,7 +323,7 @@ _scan_minion
 if [[ ${#MINION_KEYS[@]} -eq 0 ]]; then
   echo "No Minion Pro OTF files found on this system."
   echo ""
-  read -r -p "Download Minion Pro from font.download now? [y/N] " answer
+  read -r -p "Download Minion Pro from font.download now? [y/N] " answer || answer=""
   if [[ ! "$answer" =~ ^[Yy]$ ]]; then
     echo "Skipping Minion Pro." 1>&2
   else
