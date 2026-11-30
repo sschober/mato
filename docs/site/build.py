@@ -249,7 +249,7 @@ def showcase(work, out):
             f'<div class="pane html"><p class="k"><a href="showcase/{b}.html">matohtml</a></p>'
             f'<iframe src="showcase/{b}.html" title="{html.escape(title)} in HTML" loading="lazy" onload="fit(this)"></iframe></div>',
         ]
-        for k, prog in [("grout", "matogrout"), ("groff", "matopdf (groff)")]:
+        for k, prog in [("grout", "matogrout"), ("groff", "groff + mom, for comparison")]:
             if (src / f"{b}.{k}.png").exists():
                 panes.append(
                     f'<div class="pane pdf"><p class="k"><a href="showcase/{b}.{k}.pdf">{prog}, PDF</a></p>'
@@ -269,7 +269,7 @@ def showcase(work, out):
         )
     body = f"""<h1>Showcase</h1>
 <p class="lead">Every feature of mato's markup, set three ways: as HTML by <code>matohtml</code>, as PDF by mato's own
-typesetter <code>matogrout</code>, and as PDF through groff and mom by <code>matopdf</code>. Each source is a file in
+typesetter <code>matogrout</code>, and for comparison as PDF through groff and mom, from the source <code>matogro</code> writes. Each source is a file in
 <code>docs/showcase/</code>, with the diary's preamble. Click a page for the PDF.</p>
 <nav class="toc">{"".join(toc)}</nav>
 <div class="views"><span class="k">Show</span>

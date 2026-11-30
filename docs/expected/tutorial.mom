@@ -83,8 +83,8 @@ mato is a family of small programs that share one parser:
 \*[CODE]gropdf_zig\*[CODE OFF]\&. No troff is involved.
 .ITEM
 .PP
-\*[CODE]matopdf\*[CODE OFF] writes groff source with the mom macros and lets groff set
-it. \*[CODE]matogro\*[CODE OFF] prints that source instead.
+\*[CODE]matogro\*[CODE OFF] writes groff source with the mom macros, to compare
+\*[CODE]matogrout\*[CODE OFF] with groff.
 .ITEM
 .PP
 \*[CODE]matohtml\*[CODE OFF] writes an HTML page.
@@ -106,9 +106,9 @@ Install them all from mato's repository with
 cargo install --path .
 .QUOTE OFF
 .PP
-\*[CODE]matopdf\*[CODE OFF] needs groff, and \*[CODE]matogrout\*[CODE OFF] needs \*[CODE]gropdf_zig\*[CODE OFF] in the \*[CODE]PATH\*[CODE OFF]\&.
-Both take the fonts (as groff font descriptions) and the hyphenation
-patterns from mato's data directory, \*[CODE]~/.local/share/mato\*[CODE OFF], which
+\*[CODE]matogrout\*[CODE OFF] needs \*[CODE]gropdf_zig\*[CODE OFF] in the \*[CODE]PATH\*[CODE OFF]\&. It takes the fonts (as
+groff font descriptions) and the hyphenation patterns from mato's data
+directory, \*[CODE]~/.local/share/mato\*[CODE OFF], which
 \*[CODE]mato-install-fonts.sh\*[CODE OFF] fills. \*[CODE]matochk\*[CODE OFF] checks what is there.
 .FT B
 .EW 2
@@ -138,12 +138,11 @@ and set it:
 .QUOTE
 .CODE
 matogrout hello.md -o hello.pdf
-matopdf hello.md
 matohtml hello.md
 .QUOTE OFF
 .PP
-The first two lines both make \*[CODE]hello.pdf\*[CODE OFF], one with mato's own
-typesetter and one through groff. The third writes \*[CODE]hello.html\*[CODE OFF]\&. All
+The first line makes \*[CODE]hello.pdf\*[CODE OFF] with mato's own typesetter, the second
+writes \*[CODE]hello.html\*[CODE OFF]\&. All
 programs read the same text and know the same markup, with a few
 exceptions that the showcase lists.
 .PP
@@ -260,8 +259,8 @@ are left as they are and show the font's default figures.
 .SP 1v
 .PP
 The look of a document lives in a preamble next to it. \*[CODE]preamble.mom\*[CODE OFF]
-is written in groff's mom macros and read by \*[CODE]matopdf\*[CODE OFF] and, for the
-part it understands, by \*[CODE]matogrout\*[CODE OFF]:
+is written in groff's mom macros and read by \*[CODE]matogrout\*[CODE OFF], for the part
+it understands, and by \*[CODE]matogro\*[CODE OFF]:
 .PP
 .QUOTE_STYLE INDENT 1
 .QUOTE

@@ -17,15 +17,32 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 ulimit -v 2000000
 
+# mato's data directory (fonts, hyphenation), for the groff comparison
+data=${MATO_DATA_DIR:-}; data=${data%%:*}
+data=${data:-${XDG_DATA_HOME:-$HOME/.local/share}/mato}
+
+# NAME.md set by groff and mom for comparison: matogro writes the mom
+# source, groff -Z sets it with mato's fonts and patterns, gropdf_zig
+# makes the PDF: byte for byte what matopdf did until 0.2.27, since
+# printf drops the empty last line matogro's println adds. Skipped
+# without groff.
+groff_pdf() {
+    local b=$1
+    command -v groff >/dev/null || return 0
+    timeout 60 bash -c 'printf "%s\\n" "$("$1/matogro" -l en "$2.md")" \
+        | groff -Z -Tpdf -F "$3" -M "$3/hyphen" -mom -men -K UTF-8 \
+        | gropdf_zig -F "$3" > "$2.groff.pdf"' _ "$bin" "$b" "$data" 2>"$b.groff.warn" || true
+    [ -s "$b.groff.pdf" ] || rm -f "$b.groff.pdf"
+}
+
 # render NAME.md in the current directory: NAME.html, NAME.grout.pdf,
-# NAME.groff.pdf, what matogrout and matopdf print on stderr
+# NAME.groff.pdf, what matogrout and groff print on stderr
 # (NAME.grout.warn, NAME.groff.warn) and NAME.lint (matolint)
 render() {
     local b=$1
     timeout 60 "$bin/matohtml" -l en "$b.md" 2>/dev/null >/dev/null || true
     timeout 60 "$bin/matogrout" "$b.md" -o "$b.grout.pdf" 2>"$b.grout.warn" || true
-    timeout 60 "$bin/matopdf" -l en "$b.md" 2>"$b.groff.warn" >/dev/null || true
-    [ -f "$b.pdf" ] && mv "$b.pdf" "$b.groff.pdf"
+    groff_pdf "$b"
     "$bin/matolint" "$b.md" >"$b.lint" 2>&1 || true
 }
 

@@ -1,8 +1,7 @@
 //! matochk: checks that what `matogrout` needs is installed: gropdf_zig
 //! (new enough for `-F`), mato's data directory (see `mato::data`) with
 //! the fonts and hyphenation patterns of grout's default layout, and
-//! lists what else is there. groff is only reported: just `matopdf` and
-//! `matogro` still use it.
+//! lists what else is there.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -62,9 +61,6 @@ fn main() {
     for f in OPTIONAL_HYPHEN {
         check_hyphen(f, false);
     }
-    println!();
-
-    report_groff();
     println!();
 
     if ok {
@@ -150,22 +146,6 @@ fn check_hyphen(file: &str, required: bool) -> bool {
             println!("  {} {file}", if required { "❌" } else { "·  " });
             false
         }
-    }
-}
-
-fn report_groff() {
-    match mato::find_in_path("groff") {
-        Some(path) => {
-            let version = std::process::Command::new(&path)
-                .arg("--version")
-                .output()
-                .ok()
-                .and_then(|o| String::from_utf8(o.stdout).ok())
-                .unwrap_or_default();
-            let first = version.lines().next().unwrap_or("(unknown version)").to_string();
-            println!("ℹ️  groff: {first} — only matopdf and matogro use it");
-        }
-        None => println!("ℹ️  groff: not installed — only matopdf and matogro would need it"),
     }
 }
 

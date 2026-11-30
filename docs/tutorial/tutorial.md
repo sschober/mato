@@ -18,8 +18,8 @@ mato is a family of small programs that share one parser:
 
 - `matogrout` sets a document itself and writes a PDF through
   `gropdf_zig`. No troff is involved.
-- `matopdf` writes groff source with the mom macros and lets groff set
-  it. `matogro` prints that source instead.
+- `matogro` writes groff source with the mom macros, to compare
+  `matogrout` with groff.
 - `matohtml` writes an HTML page.
 - `matolint` checks a document without setting it.
 - `matofmt` writes the document back in a normalized form, and
@@ -31,9 +31,9 @@ Install them all from mato's repository with
 cargo install --path .
 ```
 
-`matopdf` needs groff, and `matogrout` needs `gropdf_zig` in the `PATH`.
-Both take the fonts (as groff font descriptions) and the hyphenation
-patterns from mato's data directory, `~/.local/share/mato`, which
+`matogrout` needs `gropdf_zig` in the `PATH`. It takes the fonts (as
+groff font descriptions) and the hyphenation patterns from mato's data
+directory, `~/.local/share/mato`, which
 `mato-install-fonts.sh` fills. `matochk` checks what is there.
 
 ## A first document
@@ -53,12 +53,11 @@ and set it:
 
 ```
 matogrout hello.md -o hello.pdf
-matopdf hello.md
 matohtml hello.md
 ```
 
-The first two lines both make `hello.pdf`, one with mato's own
-typesetter and one through groff. The third writes `hello.html`. All
+The first line makes `hello.pdf` with mato's own typesetter, the second
+writes `hello.html`. All
 programs read the same text and know the same markup, with a few
 exceptions that the showcase lists.
 
@@ -134,8 +133,8 @@ are left as they are and show the font's default figures.
 ## The preamble
 
 The look of a document lives in a preamble next to it. `preamble.mom`
-is written in groff's mom macros and read by `matopdf` and, for the
-part it understands, by `matogrout`:
+is written in groff's mom macros and read by `matogrout`, for the part
+it understands, and by `matogro`:
 
 ```
 .PAPER A5

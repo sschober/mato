@@ -8,7 +8,7 @@ it.
 
 Renderers:
 
-- **groff**: `matopdf` and `matogro`, through mom and troff.
+- **groff**: `matogro`, through mom and troff; for comparison only.
 - **grout**: `matogrout`, mato's own typesetter, no troff.
 - **HTML**: `matohtml`.
 

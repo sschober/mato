@@ -268,7 +268,7 @@ article { position: relative; z-index: 0; }
 <style>
 /* HTML sibling of preamble.mom -- same fonts, same NEWCOLOR palette,
    translated to CSS. Picked up automatically by matohtml the same way
-   preamble.mom is picked up by matopdf (see locate_and_load_preamble in
+   preamble.mom is picked up by matogrout (see locate_and_load_preamble in
    mato/src/lib.rs -- same sibling-file lookup, different file name). */
 
 /* Self-hosted (same /fonts/ nginx alias -> /srv/www/fonts/ as Iosevka
@@ -550,17 +550,17 @@ page itself is a mato document, <code>docs/tutorial/tutorial.md</code>.
 <p>mato is a family of small programs that share one parser:
 </p>
 <p><ul><li><code>matogrout</code> sets a document itself and writes a PDF through
-<code>gropdf_zig</code>. No troff is involved.</li><li><code>matopdf</code> writes groff source with the mom macros and lets groff set
-it. <code>matogro</code> prints that source instead.</li><li><code>matohtml</code> writes an HTML page.</li><li><code>matolint</code> checks a document without setting it.</li><li><code>matofmt</code> writes the document back in a normalized form, and
+<code>gropdf_zig</code>. No troff is involved.</li><li><code>matogro</code> writes groff source with the mom macros, to compare
+<code>matogrout</code> with groff.</li><li><code>matohtml</code> writes an HTML page.</li><li><code>matolint</code> checks a document without setting it.</li><li><code>matofmt</code> writes the document back in a normalized form, and
 <code>matoedit</code> opens an editor next to a live PDF preview.</li></ul>
 Install them all from mato's repository with
 </p>
 <p><pre><code>cargo install --path .
 </code></pre>
 </p>
-<p><code>matopdf</code> needs groff, and <code>matogrout</code> needs <code>gropdf_zig</code> in the <code>PATH</code>.
-Both take the fonts (as groff font descriptions) and the hyphenation
-patterns from mato's data directory, <code>~/.local/share/mato</code>, which
+<p><code>matogrout</code> needs <code>gropdf_zig</code> in the <code>PATH</code>. It takes the fonts (as
+groff font descriptions) and the hyphenation patterns from mato's data
+directory, <code>~/.local/share/mato</code>, which
 <code>mato-install-fonts.sh</code> fills. <code>matochk</code> checks what is there.
 <h2 class="heading-2">A first document</h2><span class="vspace"></span>
 </p>
@@ -577,12 +577,11 @@ Here the second paragraph begins.
 <p>and set it:
 </p>
 <p><pre><code>matogrout hello.md -o hello.pdf
-matopdf hello.md
 matohtml hello.md
 </code></pre>
 </p>
-<p>The first two lines both make <code>hello.pdf</code>, one with mato's own
-typesetter and one through groff. The third writes <code>hello.html</code>. All
+<p>The first line makes <code>hello.pdf</code> with mato's own typesetter, the second
+writes <code>hello.html</code>. All
 programs read the same text and know the same markup, with a few
 exceptions that the showcase lists.
 </p>
@@ -650,8 +649,8 @@ are left as they are and show the font's default figures.
 <h2 class="heading-2">The preamble</h2><span class="vspace"></span>
 </p>
 <p>The look of a document lives in a preamble next to it. <code>preamble.mom</code>
-is written in groff's mom macros and read by <code>matopdf</code> and, for the
-part it understands, by <code>matogrout</code>:
+is written in groff's mom macros and read by <code>matogrout</code>, for the part
+it understands, and by <code>matogro</code>:
 </p>
 <p><pre><code>.PAPER A5
 .FAMILY Alegreya

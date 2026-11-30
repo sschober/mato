@@ -12,20 +12,22 @@
 ![mato logo](assets/logo.svg)
 
 With mato, you can transform markdown formatted text into PDFs,
-HTML, and even more. There are two ways to a PDF:
+HTML, and even more. The way to a PDF:
 
 ```mermaid
 graph LR
 md -- matogrout --> grout -- gropdf_zig --> PDF
-md -- matogro --> groff::mom -- groff --> PDF2["PDF"]
 ```
 
-- `matogrout` typesets the document itself (line breaking, hyphenation,
-  pages) and writes groff's intermediate output, which `gropdf_zig` turns
-  into the PDF. No troff and no groff installation is involved; a page
-  takes around 0.2 seconds. This is the path the diary uses.
-- `matopdf` writes groff source with the mom macros (`matogro` prints it)
-  and lets groff set it. It is the older path and still needs groff.
+`matogrout` typesets the document itself (line breaking, hyphenation,
+pages) and writes groff's intermediate output, which `gropdf_zig` turns
+into the PDF. No troff and no groff installation is involved; a page
+takes around 0.2 seconds. This is the path the diary uses.
+
+`matogro` still writes groff source with the mom macros. It is no longer
+a way to a PDF (`matopdf` is gone since 0.2.27) but a tool for
+comparison: groff and troff-kp set its output to make the reference lines
+`matogrout` is measured against (see "Tests and the bench").
 
 ### Styling
 
@@ -65,13 +67,7 @@ To set a document with mato's own typesetter, use:
 cargo run --bin matogrout samples/simple/minimal.md -o samples/simple/minimal.pdf
 ```
 
-Without `-o`, `matogrout` prints the grout instead. The `groff` based
-path works the same way and writes `samples/simple/minimal.pdf` next to
-the source:
-
-```
-cargo run --bin matopdf samples/simple/minimal.md
-```
+Without `-o`, `matogrout` prints the grout instead.
 
 ## Installation
 
@@ -81,7 +77,7 @@ Just use
 cargo install --path .
 ```
 
-to install all programs (`matogrout`, `matopdf`, `matogro`, `matohtml`,
+to install all programs (`matogrout`, `matogro`, `matohtml`,
 `matofmt`, `matolint`, `matoedit` and `matochk`) to your rust binary
 directory. `matogrout` also needs [gropdf_zig](https://github.com/sschober/gropdf-zig)
 in the `PATH`, and `mato-install-fonts.sh` installs the fonts and
@@ -102,8 +98,7 @@ It checks for:
   regular, Grenze Gothisch), each with its Type1 file, and `hyphen.den`
 - and lists the other fonts and patterns that are there
 
-`groff` is only reported: just `matopdf` and `matogro` use it. If something
-is missing, run `mato-install-fonts.sh`.
+If something is missing, run `mato-install-fonts.sh`.
 
 ### Fonts and hyphenation patterns
 
@@ -113,7 +108,8 @@ from mato's own data directory, not from groff:
 then `/usr/local/share/mato` and `/usr/share/mato`. It holds `devpdf/`
 (groff font descriptions, Type1 `.pfa` files, `download`) and `hyphen/`
 (`hyphen.den`, `hyphen.en`, ...). `matogrout` passes it to `gropdf_zig`
-with `-F`, and `matopdf` passes it to groff with `-F` and `-M`.
+with `-F`; for a comparison with groff, pass it to groff with `-F` and
+`-M` (as `docs/site/build.sh` and `tests/bench/freeze.sh` do).
 
 `mato-install-fonts.sh` fills it without root. Making the fonts still
 needs fontforge and groff's `afmtodit`; `--from-groff` instead copies
@@ -123,8 +119,7 @@ fonts an older version installed into groff's site-font.
 
 | Binary | Description |
 |--------|-------------|
-| `matopdf` | Transforms a markdown file into a PDF |
-| `matogro` | Renders markdown to groff/mom source (stdout), similar to groff's `-T` interface |
+| `matogro` | Renders markdown to groff/mom source (stdout), for comparisons with groff |
 | `matogrout` | Typesets markdown itself (no troff) to grout, `-o x.pdf` via gropdf_zig, `-w` to watch |
 | `matofmt` | Formats/normalises a markdown file |
 | `matoedit` | Opens the editor next to a live PDF preview (`matogrout -w`, WezTerm/Alacritty) |
@@ -159,7 +154,7 @@ See [`samples/images/`](samples/images/) for a working example.
 ## Watch mode
 
 There is also a super-duper-watch mode, which can be activated via
-the `-w` flag of `matogrout` (together with `-o`) or `matopdf`. If
+the `-w` flag of `matogrout` (together with `-o`). If
 activated, the source file will be watched and if written to will be
 reprocessed; `matogrout` replaces the PDF in one step, so a viewer never
 sees half a file. The cool thing about the chosen solution is, that
@@ -175,8 +170,8 @@ The watch mode can be used to create a kind of WYSIWYG experience when writing.
 
 ![WYSIWYG editing](doc/WYSIWYG-editing.png)
 
-With `matogrout` the PDF is updated about 0.2 seconds after saving
-(`matopdf` takes around a second), so this is not instantaneous, but
+With `matogrout` the PDF is updated about 0.2 seconds after saving,
+so this is not instantaneous, but
 good enough, for me at least.
 
 In the image above, I used [kitty](https://sw.kovidgoyal.net/kitty/)
@@ -186,8 +181,7 @@ source file.
 There is a binary, `matoedit`, which creates a setup like the above
 in a supported terminal (`wezterm` and `alacritty` at the moment)
 automatically: the editor, `termpdf.py` showing the PDF, and
-`matogrout -w` below the editor. `matoedit -g` shows the groff source
-`matogro` makes instead.
+`matogrout -w` below the editor.
 
 ## Developing
 
@@ -202,16 +196,12 @@ To start reading the code, you might jump into one of the
 binary sources: [src/bin/matogrout.rs](src/bin/matogrout.rs) for mato's
 own typesetter (the typesetting itself is in
 [src/render/grout/](src/render/grout/)), or
-[src/bin/matopdf.rs](src/bin/matopdf.rs) for the groff path.
-
-In `matopdf`, mato is used to create groff source code from markdown
-markup and then `groff -Tpdf -mom` (with `gropdf_zig` as output device
-when it is in the `PATH`) is used to
-create the final PDF:
+[src/bin/matogro.rs](src/bin/matogro.rs) for the groff source used for
+comparison:
 
 ```mermaid
 graph LR
-md["markdown sources"] -- mato --> groff["groff sources"] -- groff --> PDF
+md["markdown sources"] -- matogro --> groff["groff sources"] -- groff, troff-kp --> ref["reference lines"]
 ```
 
 ### Tests and the bench
