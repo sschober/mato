@@ -184,6 +184,20 @@ graph LR
 md["markdown sources"] -- mato --> groff["groff sources"] -- pdfmom --> PDF
 ```
 
+### Tests and the bench
+
+`cargo test` runs the unit tests, the reference outputs of the showcase
+(`tests/docs.rs`) and the bench (`tests/bench.rs`): every document in
+`tests/bench/*/` is set by `matogrout` and compared, line by line and word
+by word, with troff-kp's output for it, frozen once in `NAME.ref.lines` by
+`tests/bench/freeze.sh`. Text must match, positions may differ by a
+hundredth of a point; each directory's `allow` lists the known, intended
+differences with their reasons. No groff is needed to run it. Private
+documents (a diary) can live outside the repository: every directory below
+`$MATO_BENCH_PRIVATE` (default `~/src/writing/bench`) is included when it
+exists. `MATO_BENCH_SUGGEST=1 cargo test --test bench` prints differing
+lines in the form of `allow` entries.
+
 ### Parser
 
 The parser is located in [`src/parser.rs`](src/parser.rs).

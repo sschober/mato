@@ -7,3 +7,4 @@ samples/letter/
 /docs/site/out
 /docs/showcase/drawing.pdf
 !/tests/
+/tests/bench/*/drawing.pdf

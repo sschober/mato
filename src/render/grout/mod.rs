@@ -10,6 +10,7 @@ pub mod font;
 pub mod hyph;
 pub mod para;
 pub mod preamble;
+pub mod replay;
 
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -627,11 +628,14 @@ impl<'a> Collector<'a> {
             self.blank_line = false;
             let item = self.item.take();
             let cont = std::mem::take(&mut self.cont_text);
+            // taken by every paragraph: a drop cap paragraph that follows
+            // a margin note's blank line must not pass it on (2026-09-18)
+            let no_indent = std::mem::take(&mut self.no_indent);
             let indent = forced
                 || dropcap.is_none()
                 && item.is_none()
                 && !cont
-                && !std::mem::take(&mut self.no_indent)
+                && !no_indent
                 && !self.after_heading
                 && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. }));
             let notes = std::mem::take(&mut self.notes);
