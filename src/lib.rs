@@ -15,6 +15,7 @@ use syntax::Tree;
 
 use crate::process::{canonicalize, chain, code_block, image_converter};
 
+pub mod afm;
 pub mod config;
 pub mod data;
 pub mod diagram;

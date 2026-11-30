@@ -1,0 +1,137 @@
+//! matofont: makes a groff font description (for `matogrout` and
+//! gropdf_zig) from an AFM file, as groff's afmtodit does, without groff:
+//!
+//!   matofont [-e enc] [-i n] [-m] [-n] [-k] [-s] [-x] [-w n] [-f name]
+//!            [-d DESC] [-t tables] afm-file map-file font-file
+//!
+//! The options are afmtodit's. `-t` names the directory with `agl.txt`
+//! and `decomposed.txt` (default: `data/afm` of mato's source tree, which
+//! also holds groff's `text.map` and `text.enc`). Without `-d` the values
+//! of groff's devpdf `DESC` are used. See `mato::afm`.
+use std::path::PathBuf;
+use std::process::exit;
+
+use mato::afm::{convert, Desc, Options, Tables};
+
+const USAGE: &str = "usage: matofont [-e enc] [-i n] [-m] [-n] [-k] [-s] [-x] [-w n] [-f name] \
+[-d DESC] [-t tables] afm-file map-file font-file";
+
+fn die(msg: &str) -> ! {
+    eprintln!("matofont: {msg}");
+    exit(1)
+}
+
+fn read(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| die(&format!("cannot open '{path}': {e}")))
+}
+
+fn main() {
+    let mut opt = Options::default();
+    let mut enc_path: Option<String> = None;
+    let mut desc_path: Option<String> = None;
+    let mut tables = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data/afm"));
+    let mut shown: Vec<String> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    // as Perl's getopts: flags may be bundled (-km), a value may follow
+    // its letter directly (-i50) or come as the next argument (-i 50)
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return;
+            }
+            "-v" | "--version" => {
+                println!("matofont - {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--" => {
+                files.extend(args.by_ref());
+                break;
+            }
+            s if s.starts_with('-') && s.len() > 1 => {
+                let letters: Vec<char> = s[1..].chars().collect();
+                let mut k = 0;
+                while k < letters.len() {
+                    let c = letters[k];
+                    k += 1;
+                    if "edtiwf".contains(c) {
+                        let rest: String = letters[k..].iter().collect();
+                        let v = if rest.is_empty() {
+                            args.next().unwrap_or_else(|| die(&format!("-{c} needs a value\n{USAGE}")))
+                        } else {
+                            rest
+                        };
+                        let number = |v: &str| -> f64 {
+                            v.parse().unwrap_or_else(|_| die(&format!("-{c} needs a number")))
+                        };
+                        match c {
+                            'e' => enc_path = Some(v),
+                            'd' => desc_path = Some(v),
+                            't' => tables = PathBuf::from(v),
+                            'i' => opt.italic = Some(number(&v)),
+                            'w' => opt.space_width = Some(number(&v)),
+                            _ => opt.internal_name = Some(v),
+                        }
+                        break;
+                    }
+                    match c {
+                        'm' => opt.math = true,
+                        'n' => opt.no_ligatures = true,
+                        'k' => opt.no_kerning = true,
+                        's' => opt.special = true,
+                        'x' => opt.no_unicode = true,
+                        _ => die(&format!("unknown option -{c}\n{USAGE}")),
+                    }
+                }
+            }
+            _ => files.push(a),
+        }
+    }
+    if files.len() != 3 {
+        die(USAGE);
+    }
+    // the options in afmtodit's order, for the header
+    if let Some(e) = &enc_path {
+        shown.push(format!("-e {e}"));
+    }
+    if let Some(f) = &opt.internal_name {
+        shown.push(format!("-f {f}"));
+    }
+    if let Some(i) = opt.italic {
+        shown.push(format!("-i {i}"));
+    }
+    for (on, flag) in [(opt.no_kerning, "-k"), (opt.math, "-m"), (opt.no_ligatures, "-n"), (opt.special, "-s")] {
+        if on {
+            shown.push(flag.into());
+        }
+    }
+    if let Some(w) = opt.space_width {
+        shown.push(format!("-w {w}"));
+    }
+    if opt.no_unicode {
+        shown.push("-x".into());
+    }
+
+    let (afm_path, map_path, out) = (&files[0], &files[1], &files[2]);
+    let t = Tables::load(&tables)
+        .unwrap_or_else(|e| die(&format!("cannot read the tables in {}: {e}", tables.display())));
+    let desc = desc_path.as_deref().map(|p| Desc::parse(&read(p))).unwrap_or_default();
+    opt.encoding = enc_path.map(|p| (read(&p), p));
+    let afm = read(afm_path);
+    let map = read(map_path);
+    let name = out.rsplit('/').next().unwrap_or(out);
+
+    let mut header = vec![
+        format!("# generated by matofont (mato {}), as groff's afmtodit would", env!("CARGO_PKG_VERSION")),
+        format!("#   AFM file: {afm_path}"),
+        format!("#   map file: {map_path}"),
+    ];
+    if !shown.is_empty() {
+        header.push(format!("#   with options \"{}\"", shown.join(" ")));
+    }
+    header.push("#".into());
+
+    let text = convert(&afm, &map, name, &header, &desc, &opt, &t, &mut |w| eprintln!("matofont: warning: {w}"));
+    std::fs::write(out, text).unwrap_or_else(|e| die(&format!("cannot write '{out}': {e}")));
+}

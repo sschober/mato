@@ -6,8 +6,10 @@
 #     devpdf/   groff font descriptions + Type1 (.pfa) files + download
 #     hyphen/   hyphenation patterns (hyphen.den, hyphen.en, ...)
 #
-# Making the fonts still needs groff's afmtodit and its devpdf
-# encoding/map files, and fontforge; using them later needs neither.
+# No groff is needed: the hyphenation patterns and groff's encoding and
+# glyph map come from data/ in mato's source tree, and matofont (built
+# with mato) writes the font descriptions as groff's afmtodit would.
+# Making a font needs fontforge (OpenType -> Type1 + AFM) and fc-query.
 #
 #   --reinstall   regenerate fonts that are already installed
 #   --from-groff  copy fonts an older version installed into groff's
@@ -30,63 +32,34 @@ done
 MATO_DATA="${MATO_DATA_DIR%%:*}"
 [[ -z "$MATO_DATA" ]] && MATO_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/mato"
 
-# ── Locate groff font directory ────────────────────────────────────────────────
-echo "checking for groff..."
-if ! command -v groff &>/dev/null; then
-  echo "groff not found." 1>&2
-  if [[ "$OS" == "Darwin" ]]; then
-    echo "Install with: brew install groff" 1>&2
-  else
-    echo "Install with: sudo apt install groff  OR  sudo pacman -S groff" 1>&2
-  fi
+REPO=$(cd "$(dirname "$0")" && pwd)
+DATA_SRC="$REPO/data"
+if [[ ! -d "$DATA_SRC/afm" || ! -d "$DATA_SRC/hyphen" ]]; then
+  echo "run this script from mato's source tree (missing $DATA_SRC)" 1>&2
   exit 1
 fi
-echo "found: $(groff --version | head -1)"
 
-echo "locating groff font directory..."
+# where older versions of this script installed into groff (for --from-groff)
 if [[ "$OS" == "Darwin" ]]; then
-  # where older versions of this script installed (for --from-groff)
-  GROFF_BIN=$(command -v groff)
-  GROFF_PREFIX=$(dirname "$(dirname "$GROFF_BIN")")
-  OLD_SITE_FONT="$GROFF_PREFIX/etc/groff/site-font/devpdf"
-  # Find the system devpdf for enc/ and map/ references
-  GROFF_CELLAR=$(brew ls groff 2>/dev/null | grep "bin/groff" | sed 's;/bin/groff;;')
-  if [[ -n "$GROFF_CELLAR" ]]; then
-    GROFF_SYSTEM_DEVPDF="$GROFF_CELLAR/share/groff/current/font/devpdf"
-  else
-    GROFF_SYSTEM_DEVPDF=$(find "$(brew --prefix groff 2>/dev/null)/share/groff" -maxdepth 4 -type d -name devpdf 2>/dev/null | head -1)
-  fi
-  if [[ -z "$GROFF_SYSTEM_DEVPDF" || ! -d "$GROFF_SYSTEM_DEVPDF" ]]; then
-    echo "could not locate groff system devpdf directory!" 1>&2
-    exit 1
+  OLD_SITE_FONT=""
+  if command -v groff &>/dev/null; then
+    OLD_SITE_FONT="$(dirname "$(dirname "$(command -v groff)")")/etc/groff/site-font/devpdf"
   fi
 else
-  # System devpdf dir (for enc/, map/, download)
-  GROFF_SYSTEM_DEVPDF=$(find /usr/share/groff -maxdepth 4 -type d -name devpdf 2>/dev/null | head -1)
-  if [[ -z "$GROFF_SYSTEM_DEVPDF" ]]; then
-    echo "could not locate groff devpdf font directory under /usr/share/groff!" 1>&2
-    exit 1
-  fi
-  # where older versions of this script installed (for --from-groff)
   OLD_SITE_FONT="/usr/local/share/groff/site-font/devpdf"
 fi
-GROFF_TMAC=$(dirname "$(dirname "$GROFF_SYSTEM_DEVPDF")")/tmac
+
 # the name is historical: this is mato's font directory, not groff's
 GROFF_FONT_DIR="$MATO_DATA/devpdf"
 HYPHEN_DIR="$MATO_DATA/hyphen"
 mkdir -p "$GROFF_FONT_DIR" "$HYPHEN_DIR"
-echo "found system devpdf: $GROFF_SYSTEM_DEVPDF"
-echo "install target:      $MATO_DATA"
+echo "install target: $MATO_DATA"
 
 # ── Hyphenation patterns ───────────────────────────────────────────────────────
 echo ""
 echo "── Hyphenation patterns ──────────────────────────────────────────────────────"
-if [[ ! -d "$GROFF_TMAC" ]]; then
-  echo "could not locate groff's tmac directory (expected $GROFF_TMAC)" 1>&2
-  exit 1
-fi
 # hyphen.LANG plus the hyphenex.LANG exception lists they load
-for f in "$GROFF_TMAC"/hyphen.* "$GROFF_TMAC"/hyphenex.*; do
+for f in "$DATA_SRC"/hyphen/hyphen.* "$DATA_SRC"/hyphen/hyphenex.*; do
   [[ -f "$f" ]] || continue
   cp "$f" "$HYPHEN_DIR/"
 done
@@ -99,7 +72,7 @@ echo "installed $(ls "$HYPHEN_DIR" | wc -l | tr -d ' ') pattern files into $HYPH
 if [[ "$FROM_GROFF" -eq 1 ]]; then
   echo ""
   echo "── Fonts from $OLD_SITE_FONT ──"
-  if [[ ! -d "$OLD_SITE_FONT" ]]; then
+  if [[ -z "$OLD_SITE_FONT" || ! -d "$OLD_SITE_FONT" ]]; then
     echo "  nothing there, skipping"
   else
     for desc in "$OLD_SITE_FONT"/*; do
@@ -131,13 +104,19 @@ if [[ "$FROM_GROFF" -eq 1 ]]; then
   fi
 fi
 
-_REF_DIR="$GROFF_SYSTEM_DEVPDF"
-ENC="$_REF_DIR/enc/text.enc"
-TEXTMAP="$_REF_DIR/map/text.map"
+ENC="$DATA_SRC/afm/text.enc"
+TEXTMAP="$DATA_SRC/afm/text.map"
 DOWNLOAD="$GROFF_FONT_DIR/download"
 
 # ── Check dependencies ─────────────────────────────────────────────────────────
-for tool in fontforge afmtodit fc-query; do
+# matofont: the one built in this tree, else the installed one
+MATOFONT="$REPO/target/release/matofont"
+[[ -x "$MATOFONT" ]] || MATOFONT=$(command -v matofont || true)
+if [[ -z "$MATOFONT" ]]; then
+  echo "matofont not found: build mato first (cargo build --release or cargo install --path .)" 1>&2
+  exit 1
+fi
+for tool in fontforge fc-query; do
   if ! command -v "$tool" &>/dev/null; then
     echo "$tool not found." 1>&2
     if [[ "$OS" == "Darwin" ]]; then
@@ -190,7 +169,7 @@ EXTENDED_TEXTMAP="$WORK_DIR/text.map"
 # Usage: install_font_variant <groff-name> <font-spec> <afmtodit-opts>
 #   font-spec is a path accepted by fontforge: plain OTF/TTF, or file.ttc(N)
 #   for a specific face within a TrueType Collection.
-#   afmtodit options: serif italics use -i50; monospace variants use -i0 -m.
+#   matofont (afmtodit) options: italics use -i50; monospace variants use -i0 -m.
 install_font_variant() {
   local groff_name="$1"
   local font_spec="$2"
@@ -247,9 +226,8 @@ f.generate('$work_pfa')
   ps_name=$(grep "^FontName" "$afm" | awk '{print $2}')
 
   mkdir -p "$GROFF_FONT_DIR"
-  # Run from $_REF_DIR so afmtodit finds DESC there; dest is an absolute path.
   # shellcheck disable=SC2086
-  (cd "$_REF_DIR" && afmtodit -e "$ENC" $afmtodit_opts "$afm" "$EXTENDED_TEXTMAP" "$dest")
+  "$MATOFONT" -e "$ENC" -t "$DATA_SRC/afm" $afmtodit_opts "$afm" "$EXTENDED_TEXTMAP" "$dest"
   sedi "s/^name .*/name $groff_name/" "$dest"
   echo "    installed $dest"
 
