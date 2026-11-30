@@ -114,11 +114,12 @@ with `-F`; for a comparison with groff, pass it to groff with `-F` and
 
 `mato-install-fonts.sh` fills it without root and without groff: the
 hyphenation patterns come from [data/hyphen/](data/hyphen/), and
-`matofont` writes the font descriptions from the AFM files fontforge
-makes, as groff's `afmtodit` does (line for line the same output; its
-tables are in [data/afm/](data/afm/)). Making a font needs fontforge and
-`fc-query`; `--from-groff` instead copies fonts an older version
-installed into groff's site-font.
+`matofont` reads each font's metrics from the OpenType or TrueType file
+itself and writes the font description, line for line what fontforge's
+AFM file and groff's `afmtodit` made of it (its tables are in
+[data/afm/](data/afm/)). fontforge is still needed for the Type1 outlines
+gropdf_zig embeds, and `fc-query`; `--from-groff` instead copies fonts an
+older version installed into groff's site-font.
 
 ## Binaries
 
@@ -129,7 +130,7 @@ installed into groff's site-font.
 | `matofmt` | Formats/normalises a markdown file |
 | `matoedit` | Opens the editor next to a live PDF preview (`matogrout -w`, WezTerm/Alacritty) |
 | `matochk` | Checks that gropdf_zig, the fonts and the hyphenation patterns are installed |
-| `matofont` | Makes a groff font description from an AFM file, as groff's afmtodit (used by `mato-install-fonts.sh`) |
+| `matofont` | Makes a groff font description from an OpenType/TrueType font (or an AFM file), as fontforge and groff's afmtodit would (used by `mato-install-fonts.sh`) |
 | `matolint` | Reports unclosed or broken markup as `file:line:col: warning: …` (exit 1 if any) |
 
 The parser never stops at a markup error: an unclosed `_`, `*`, `"`, `{`,

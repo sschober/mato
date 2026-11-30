@@ -1,7 +1,8 @@
 # Tables for matofont
 
-`matofont` (see `src/afm.rs`) writes groff font descriptions from AFM files
-as groff's `afmtodit` does. It reads these files at run time; they are data,
+`matofont` (see `src/otf.rs` and `src/afm.rs`) writes groff font
+descriptions from OpenType/TrueType fonts (or AFM files) as fontforge and
+groff's `afmtodit` would. It reads these files at run time; they are data,
 not part of mato's code, and keep the licenses of where they come from:
 
 | File | What | From |

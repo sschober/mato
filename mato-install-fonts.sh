@@ -8,8 +8,9 @@
 #
 # No groff is needed: the hyphenation patterns and groff's encoding and
 # glyph map come from data/ in mato's source tree, and matofont (built
-# with mato) writes the font descriptions as groff's afmtodit would.
-# Making a font needs fontforge (OpenType -> Type1 + AFM) and fc-query.
+# with mato) reads a font's metrics itself and writes the descriptions as
+# fontforge and groff's afmtodit would. Making a font needs fontforge only
+# for the Type1 outlines gropdf_zig embeds, and fc-query.
 #
 #   --reinstall   regenerate fonts that are already installed
 #   --from-groff  copy fonts an older version installed into groff's
@@ -175,7 +176,6 @@ install_font_variant() {
   local font_spec="$2"
   local afmtodit_opts="$3"
 
-  local afm="$WORK_DIR/$groff_name.afm"
   local work_pfa="$WORK_DIR/$groff_name.pfa"
   local pfa="$GROFF_FONT_DIR/$groff_name.pfa"
   local dest="$GROFF_FONT_DIR/$groff_name"
@@ -203,18 +203,22 @@ install_font_variant() {
 
   echo "  processing $groff_name ($font_spec)..."
 
-  # Generate into WORK_DIR first.  Use the Python API: handles plain files and TTC specs.
+  # The metrics: matofont reads them from the font itself (no AFM file).
+  mkdir -p "$GROFF_FONT_DIR"
+  # shellcheck disable=SC2086
+  if ! "$MATOFONT" -e "$ENC" -t "$DATA_SRC/afm" $afmtodit_opts "$font_spec" "$EXTENDED_TEXTMAP" "$WORK_DIR/$groff_name.desc" 2>/dev/null; then
+    echo "    failed to read the metrics of $groff_name, skipping" 1>&2
+    return 1
+  fi
+
+  # The outlines: gropdf_zig embeds Type1, which fontforge makes.
+  # The Python API handles plain files and TTC specs.
   fontforge -lang=py -c "
 import fontforge
 f = fontforge.open('$font_spec')
-f.generate('$afm')
 f.generate('$work_pfa')
 " 2>/dev/null || true
 
-  if [[ ! -f "$afm" ]]; then
-    echo "    failed to generate AFM for $groff_name, skipping" 1>&2
-    return 1
-  fi
   if [[ ! -f "$work_pfa" ]]; then
     echo "    failed to generate PFA for $groff_name, skipping" 1>&2
     return 1
@@ -223,11 +227,9 @@ f.generate('$work_pfa')
   echo "    installed $pfa"
 
   local ps_name
-  ps_name=$(grep "^FontName" "$afm" | awk '{print $2}')
+  ps_name=$(sed -n 's/^internalname //p' "$WORK_DIR/$groff_name.desc")
 
-  mkdir -p "$GROFF_FONT_DIR"
-  # shellcheck disable=SC2086
-  "$MATOFONT" -e "$ENC" -t "$DATA_SRC/afm" $afmtodit_opts "$afm" "$EXTENDED_TEXTMAP" "$dest"
+  cp "$WORK_DIR/$groff_name.desc" "$dest"
   sedi "s/^name .*/name $groff_name/" "$dest"
   echo "    installed $dest"
 

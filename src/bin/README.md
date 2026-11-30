@@ -9,4 +9,4 @@ Here, you can find the source of the programs that are part of mato:
 - `matolint` - reports broken markup without rendering
 - `matoedit` - opens an editor next to a live PDF preview (`matogrout -w`)
 - `matochk` - checks that gropdf_zig, the fonts and the hyphenation patterns are installed
-- `matofont` - makes a groff font description from an AFM file, as groff's afmtodit
+- `matofont` - makes a groff font description from an OpenType/TrueType font or an AFM file

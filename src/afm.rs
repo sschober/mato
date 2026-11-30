@@ -153,7 +153,7 @@ fn d(v: f64) -> i64 {
 }
 
 /// C's `%g` with the default precision of 6
-fn g(v: f64) -> String {
+pub(crate) fn g(v: f64) -> String {
     if v == 0.0 {
         return "0".into();
     }

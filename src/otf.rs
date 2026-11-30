@@ -1,0 +1,475 @@
+//! Metrics straight from an OpenType (CFF or TrueType) font, as the AFM
+//! file fontforge would write for it, so that `matofont` needs neither
+//! fontforge nor an AFM file. Only what afmtodit reads is written: the
+//! names, the italic angle, every glyph's width, name and bounding box, and
+//! the kerning pairs. The rules are fontforge's, found by comparing with
+//! its AFM files for fourteen fonts:
+//!
+//! - glyphs: those with a Unicode code point first, by code point (a glyph
+//!   with several, at its lowest), then the others by glyph id; `C` is the
+//!   code point up to 255, else -1
+//! - widths unscaled (the fonts have 1000 units to the em), bounding boxes
+//!   of the outline's extremes, the lower left rounded down, the upper
+//!   right up
+//! - kerning: the pair positioning lookups of the `kern` feature, in lookup
+//!   order; within a lookup the first subtable that holds a pair decides
+//!   it, a class subtable ignores first glyphs of class 0 and second ones
+//!   of class 0, and only non-zero advances are written; the pairs of one
+//!   first glyph come in the reverse order they were found, the first
+//!   glyphs in the order of the glyphs above
+use std::collections::{HashMap, HashSet};
+
+use ttf_parser::{gpos, Face, GlyphId, OutlineBuilder, Tag};
+
+/// the tight bounding box of an outline, as fontTools' BoundsPen computes
+/// it: the end points and every extreme of every curve
+struct Bounds {
+    cur: (f64, f64),
+    b: Option<(f64, f64, f64, f64)>,
+}
+
+impl Bounds {
+    fn add(&mut self, x: f64, y: f64) {
+        self.b = Some(match self.b {
+            None => (x, y, x, y),
+            Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x), d.max(y)),
+        });
+    }
+}
+
+/// fontTools' solveQuadratic: the real roots of a*t^2 + b*t + c
+fn solve_quadratic(a: f64, b: f64, c: f64) -> Vec<f64> {
+    const EPSILON: f64 = 1e-10;
+    if a.abs() < EPSILON {
+        if b.abs() < EPSILON {
+            Vec::new()
+        } else {
+            vec![-c / b]
+        }
+    } else {
+        let dd = b * b - 4.0 * a * c;
+        if dd >= 0.0 {
+            let r = dd.sqrt();
+            vec![(-b + r) / 2.0 / a, (-b - r) / 2.0 / a]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+// the curves' extremes in the polynomial form fontTools' calcQuadraticBounds
+// and calcCubicBounds use, for the same rounding at the edges
+impl OutlineBuilder for Bounds {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.cur = (x as f64, y as f64);
+        self.add(x as f64, y as f64);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.cur = (x as f64, y as f64);
+        self.add(x as f64, y as f64);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let p1 = self.cur;
+        let (p2, p3) = ((x1 as f64, y1 as f64), (x as f64, y as f64));
+        let (cx, cy) = p1;
+        let (bx, by) = ((p2.0 - cx) * 2.0, (p2.1 - cy) * 2.0);
+        let (ax, ay) = (p3.0 - cx - bx, p3.1 - cy - by);
+        let mut roots = Vec::new();
+        if ax * 2.0 != 0.0 {
+            roots.push(-bx / (ax * 2.0));
+        }
+        if ay * 2.0 != 0.0 {
+            roots.push(-by / (ay * 2.0));
+        }
+        for t in roots.into_iter().filter(|t| 0.0 <= *t && *t < 1.0) {
+            self.add(ax * t * t + bx * t + cx, ay * t * t + by * t + cy);
+        }
+        self.add(p3.0, p3.1);
+        self.cur = p3;
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let p1 = self.cur;
+        let (p2, p3, p4) = ((x1 as f64, y1 as f64), (x2 as f64, y2 as f64), (x as f64, y as f64));
+        let (dx, dy) = p1;
+        let (cx, cy) = ((p2.0 - dx) * 3.0, (p2.1 - dy) * 3.0);
+        let (bx, by) = ((p3.0 - p2.0) * 3.0 - cx, (p3.1 - p2.1) * 3.0 - cy);
+        let (ax, ay) = (p4.0 - dx - cx - bx, p4.1 - dy - cy - by);
+        let mut roots = solve_quadratic(ax * 3.0, bx * 2.0, cx);
+        roots.extend(solve_quadratic(ay * 3.0, by * 2.0, cy));
+        for t in roots.into_iter().filter(|t| 0.0 <= *t && *t < 1.0) {
+            let (t2, t3) = (t * t, t * t * t);
+            self.add(ax * t3 + bx * t2 + cx * t + dx, ay * t3 + by * t2 + cy * t + dy);
+        }
+        self.add(p4.0, p4.1);
+        self.cur = p4;
+    }
+    fn close(&mut self) {}
+}
+
+/// a font's names (from the name table, English, Windows first)
+fn name(face: &Face, id: u16) -> Option<String> {
+    let mut best: Option<(u8, String)> = None;
+    for n in face.names() {
+        if n.name_id != id {
+            continue;
+        }
+        let Some(s) = n.to_string() else { continue };
+        let rank = match (n.platform_id, n.language_id) {
+            (ttf_parser::PlatformId::Windows, 0x409) => 0,
+            (ttf_parser::PlatformId::Windows, _) => 1,
+            _ => 2,
+        };
+        if best.as_ref().map_or(true, |(r, _)| rank < *r) {
+            best = Some((rank, s));
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+/// a CFF table's font name and the strings of its Top DICT that fontforge
+/// writes: version (0), FullName (2), FamilyName (3)
+struct CffNames {
+    font_name: Option<String>,
+    strings: HashMap<u16, String>,
+}
+
+fn cff_index(d: &[u8], pos: usize) -> Option<(Vec<&[u8]>, usize)> {
+    let count = u16::from_be_bytes([*d.get(pos)?, *d.get(pos + 1)?]) as usize;
+    if count == 0 {
+        return Some((Vec::new(), pos + 2));
+    }
+    let off_size = *d.get(pos + 2)? as usize;
+    let off = |i: usize| -> Option<usize> {
+        let p = pos + 3 + i * off_size;
+        let mut v = 0usize;
+        for k in 0..off_size {
+            v = v << 8 | *d.get(p + k)? as usize;
+        }
+        Some(v)
+    };
+    let data_start = pos + 3 + (count + 1) * off_size - 1;
+    let mut items = Vec::with_capacity(count);
+    for i in 0..count {
+        items.push(d.get(data_start + off(i)?..data_start + off(i + 1)?)?);
+    }
+    Some((items, data_start + off(count)?))
+}
+
+/// the 391 standard strings of CFF; only those a version or name could
+/// use are needed, the rest are looked up in the font's String INDEX
+fn cff_names(d: &[u8]) -> Option<CffNames> {
+    let hdr = *d.get(2)? as usize;
+    let (names, p) = cff_index(d, hdr)?;
+    let (top, p) = cff_index(d, p)?;
+    let (strings, _) = cff_index(d, p)?;
+    let font_name = names.first().map(|n| String::from_utf8_lossy(n).into_owned());
+    let mut sids = HashMap::new();
+    let dict = top.first()?;
+    let mut ops: Vec<i64> = Vec::new();
+    let mut i = 0;
+    while i < dict.len() {
+        let b0 = dict[i];
+        match b0 {
+            0..=21 => {
+                let op = if b0 == 12 {
+                    i += 1;
+                    1200 + *dict.get(i)? as u16
+                } else {
+                    b0 as u16
+                };
+                if matches!(op, 0 | 2 | 3) {
+                    if let Some(&sid) = ops.last() {
+                        sids.insert(op, sid as u16);
+                    }
+                }
+                ops.clear();
+                i += 1;
+            }
+            28 => {
+                ops.push(i16::from_be_bytes([*dict.get(i + 1)?, *dict.get(i + 2)?]) as i64);
+                i += 3;
+            }
+            29 => {
+                ops.push(i32::from_be_bytes([dict[i + 1], dict[i + 2], dict[i + 3], dict[i + 4]]) as i64);
+                i += 5;
+            }
+            30 => {
+                // real: skip the nibbles up to the end marker
+                i += 1;
+                while i < dict.len() {
+                    let b = dict[i];
+                    i += 1;
+                    if b & 0x0f == 0x0f || b >> 4 == 0x0f {
+                        break;
+                    }
+                }
+                ops.push(0);
+            }
+            32..=246 => {
+                ops.push(b0 as i64 - 139);
+                i += 1;
+            }
+            247..=250 => {
+                ops.push((b0 as i64 - 247) * 256 + *dict.get(i + 1)? as i64 + 108);
+                i += 2;
+            }
+            251..=254 => {
+                ops.push(-(b0 as i64 - 251) * 256 - *dict.get(i + 1)? as i64 - 108);
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    let mut out = HashMap::new();
+    for (op, sid) in sids {
+        // standard strings (SID < 391) are names like "Regular"; a font's
+        // own version and names are in its String INDEX
+        if sid >= 391 {
+            if let Some(s) = strings.get(sid as usize - 391) {
+                out.insert(op, String::from_utf8_lossy(s).into_owned());
+            }
+        }
+    }
+    Some(CffNames { font_name, strings: out })
+}
+
+/// the AFM text fontforge would write for the font in `data` (index
+/// `index` of a collection), as far as afmtodit reads it
+pub fn afm(data: &[u8], index: u32) -> Result<String, String> {
+    let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
+    let raw = face.raw_face();
+    let cff = raw.table(Tag::from_bytes(b"CFF ")).and_then(cff_names);
+
+    let font_name = cff.as_ref().and_then(|c| c.font_name.clone()).or_else(|| name(&face, 6));
+    let (full, family, version) = match &cff {
+        Some(c) => (
+            c.strings.get(&2).cloned().or_else(|| name(&face, 4)),
+            c.strings.get(&3).cloned().or_else(|| name(&face, 1)),
+            c.strings.get(&0).cloned(),
+        ),
+        None => (
+            name(&face, 4),
+            name(&face, 1),
+            name(&face, 5).map(|v| v.strip_prefix("Version ").unwrap_or(&v).to_string()),
+        ),
+    };
+    let italic = face.italic_angle() as f64;
+
+    let n = face.number_of_glyphs();
+    let names = glyph_names(&face, n);
+
+    // the lowest code point of each glyph
+    let mut uni: HashMap<u16, u32> = HashMap::new();
+    if let Some(cmap) = face.tables().cmap {
+        for st in cmap.subtables {
+            if !st.is_unicode() {
+                continue;
+            }
+            st.codepoints(|cp| {
+                if let Some(g) = st.glyph_index(cp) {
+                    let e = uni.entry(g.0).or_insert(cp);
+                    if cp < *e {
+                        *e = cp;
+                    }
+                }
+            });
+        }
+    }
+    let mut encoded: Vec<(u32, u16)> = uni.iter().map(|(g, cp)| (*cp, *g)).collect();
+    encoded.sort();
+    let mut order: Vec<(i64, u16)> = encoded.iter().map(|(cp, g)| (if *cp <= 255 { *cp as i64 } else { -1 }, *g)).collect();
+    order.extend((0..n).filter(|g| !uni.contains_key(g)).map(|g| (-1, g)));
+
+    let mut o = String::new();
+    o.push_str("StartFontMetrics 2.0\n");
+    if let Some(v) = &font_name {
+        o.push_str(&format!("FontName {v}\n"));
+    }
+    if let Some(v) = &full {
+        o.push_str(&format!("FullName {v}\n"));
+    }
+    if let Some(v) = &family {
+        o.push_str(&format!("FamilyName {v}\n"));
+    }
+    o.push_str(&format!("ItalicAngle {}\n", crate::afm::g(italic)));
+    if let Some(v) = &version {
+        o.push_str(&format!("Version {v}\n"));
+    }
+    o.push_str(&format!("StartCharMetrics {}\n", order.len()));
+    for (code, g) in &order {
+        let w = face.glyph_hor_advance(GlyphId(*g)).unwrap_or(0);
+        let mut b = Bounds { cur: (0.0, 0.0), b: None };
+        face.outline_glyph(GlyphId(*g), &mut b);
+        let (x0, y0, x1, y1) = b.b.map_or((0, 0, 0, 0), |(a, b, c, d)| {
+            (a.floor() as i64, b.floor() as i64, c.ceil() as i64, d.ceil() as i64)
+        });
+        o.push_str(&format!("C {code} ; WX {w} ; N {} ; B {x0} {y0} {x1} {y1} ;\n", names[*g as usize]));
+    }
+    o.push_str("EndCharMetrics\n");
+
+    let kerns = kern_pairs(&face, n);
+    if !kerns.is_empty() {
+        let mut by_first: HashMap<u16, Vec<(u16, i16)>> = HashMap::new();
+        for (a, b, v) in kerns {
+            by_first.entry(a).or_default().push((b, v));
+        }
+        let count: usize = by_first.values().map(Vec::len).sum();
+        o.push_str(&format!("StartKernData\nStartKernPairs {count}\n"));
+        for (_, a) in &order {
+            if let Some(list) = by_first.get(a) {
+                for (b, v) in list.iter().rev() {
+                    o.push_str(&format!("KPX {} {} {v}\n", names[*a as usize], names[*b as usize]));
+                }
+            }
+        }
+        o.push_str("EndKernPairs\nEndKernData\n");
+    }
+    o.push_str("EndFontMetrics\n");
+    Ok(o)
+}
+
+/// every glyph's name. ttf-parser looks a `post` format 2 name up by
+/// counting through the name list, which for Iosevka's 48,797 glyphs takes
+/// some twenty seconds; here the list is read once.
+fn glyph_names(face: &Face, n: u16) -> Vec<String> {
+    let fallback = |g: u16| face.glyph_name(GlyphId(g)).map(str::to_string).unwrap_or_else(|| format!("glyph{g}"));
+    let post_raw = face.raw_face().table(Tag::from_bytes(b"post"));
+    let post = face.tables().post;
+    if let (Some(raw), Some(post)) = (post_raw, post) {
+        if raw.get(..4) == Some(&[0, 2, 0, 0]) && raw.len() >= 34 {
+            let count = u16::from_be_bytes([raw[32], raw[33]]);
+            let custom: Vec<&str> = post.names().collect();
+            return (0..n)
+                .map(|g| {
+                    let p = 34 + 2 * g as usize;
+                    let idx = if g < count { raw.get(p..p + 2).map(|b| u16::from_be_bytes([b[0], b[1]])) } else { None };
+                    match idx {
+                        // 0..257: the Macintosh standard names, which
+                        // ttf-parser looks up directly
+                        Some(i) if i < 258 => fallback(g),
+                        Some(i) => custom.get(i as usize - 258).map(|s| s.to_string()).unwrap_or_else(|| fallback(g)),
+                        None => fallback(g),
+                    }
+                })
+                .collect();
+        }
+    }
+    (0..n).map(fallback).collect()
+}
+
+/// the kerning pairs fontforge reads from the `kern` feature, in the order
+/// it finds them (see the module comment)
+fn kern_pairs(face: &Face, n: u16) -> Vec<(u16, u16, i16)> {
+    let mut out = Vec::new();
+    let Some(gpos) = face.tables().gpos else { return out };
+    let mut lookups: Vec<u16> = Vec::new();
+    for f in gpos.features {
+        if f.tag == Tag::from_bytes(b"kern") {
+            lookups.extend(f.lookup_indices);
+        }
+    }
+    lookups.sort();
+    lookups.dedup();
+    for li in lookups {
+        let Some(lookup) = gpos.lookups.get(li) else { continue };
+        let mut seen: HashSet<(u16, u16)> = HashSet::new();
+        for st in lookup.subtables.into_iter::<gpos::PositioningSubtable>() {
+            let gpos::PositioningSubtable::Pair(pair) = st else { continue };
+            match pair {
+                gpos::PairAdjustment::Format1 { coverage, sets } => {
+                    let mut firsts: Vec<(u16, u16)> =
+                        (0..n).filter_map(|g| coverage.get(GlyphId(g)).map(|i| (i, g))).collect();
+                    firsts.sort();
+                    for (i, first) in firsts {
+                        let Some(set) = sets.get(i) else { continue };
+                        for second in 0..n {
+                            if let Some((v1, _)) = set.get(GlyphId(second)) {
+                                if seen.insert((first, second)) && v1.x_advance != 0 {
+                                    out.push((first, second, v1.x_advance));
+                                }
+                            }
+                        }
+                    }
+                }
+                gpos::PairAdjustment::Format2 { coverage, classes, matrix } => {
+                    let mut firsts: Vec<(u16, u16)> =
+                        (0..n).filter_map(|g| coverage.get(GlyphId(g)).map(|i| (i, g))).collect();
+                    firsts.sort();
+                    // the members of each second class, by glyph id
+                    let mut members: HashMap<u16, Vec<u16>> = HashMap::new();
+                    for g in 0..n {
+                        let c = classes.1.get(GlyphId(g));
+                        if c != 0 {
+                            members.entry(c).or_default().push(g);
+                        }
+                    }
+                    let mut class2: Vec<u16> = members.keys().copied().collect();
+                    class2.sort();
+                    for (_, first) in firsts {
+                        let c1 = classes.0.get(GlyphId(first));
+                        if c1 == 0 {
+                            continue;
+                        }
+                        for c2 in &class2 {
+                            // a class past the matrix is never looked at
+                            let Some((v1, _)) = matrix.get((c1, *c2)) else { continue };
+                            let v = v1.x_advance;
+                            for second in &members[c2] {
+                                if seen.insert((first, *second)) && v != 0 {
+                                    out.push((first, *second, v));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// whether `data` starts like an OpenType or TrueType font (or collection)
+pub fn is_font(data: &[u8]) -> bool {
+    matches!(data.get(..4), Some(b"OTTO") | Some(b"\0\x01\0\0") | Some(b"true") | Some(b"ttcf"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bounds(f: impl FnOnce(&mut Bounds)) -> (i64, i64, i64, i64) {
+        let mut b = Bounds { cur: (0.0, 0.0), b: None };
+        f(&mut b);
+        let (a, c, d, e) = b.b.unwrap();
+        (a.floor() as i64, c.floor() as i64, d.ceil() as i64, e.ceil() as i64)
+    }
+
+    #[test]
+    fn a_cubic_reaches_beyond_its_end_points() {
+        // a bowl from (0,0) to (100,0), its control points at -100: the
+        // curve's lowest point is at -75, not -100
+        let b = bounds(|b| {
+            b.move_to(0.0, 0.0);
+            b.curve_to(0.0, -100.0, 100.0, -100.0, 100.0, 0.0);
+        });
+        assert_eq!(b, (0, -75, 100, 0));
+    }
+
+    #[test]
+    fn a_quadratic_rounds_outwards() {
+        // apex at y = 50.5: rounded up to 51
+        let b = bounds(|b| {
+            b.move_to(0.0, 0.0);
+            b.quad_to(50.0, 101.0, 100.0, 0.0);
+        });
+        assert_eq!(b, (0, 0, 100, 51));
+    }
+
+    #[test]
+    fn recognizes_fonts() {
+        assert!(is_font(b"OTTO...."));
+        assert!(is_font(b"\0\x01\0\0...."));
+        assert!(is_font(b"ttcf...."));
+        assert!(!is_font(b"StartFontMetrics 2.0"));
+    }
+}

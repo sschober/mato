@@ -22,6 +22,7 @@ pub mod diagram;
 pub mod lint;
 pub mod log;
 pub mod opts;
+pub mod otf;
 pub mod parser;
 pub mod process;
 
