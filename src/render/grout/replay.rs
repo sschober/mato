@@ -33,9 +33,16 @@ pub fn lines(grout: &str) -> Vec<Line> {
             .and_then(|f| f.lookup_char(c).map(|i| f.glyphs[i].width))
             .map_or(0, |w| (f64::from(w) * f64::from(size) / 1000.0).round() as i32)
     };
+    // inside a diagram grout draws itself (`x X pdf: drawing` to
+    // `drawingend`): its labels are part of the picture
+    let mut in_drawing = false;
     for raw in grout.lines() {
         let mut l = raw;
         if l.is_empty() || l.starts_with('+') {
+            continue;
+        }
+        if in_drawing {
+            in_drawing = l != "x X pdf: drawingend";
             continue;
         }
         if let Some(rest) = l.strip_prefix('w') {
@@ -43,7 +50,8 @@ pub fn lines(grout: &str) -> Vec<Line> {
         }
         // an embedded PDF counts as a run of its own, by size (troff and
         // grout name the file differently)
-        if let Some(rest) = l.strip_prefix("x X pdf: pdfpic ") {
+        if let Some(rest) = l.strip_prefix("x X pdf: pdfpic ").or_else(|| l.strip_prefix("x X pdf: drawing ")) {
+            in_drawing = l.starts_with("x X pdf: drawing ");
             let size: Vec<&str> = rest.split_whitespace().filter(|w| w.ends_with('z')).collect();
             out.entry((page, v)).or_default().insert((h, format!("[pic:{}]", size.join("x"))));
             continue;

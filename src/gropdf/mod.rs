@@ -13,6 +13,7 @@ mod subset;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::path::PathBuf;
 
@@ -524,6 +525,82 @@ impl Transpiler {
         Ok(())
     }
 
+    /// mato's extension `x X pdf: path`: a shape from the current point,
+    /// its paint first (`f=R,G,B` fill, `s=R,G,B` stroke, 0 to 65535 as
+    /// troff's `mr`; `w=` line width, `d=ON,OFF` dash, `j=1` round
+    /// joins), then `M x y`, `L x y`, `C x1 y1 x2 y2 x y` and `Z` in
+    /// device units, y down
+    fn handle_path<'a>(&mut self, it: &mut impl Iterator<Item = &'a [u8]>) -> Res {
+        let p = self.cur_page.ok_or("StateError")?;
+        let unit = self.unit as f64;
+        let rgb = |v: &[u8]| -> Result<String, String> {
+            let n: Vec<&[u8]> = v.split(|&b| b == b',').collect();
+            let [r, g, b] = n[..] else { return err("MissingArgument") };
+            Ok(self.rgb(r, g, b)?.to_string())
+        };
+        let num = |v: &[u8]| -> Result<f64, String> { parse_i64(&lossy(v)).map(|n| n as f64 / unit).ok_or_else(|| "InvalidCharacter".to_string()) };
+        let (mut fill, mut stroke) = (None, None);
+        let mut paint = Vec::new();
+        let mut path = String::new();
+        let g = &self.doc.as_ref().ok_or("StateError")?.pages[p].graphics;
+        let (x0, y0) = (g.cur_x.as_f64(), g.cur_y.as_f64());
+        let mut args: Vec<&[u8]> = it.filter(|a| !a.is_empty()).collect();
+        args.reverse();
+        let xy = |args: &mut Vec<&[u8]>, path: &mut String| -> Res {
+            let x = num(args.pop().ok_or("MissingArgument")?)?;
+            let y = num(args.pop().ok_or("MissingArgument")?)?;
+            let _ = write!(path, "{:.3} {:.3} ", x0 + x, y0 - y);
+            Ok(())
+        };
+        while let Some(a) = args.pop() {
+            match a {
+                b"M" | b"L" => {
+                    xy(&mut args, &mut path)?;
+                    path.push_str(if a == b"M" { "m " } else { "l " });
+                }
+                b"C" => {
+                    for _ in 0..3 {
+                        xy(&mut args, &mut path)?;
+                    }
+                    path.push_str("c ");
+                }
+                b"Z" => path.push_str("h "),
+                _ if a.starts_with(b"f=") => fill = Some(rgb(&a[2..])?),
+                _ if a.starts_with(b"s=") => stroke = Some(rgb(&a[2..])?),
+                _ if a.starts_with(b"w=") => paint.push(format!("{:.3} w", num(&a[2..])?)),
+                _ if a.starts_with(b"d=") => {
+                    let n: Vec<&[u8]> = a[2..].split(|&b| b == b',').collect();
+                    let [on, off] = n[..] else { return err("MissingArgument") };
+                    paint.push(format!("[{:.3} {:.3}] 0 d", num(on)?, num(off)?));
+                }
+                b"j=1" => paint.push("1 j".into()),
+                _ => return err("InvalidCharacter"),
+            }
+        }
+        let op = match (&fill, &stroke) {
+            (Some(_), Some(_)) => "B",
+            (Some(_), None) => "f",
+            (None, Some(_)) => "S",
+            (None, None) => "n",
+        };
+        let mut ops = String::from("q ");
+        if let Some(c) = fill {
+            let _ = write!(ops, "{c} rg ");
+        }
+        if let Some(c) = stroke {
+            let _ = write!(ops, "{c} RG ");
+        }
+        for p in paint {
+            ops.push_str(&p);
+            ops.push(' ');
+        }
+        ops.push_str(&path);
+        ops.push_str(op);
+        ops.push_str(" Q");
+        self.doc()?.pages[p].graphics.raw(ops);
+        Ok(())
+    }
+
     fn handle_x(&mut self, line: &[u8]) -> Res {
         if line.len() <= 2 {
             return Ok(());
@@ -584,6 +661,22 @@ impl Transpiler {
                     };
                     if sub == b"pdfpic" {
                         self.handle_pdfpic(&mut it)?;
+                    } else if sub == b"path" {
+                        self.handle_path(&mut it)?;
+                    } else if sub == b"rotate" {
+                        // mato's extension: the text that follows turned
+                        // by an angle (degrees, counterclockwise) about
+                        // the current point; `rotate 0` ends it
+                        let p = self.cur_page.ok_or("StateError")?;
+                        let deg: f64 = lossy(it.next().ok_or("MissingArgument")?).parse().map_err(|_| "InvalidCharacter")?;
+                        let page = &mut self.doc.as_mut().ok_or("StateError")?.pages[p];
+                        let (x, y) = (page.graphics.cur_x, page.graphics.cur_y);
+                        page.text.new_line();
+                        page.text.rot = (deg != 0.0).then(|| {
+                            let r = deg.to_radians();
+                            (r.cos(), r.sin(), x, y)
+                        });
+                        page.text.flush_pos();
                     } else if sub.starts_with(b"mark") {
                         let rest = rest_of(line);
                         self.handle_mark(&lossy(sub), &rest);

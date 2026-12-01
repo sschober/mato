@@ -77,7 +77,7 @@ The block ends at a line of three backticks. The type after the opening
 fence is optional. The type `pikchr` (or `pic`) draws the block as a
 diagram with [Pikchr](https://pikchr.org/), a language in the spirit of pic:
 centered like an image, at Pikchr's scale and at most as wide as the line,
-labels in the text font, inline SVG in HTML. A block Pikchr cannot draw stays
+labels in the text font (`mono` ones in the code font), inline SVG in HTML. A block Pikchr cannot draw stays
 code, with a warning that points into it. The text inside other blocks is
 kept as it is, backticks included, in the code font, indented by the
 paragraph indent. Lines are not broken.

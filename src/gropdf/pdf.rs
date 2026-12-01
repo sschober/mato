@@ -172,6 +172,11 @@ impl Graphics {
         self.lines.push(format!("{c} rg"));
     }
 
+    /// content stream operators as they are (mato's `x X pdf: path`)
+    pub fn raw(&mut self, ops: String) {
+        self.lines.push(ops);
+    }
+
     /// a form at (x, y), its lower left corner, scaled from its box to the
     /// target size
     #[allow(clippy::too_many_arguments)]
@@ -199,6 +204,9 @@ pub struct Text {
     pub e: FixPoint,
     /// y, from the bottom of the page
     pub f: FixPoint,
+    /// text turned about a point (mato's `x X pdf: rotate`): cosine, sine
+    /// and the point; positions are measured along the turned baseline
+    pub rot: Option<(f64, f64, FixPoint, FixPoint)>,
 }
 
 fn append_escaped(buf: &mut Vec<u8>, s: &[u8]) {
@@ -219,7 +227,15 @@ impl Text {
 
     /// `Tm` at the current position, unless the last line is that already
     pub fn flush_pos(&mut self) {
-        let tm = format!("1 0 0 1 {} {} Tm", self.e, self.f).into_bytes();
+        let tm = match self.rot {
+            None => format!("1 0 0 1 {} {} Tm", self.e, self.f),
+            Some((c, s, x0, y0)) => {
+                let (dx, dy) = (self.e.as_f64() - x0.as_f64(), self.f.as_f64() - y0.as_f64());
+                let (x, y) = (x0.as_f64() + c * dx - s * dy, y0.as_f64() + s * dx + c * dy);
+                format!("{c:.6} {s:.6} {:.6} {c:.6} {x:.3} {y:.3} Tm", -s)
+            }
+        }
+        .into_bytes();
         if self.lines.last() != Some(&tm) {
             self.lines.push(tm);
         }

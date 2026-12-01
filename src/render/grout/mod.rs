@@ -221,11 +221,35 @@ enum Block {
     Need(i32),
 }
 
+/// what an image shows: a PDF file, or a diagram grout draws itself
+#[derive(Clone)]
+enum Pic {
+    File(String),
+    Drawing(std::rc::Rc<Drawn>),
+}
+
+/// a diagram as grout draws it, relative to its top left corner: the
+/// shapes as arguments of `x X pdf: path`, the labels as lines
+struct Drawn {
+    shapes: Vec<String>,
+    labels: Vec<DrawnLabel>,
+}
+
+struct DrawnLabel {
+    /// start and baseline
+    x: i32,
+    y: i32,
+    line: Line,
+    color: Option<para::Rgb>,
+    /// degrees counterclockwise about a point
+    rotate: Option<(f64, i32, i32)>,
+}
+
 /// an image as mom's PDF_IMAGE sets it (a float): `path` is None when
 /// the file cannot be embedded, which keeps the space but draws nothing
 #[derive(Clone)]
 struct Image {
-    path: Option<String>,
+    path: Option<Pic>,
     w: i32,
     h: i32,
     /// the caption, set as mom's LABEL (italic, a point smaller, grey)
@@ -571,6 +595,72 @@ impl<'a> Collector<'a> {
     /// an image node: the size in points (the parser's default is
     /// 100x100), the file as the image converter left it (SVG is PDF by
     /// now), the caption as a label line
+    /// a Pikchr drawing in grout's units at scale `k`: its shapes as
+    /// they are, its labels set in the document's fonts, at Pikchr's
+    /// label size (half a point per SVG unit), their middle (between
+    /// baseline and cap height) where Pikchr puts it
+    fn drawn(&mut self, d: &crate::diagram::Drawing, k: f64) -> Drawn {
+        use crate::diagram::{Anchor, Seg};
+        let f = k * f64::from(PT) / 2.0;
+        let u = |v: f64| (v * f).round() as i32;
+        let c16 = |(r, g, b): (u8, u8, u8)| format!("{},{},{}", u32::from(r) * 257, u32::from(g) * 257, u32::from(b) * 257);
+        let shapes = d
+            .shapes
+            .iter()
+            .map(|sh| {
+                let mut a = String::new();
+                if let Some(c) = sh.fill {
+                    let _ = write!(a, "f={} ", c16(c));
+                }
+                if let Some(st) = &sh.stroke {
+                    let _ = write!(a, "s={} w={} ", c16(st.color), u(st.width));
+                    if let Some((on, off)) = st.dash {
+                        let _ = write!(a, "d={},{} ", u(on), u(off));
+                    }
+                    if st.round {
+                        a.push_str("j=1 ");
+                    }
+                }
+                for seg in &sh.segs {
+                    let _ = match *seg {
+                        Seg::M(x, y) => write!(a, "M {} {} ", u(x), u(y)),
+                        Seg::L(x, y) => write!(a, "L {} {} ", u(x), u(y)),
+                        Seg::C(x1, y1, x2, y2, x, y) => write!(a, "C {} {} {} {} {} {} ", u(x1), u(y1), u(x2), u(y2), u(x), u(y)),
+                        Seg::Z => write!(a, "Z "),
+                    };
+                }
+                a.trim_end().to_string()
+            })
+            .collect();
+        let mut labels = Vec::new();
+        for l in &d.labels {
+            let size = (crate::diagram::LABEL_SIZE * l.scale * f).round() as i32;
+            let face = match (l.mono, l.bold, l.italic) {
+                (true, ..) => Face::Code,
+                (false, true, true) => Face::BI,
+                (false, true, false) => Face::B,
+                (false, false, true) => Face::I,
+                _ => Face::R,
+            };
+            // the code face at the size asked for, not the code size
+            let st = Style { size, ..self.style(face, size) };
+            let chars: Vec<InChar> = l.text.chars().map(InChar::Char).collect();
+            let Some(line) = self.r.plain_line(&chars, st) else { continue };
+            let font = self.r.fonts.get(st.font);
+            let cap = font.lookup_char('H').map_or(650, |i| font.glyphs[i].height);
+            let x = match l.anchor {
+                Anchor::Start => u(l.x),
+                Anchor::Middle => u(l.x) - line.width / 2,
+                Anchor::End => u(l.x) - line.width,
+            };
+            let y = u(l.y) + font::scale(cap, size) / 2;
+            let color = l.color.filter(|c| *c != (0, 0, 0)).map(|(r, g, b)| (u16::from(r) * 257, u16::from(g) * 257, u16::from(b) * 257));
+            let rotate = l.rotate.map(|(deg, cx, cy)| (-deg, u(cx), u(cy)));
+            labels.push(DrawnLabel { x, y, line, color, rotate });
+        }
+        Drawn { shapes, labels }
+    }
+
     fn image(&mut self, caption: &Tree, path: &Tree, size_spec: &Tree) -> Image {
         let text = |t: &Tree| {
             let mut v = Vec::new();
@@ -592,7 +682,7 @@ impl<'a> Collector<'a> {
             None
         } else {
             match std::fs::canonicalize(&file) {
-                Ok(p) => Some(p.to_string_lossy().into_owned()),
+                Ok(p) => Some(Pic::File(p.to_string_lossy().into_owned())),
                 Err(e) => {
                     self.warnings.push(format!("image {file}: {e}, space left empty"));
                     None
@@ -875,8 +965,8 @@ impl<'a> Collector<'a> {
                 let ll = f64::from(self.r.style.line_length()) / f64::from(PT);
                 let k = if w > ll { ll / w } else { 1.0 };
                 let (w, h) = ((w * k * f64::from(PT)).round() as i32, (h * k * f64::from(PT)).round() as i32);
-                let path = match crate::diagram::pdf(&crate::diagram::with_font(svg, &self.r.style.family)) {
-                    Ok(p) => Some(p.to_string_lossy().into_owned()),
+                let path = match crate::diagram::drawing(svg) {
+                    Ok(d) => Some(Pic::Drawing(std::rc::Rc::new(self.drawn(&d, k)))),
                     Err(e) => {
                         self.warnings.push(format!("diagram: {e}, space left empty"));
                         None
@@ -1003,7 +1093,7 @@ enum Mark {
     Line { y: i32, x: i32, line: Line, color: Option<(u16, u16, u16)> },
     Rule { y: i32, x: i32, len: i32, thickness: i32 },
     /// a PDF drawn with its top left corner at (x, y)
-    Image { y: i32, x: i32, w: i32, h: i32, path: String },
+    Image { y: i32, x: i32, w: i32, h: i32, path: Pic },
     /// a named destination at y and a bookmark to it
     Bookmark { y: i32, name: String, title: String, level: u8 },
 }
@@ -1729,8 +1819,26 @@ impl Renderer {
                         let _ = writeln!(o, "x X ps:exec [/Dest /{name} /View [/FitH -{y} u] /DEST pdfmark");
                         let _ = writeln!(o, "x X ps:exec [/Dest /{name} /Title ({title}) /Level {level} /OUT pdfmark");
                     }
-                    Mark::Image { y, x, w, h, path } => {
+                    Mark::Image { y, x, w, h, path: Pic::File(path) } => {
                         let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: pdfpic {path} -L {w}z {h}z\nn{} 0", s.leading);
+                    }
+                    Mark::Image { y, x, w: dw, h: dh, path: Pic::Drawing(d) } => {
+                        // `drawing` marks the extent for readers of the
+                        // grout (the bench); the PDF writer ignores it
+                        let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: drawing -L {dw}z {dh}z");
+                        for sh in &d.shapes {
+                            let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: path {sh}");
+                        }
+                        for l in &d.labels {
+                            if let Some((deg, cx, cy)) = l.rotate {
+                                let _ = writeln!(o, "V{}\nH{}\nx X pdf: rotate {deg:.3}", y + cy, x + cx);
+                            }
+                            w.line(&mut o, y + l.y, x + l.x, &l.line, l.color);
+                            if l.rotate.is_some() {
+                                let _ = writeln!(o, "x X pdf: rotate 0");
+                            }
+                        }
+                        let _ = writeln!(o, "x X pdf: drawingend\nn{} 0", s.leading);
                     }
                 }
             }
