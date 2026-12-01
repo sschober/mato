@@ -367,7 +367,17 @@ impl Renderer<'_> {
             // <span> is inline, never triggers this, and CSS `float`
             // computes an element's display to block regardless of its
             // tag either way, so it renders identically.
-            Tree::RightSidenote(b) => format!("<span class=\"sidenote\">{}</span>", self.render_inner(*b)),
+            // a color at the start of a note colors it, as in the PDF
+            Tree::RightSidenote(b) => {
+                let content = self.render_inner(*b);
+                match content.strip_prefix(".COLOR ").and_then(|rest| rest.split_once('\n')) {
+                    Some((name, text)) => format!(
+                        "<span class=\"sidenote\" style=\"color:var(--mato-{})\">{text}</span>",
+                        escape_attr(name)
+                    ),
+                    None => format!("<span class=\"sidenote\">{content}</span>"),
+                }
+            }
             Tree::HyperRef(text, url) => {
                 let url_str = self.render_inner(*url);
                 format!(
@@ -702,12 +712,36 @@ impl Renderer<'_> {
 
 impl Render for Renderer<'_> {
     fn render(&mut self, exp: Tree) -> String {
-        self.render_inner(exp)
+        strip_color_markers(&self.render_inner(exp))
     }
+}
+
+/// the page without the `.COLOR name` markers no chapter mark or note took
+/// up (a color anywhere else colors nothing in HTML; matolint warns)
+fn strip_color_markers(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find(".COLOR ") {
+        let after = &rest[i + 7..];
+        let name_len = after.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).unwrap_or(after.len());
+        if name_len > 0 && after[name_len..].starts_with('\n') {
+            out.push_str(&rest[..i]);
+            rest = &after[name_len + 1..];
+        } else {
+            out.push_str(&rest[..i + 7]);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stray_color_markers_go() {
+        assert_eq!(super::strip_color_markers("<p>.COLOR mato_dark_blue\nd</p> .COLOR x"), "<p>d</p> .COLOR x");
+    }
     #[test]
     fn code_gets_its_characters_back() {
         assert_eq!(super::unescape_groff("a\\\\b \\[ha](x)\n\\&.PP \\[ga]"), "a\\b ^(x)\n.PP `");

@@ -52,7 +52,7 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
         diags.push(Diagnostic {
             line,
             col,
-            message: format!("color '\\{{{name}}}' only works at the start of a chapter mark '>>(\\{{{name}}}X)'"),
+            message: format!("color '\\{{{name}}}' only works at the start of a chapter mark '>>(\\{{{name}}}X)' or a margin note '>(\\{{{name}}}…)'"),
         });
     }
     diags
@@ -87,10 +87,10 @@ impl Walk {
                     }
                 }
             }
-            Tree::ChapterMark(b) => self.walk(b, true),
+            Tree::ChapterMark(b) | Tree::RightSidenote(b) => self.walk(b, true),
             Tree::CodeBlock(kind, b) if crate::diagram::is_diagram(kind) => self.diagrams.push(crate::diagram::code_source(b)),
             Tree::Document(_, b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
-            | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::List(b, _)
+            | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) => self.walk(b, in_mark),
             Tree::Cat(a, b) | Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => {
                 self.walk(a, in_mark);

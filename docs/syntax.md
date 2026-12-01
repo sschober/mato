@@ -154,7 +154,7 @@ leaves these lines out, and `matofmt` keeps them.
 | `"quoted"` | typographic quotes | |
 | `--` / `---` | en dash – / em dash — | |
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
-| `>(margin note)` | note in the right margin | a space after the closing `)` is dropped |
+| `>(margin note)` | note in the right margin | a space after the closing `)` is dropped; a `\{color}` at its start colors it |
 | `%Initial` | drop cap, two lines deep | only at the start of a line; `%%I` makes it three lines deep |
 | `[text](https://…)` | link | the URL may contain balanced parentheses; a clickable PDF link in the link color |
 | `[text](#name)` | internal link | to a heading with the anchor `/name/` |
@@ -183,7 +183,7 @@ entry.md:12:7: warning: unclosed italic '_', taken as text
 `matolint` also checks the finished document:
 
 - links to an `#anchor` that no heading defines
-- a `\{color}` outside a chapter mark (it only works there)
+- a `\{color}` outside a chapter mark or margin note (it only works at their start)
 - a `---` line that is not a meta data block
 - a `%` drop cap that is not followed by a letter
 

@@ -958,6 +958,18 @@ impl<'a> Collector<'a> {
                     b.link = outer_link;
                 }
             }
+            // a color colors what follows, as mom's .COLOR does: in a
+            // margin note to its end (mom sets the note in an environment
+            // of its own)
+            Tree::Color(c) => {
+                let mut v = Vec::new();
+                plain(c, &mut v, &mut None);
+                let name: String = v.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect();
+                match self.r.style.color(name.trim()) {
+                    Some(rgb) => self.color = Some(rgb),
+                    None => self.warnings.push(format!("unknown color {}", name.trim())),
+                }
+            }
             other => {
                 let name = format!("{other:?}");
                 let name = name.split('(').next().unwrap_or("?");
@@ -1956,6 +1968,18 @@ mod tests {
         let (c0, c1) = (out.find("mr 0 19660 58982\n").expect(&out), out.find("\nmd\n").expect(&out));
         let colored = &out[c0..c1];
         assert!(colored.contains("tgr") && !colored.contains("tS") && !colored.contains("tno"), "{out}");
+    }
+
+    #[test]
+    fn a_color_at_the_start_of_a_margin_note_colors_it() {
+        let Some(mut r) = diary() else { return };
+        let note = Tree::RightSidenote(Box::new(cat(Tree::Color(lit("red")), *lit("blue"))));
+        let tree = cat(cat(*lit("Text "), note), *lit(" more."));
+        let out = r.typeset(&tree);
+        let c0 = out.find("mr 65535 0 0\n").expect(&out);
+        let colored = &out[c0..];
+        let end = colored.find("\nmd\n").map_or(colored.len(), |e| e);
+        assert!(colored[..end].contains("tblue") && !colored[..end].contains("tmore"), "{out}");
     }
 
     #[test]
