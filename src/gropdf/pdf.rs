@@ -209,12 +209,27 @@ pub struct Text {
     pub rot: Option<(f64, f64, FixPoint, FixPoint)>,
 }
 
+/// the width of a word in a font's widths by code
+#[must_use]
+pub fn advance(s: &[u8], widths: &[u64; 257], size_mpt: u64, unit: u64) -> FixPoint {
+    let mut len = FixPoint::default();
+    for &c in s {
+        len = len.add(FixPoint::from(widths[c as usize] * size_mpt, unit * unit));
+    }
+    len
+}
+
+/// a literal string's bytes: a reader takes an end of line in it (CR,
+/// LF or both) for one LF, so CR and LF are written as escapes; a CID
+/// font's two-byte codes have them, Ghostscript drew glyph 13 as 10
 fn append_escaped(buf: &mut Vec<u8>, s: &[u8]) {
     for &c in s {
-        if matches!(c, b'(' | b')' | b'\\') {
-            buf.push(b'\\');
+        match c {
+            b'(' | b')' | b'\\' => buf.extend_from_slice(&[b'\\', c]),
+            b'\r' => buf.extend_from_slice(b"\\r"),
+            b'\n' => buf.extend_from_slice(b"\\n"),
+            _ => buf.push(c),
         }
-        buf.push(c);
     }
 }
 
@@ -278,16 +293,26 @@ impl Text {
 
     /// a word, moving on by its width (`widths` in thousandths of an em)
     pub fn add_word(&mut self, s: &[u8], widths: &[u64; 257], size_mpt: u64, unit: u64) {
+        let len = advance(s, widths, size_mpt, unit);
+        self.add_glyphs(s, len);
+    }
+
+    /// glyphs as they go into the string (a CID font's two bytes each),
+    /// moving on by `len`
+    pub fn add_glyphs(&mut self, s: &[u8], len: FixPoint) {
         self.cur_line.extend_from_slice(s);
-        let mut len = FixPoint::default();
-        for &c in s {
-            len = len.add(FixPoint::from(widths[c as usize] * size_mpt, unit * unit));
-        }
         self.e = self.e.add(len);
     }
 
     /// a word with `tracking` units after every glyph, as a `TJ` array
     pub fn add_word_tracked(&mut self, s: &[u8], widths: &[u64; 257], size_mpt: u64, unit: u64, tracking: u64) {
+        let glyphs: Vec<(Vec<u8>, u64)> = s.iter().map(|&c| (vec![c], widths[c as usize])).collect();
+        self.add_glyphs_tracked(&glyphs, size_mpt, unit, tracking);
+    }
+
+    /// glyphs (their bytes in the string, their widths in thousandths of
+    /// an em) with `tracking` units after every one, as a `TJ` array
+    pub fn add_glyphs_tracked(&mut self, s: &[(Vec<u8>, u64)], size_mpt: u64, unit: u64, tracking: u64) {
         if s.is_empty() {
             return;
         }
@@ -297,11 +322,11 @@ impl Text {
         let kern = (-(tracking as i64) * unit as i64).checked_div(size_mpt as i64).unwrap_or(0);
         let mut buf = vec![b'['];
         let mut len = FixPoint::default();
-        for &c in s {
+        for (c, w) in s {
             buf.push(b'(');
-            append_escaped(&mut buf, &[c]);
+            append_escaped(&mut buf, c);
             buf.extend_from_slice(format!(") {kern} ").as_bytes());
-            len = len.add(FixPoint::from(widths[c as usize] * size_mpt, unit * unit));
+            len = len.add(FixPoint::from(w * size_mpt, unit * unit));
             len = len.add(FixPoint::from(tracking, unit));
         }
         buf.extend_from_slice(b"] TJ");
@@ -353,6 +378,24 @@ pub struct Page {
     pub annots: Vec<usize>,
     pub x: u64,
     pub y: u64,
+}
+
+/// what `finish_cid_font` writes
+pub struct CidFont {
+    /// with its subset tag
+    pub base_font: String,
+    pub cff: bool,
+    /// the bare CFF table, or the whole TrueType font
+    pub data: Vec<u8>,
+    pub bbox: [i64; 4],
+    pub italic_angle: i64,
+    pub ascent: i64,
+    pub descent: i64,
+    pub cap_height: i64,
+    pub flags: u32,
+    /// the contents of /W
+    pub widths: String,
+    pub to_unicode: Option<String>,
 }
 
 pub struct Font {
@@ -496,6 +539,51 @@ impl Document {
             def.push(']');
         }
         self.fonts[font].def = def;
+    }
+
+    /// a font to be a CID font: its dictionary is written by
+    /// `finish_cid_font` once the glyphs it needs are known
+    pub fn add_cid_font(&mut self) -> usize {
+        self.add_font(String::new())
+    }
+
+    /// a CID font's program, descriptor and descendant font, and its
+    /// Type 0 dictionary (Identity-H: a glyph is two bytes, its number)
+    pub fn finish_cid_font(&mut self, font: usize, p: &CidFont) {
+        let packed = compress(&p.data);
+        let extra = if p.cff { "/Subtype /CIDFontType0C".to_string() } else { format!("/Length1 {}", p.data.len()) };
+        let file = self.add_raw(format!("/Filter /FlateDecode\n/Length {}\n{extra}", packed.len()).into_bytes(), Some(packed));
+        let b = p.bbox;
+        let stem = if p.flags & 1 != 0 { 100 } else { 80 };
+        let desc = self.add_raw(
+            format!(
+                "/Type /FontDescriptor\n/FontName /{}\n/Flags {}\n/FontBBox [{} {} {} {}]\n/ItalicAngle {}\n/Ascent {}\n/Descent {}\n/CapHeight {}\n/StemV {stem}\n/{} {file} 0 R",
+                p.base_font, p.flags, b[0], b[1], b[2], b[3], p.italic_angle, p.ascent, p.descent, p.cap_height,
+                if p.cff { "FontFile3" } else { "FontFile2" }
+            )
+            .into_bytes(),
+            None,
+        );
+        let cid = self.add_raw(
+            format!(
+                "/Type /Font\n/Subtype /{}\n/BaseFont /{}\n/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>\n/FontDescriptor {desc} 0 R\n/W [{}]{}",
+                if p.cff { "CIDFontType0" } else { "CIDFontType2" },
+                p.base_font,
+                p.widths,
+                if p.cff { "" } else { "\n/CIDToGIDMap /Identity" }
+            )
+            .into_bytes(),
+            None,
+        );
+        let mut def = format!("/Subtype /Type0\n/BaseFont /{}\n/Encoding /Identity-H\n/DescendantFonts [{cid} 0 R]", p.base_font);
+        if let Some(cmap) = &p.to_unicode {
+            let packed = compress(cmap.as_bytes());
+            let tu = self.add_raw(format!("/Filter /FlateDecode\n/Length {}", packed.len()).into_bytes(), Some(packed));
+            let _ = write!(def, "\n/ToUnicode {tu} 0 R");
+        }
+        self.fonts[font].def = def;
+        // CFF in a CID font: PDF 1.3
+        self.require_version(if p.cff { (1, 3) } else { (1, 2) });
     }
 
     pub fn set_to_unicode(&mut self, font: usize, obj_num: usize) {
@@ -711,5 +799,9 @@ mod tests {
         t.add_without_move(b"a (b c\\ d");
         t.new_line();
         assert_eq!(t.lines[0], b"(a \\(b c\\\\ d) Tj");
+        // a CID font's glyphs 13 and 10: escapes, not ends of line
+        t.add_without_move(&[0, 13, 0, 10]);
+        t.new_line();
+        assert_eq!(t.lines[1], b"(\0\\r\0\\n) Tj");
     }
 }

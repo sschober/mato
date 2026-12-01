@@ -367,6 +367,7 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
             let italic = suffix.ends_with('I');
             let dest = fonts.join(&groff);
             let pfa = fonts.join(format!("{groff}.pfa"));
+            let (otf_path, gid_path) = (fonts.join(format!("{groff}.otf")), fonts.join(format!("{groff}.gid")));
             // a broken symlink (a font file removed since) makes open() fail
             for p in [&dest, &pfa] {
                 if p.is_symlink() && !p.exists() {
@@ -378,8 +379,9 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
                     log(format!("  {groff} already installed, skipping (--reinstall to make it again)"));
                     continue;
                 }
-                let _ = fs::remove_file(&dest);
-                let _ = fs::remove_file(&pfa);
+                for p in [&dest, &pfa, &otf_path, &gid_path] {
+                    let _ = fs::remove_file(p);
+                }
             }
             let spec = if *index > 0 || path.extension().is_some_and(|e| e == "ttc") {
                 format!("{}({index})", path.display())
@@ -400,6 +402,7 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
                 }
             };
             let type1 = crate::type1::pfa(&bytes, *index, subset.as_ref())?;
+            let (otf_font, gid_map) = otf::opentype(&bytes, *index, subset.as_ref())?;
             let opt = Options {
                 encoding: Some((enc.clone(), enc_path.display().to_string())),
                 italic: Some(if italic { fam.italic_italic } else { fam.italic_upright }),
@@ -424,6 +427,9 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
             let desc = convert(&afm, &map, &groff, &header, &Desc::default(), &opt, &tables, &mut |_| {});
             fs::write(&pfa, type1).map_err(|e| format!("{}: {e}", pfa.display()))?;
             log(format!("    installed {}", pfa.display()));
+            fs::write(&otf_path, otf_font).map_err(|e| format!("{}: {e}", otf_path.display()))?;
+            fs::write(&gid_path, gid_map).map_err(|e| format!("{}: {e}", gid_path.display()))?;
+            log(format!("    installed {} and {}", otf_path.display(), gid_path.display()));
             fs::write(&dest, &desc).map_err(|e| format!("{}: {e}", dest.display()))?;
             log(format!("    installed {}", dest.display()));
             if let Some(ps) = desc.lines().find_map(|l| l.strip_prefix("internalname ")) {
@@ -453,6 +459,17 @@ fn grenze_aliases(fonts: &Path, log: &mut dyn FnMut(String)) -> Result<(), Strin
             + if text.ends_with('\n') { "\n" } else { "" };
         fs::write(fonts.join("GrenzeGothisch"), alias).map_err(|e| format!("GrenzeGothisch: {e}"))?;
         log("  installed alias GrenzeGothisch -> GrenzeGothischR".into());
+        // and its OpenType file, by the same name
+        for ext in ["otf", "gid"] {
+            let (target, link) = (format!("GrenzeGothischR.{ext}"), fonts.join(format!("GrenzeGothisch.{ext}")));
+            if fonts.join(&target).exists() {
+                let _ = fs::remove_file(&link);
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&target, &link).map_err(|e| format!("{}: {e}", link.display()))?;
+                #[cfg(not(unix))]
+                fs::copy(fonts.join(&target), &link).map_err(|e| format!("{}: {e}", link.display()))?;
+            }
+        }
     }
     if fonts.join("GrenzeGothischR.pfa").exists() {
         let link = fonts.join("GrenzeGotisch-Regular.pfa");

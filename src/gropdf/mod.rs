@@ -123,6 +123,19 @@ struct OverflowSlot {
     enc: FontEncoding,
 }
 
+/// a CID font as the document uses it
+struct CidState {
+    otf: fonts::OtfFont,
+    /// the font's glyph numbers to those of the subset, which are the
+    /// CIDs in the text
+    remap: subsetter::GlyphRemapper,
+    /// by CID: width (thousandths of an em) and text (UTF-16BE, hex)
+    widths: std::collections::BTreeMap<u16, u64>,
+    text: std::collections::BTreeMap<u16, String>,
+    /// glyph names the font does not have, warned about once
+    missing: HashSet<String>,
+}
+
 struct Transpiler {
     dirs: FontDirs,
     log: Log,
@@ -149,6 +162,13 @@ struct Transpiler {
     font_names: HashMap<usize, String>,
     overflow: HashMap<usize, Vec<OverflowSlot>>,
     overflow_names: HashMap<usize, HashMap<String, (usize, u8)>>,
+
+    /// by document font: the CID fonts, made from `matofont`'s OpenType
+    /// files; glyphs get their numbers as they are first used
+    cid: HashMap<usize, CidState>,
+    /// `MATO_PDF_TYPE1`: embed the Type 1 files even when there are
+    /// OpenType ones
+    type1_only: bool,
 
     doc: Option<Document>,
     cur_page: Option<usize>,
@@ -191,6 +211,8 @@ impl Transpiler {
             font_names: HashMap::new(),
             overflow: HashMap::new(),
             overflow_names: HashMap::new(),
+            cid: HashMap::new(),
+            type1_only: std::env::var_os("MATO_PDF_TYPE1").is_some(),
             doc: None,
             cur_page: None,
             actual_open: false,
@@ -423,6 +445,19 @@ impl Transpiler {
                 if let Ok(enc) = self.dirs.encoding(&name) {
                     doc.set_font_encoding(doc_font, std.ps_name(), &fonts::encoding_to_diffs(&enc), None);
                 }
+            } else if let Some(otf) = (!self.type1_only).then(|| self.dirs.find_opentype(&name, &self.log)).flatten() {
+                self.log.dbg(format_args!("{}: embedding OpenType font {} for groff font {name}\n", self.line_num, otf.font_name));
+                let maps = self.dirs.font_maps(&name).unwrap_or_else(|_| fonts::FontMaps::empty());
+                widths_read = self.dirs.glyph_map(&name).ok();
+                let doc = self.doc.as_mut().expect("document");
+                doc_font = doc.add_cid_font();
+                let remap = subsetter::GlyphRemapper::new();
+                self.cid.insert(doc_font, CidState { otf, remap, widths: Default::default(), text: Default::default(), missing: HashSet::new() });
+                self.encodings.insert(doc_font, maps.encoding);
+                self.name_maps.insert(num, maps.name_map);
+                self.high_glyphs.insert(num, maps.high_glyphs);
+                self.high_widths.insert(num, maps.high_widths);
+                self.unicode.insert(num, maps.unicode);
             } else if let Some(fd) = self.dirs.find_type1(&name, &self.log) {
                 self.log.dbg(format_args!("{}: embedding Type1 font {} for groff font {name}\n", self.line_num, fd.font_name));
                 let maps = self.dirs.font_maps(&name).unwrap_or_else(|_| fonts::FontMaps::empty());
@@ -784,6 +819,50 @@ impl Transpiler {
         Some((slot, code))
     }
 
+    /// the CID font of grout font `num`, if it is one
+    fn cid_font(&self, num: usize) -> Option<usize> {
+        self.doc_font_map.get(&num).copied().filter(|f| self.cid.contains_key(f))
+    }
+
+    /// a glyph of a CID font by its PostScript name: its two bytes
+    fn cid_glyph(&mut self, num: usize, font: usize, name: &str, width: u64) -> [u8; 2] {
+        let line = self.line_num;
+        let st = self.cid.get_mut(&font).expect("cid font");
+        let old = match st.otf.gids.get(name) {
+            Some(&g) => g,
+            None => {
+                if st.missing.insert(name.to_string()) {
+                    self.log.warn(format_args!("{line}: warning: {} has no glyph {name}\n", st.otf.font_name));
+                }
+                0
+            }
+        };
+        let new = st.remap.remap(old);
+        st.widths.entry(new).or_insert(width);
+        if !st.text.contains_key(&new) {
+            if let Some(t) = self.unicode.get(&num).and_then(|u| fonts::glyph_text(u, name)) {
+                st.text.insert(new, t);
+            }
+        }
+        new.to_be_bytes()
+    }
+
+    /// the PostScript name of code `b` in a font's encoding
+    fn code_name(&self, font: usize, b: u8) -> Option<String> {
+        self.encodings.get(&font).and_then(|e| e[b as usize].clone()).or_else(|| fonts::glyph_name_for_byte(b).map(str::to_string))
+    }
+
+    /// a word of codes in CID font `font` as glyphs: their bytes and widths
+    fn cid_word(&mut self, num: usize, font: usize, codes: &[u8], w: &GlyphMap) -> Vec<(Vec<u8>, u64)> {
+        codes
+            .iter()
+            .map(|&b| {
+                let name = self.code_name(font, b).unwrap_or_else(|| ".notdef".into());
+                (self.cid_glyph(num, font, &name, w[b as usize]).to_vec(), w[b as usize])
+            })
+            .collect()
+    }
+
     fn track_bytes(&mut self, bytes: &[u8]) {
         let Some(num) = self.cur_font else { return };
         let Some(f) = self.doc_font_map.get(&num) else { return };
@@ -879,6 +958,27 @@ impl Transpiler {
             .and_then(|m| m.get(&name).or_else(|| uni.and_then(|u| m.get(u))))
             .copied()
             .or_else(|| static_glyph_code(&name));
+        // a CID font: the glyph by its PostScript name, whatever its code
+        if let Some((num, font)) = self.cur_font.and_then(|f| Some((f, self.cid_font(f)?))) {
+            let found = match code {
+                Some(c) => self.code_name(font, c).map(|n| (n, self.widths.get(&num).map_or(0, |w| w[c as usize]))),
+                None => {
+                    let high = self.high_glyphs.get(&num);
+                    let ps = high.and_then(|h| h.get(&name).or_else(|| uni.and_then(|u| h.get(u)))).cloned();
+                    ps.map(|ps| {
+                        let w = self.high_widths.get(&num).and_then(|m| m.get(&ps)).copied().unwrap_or(0);
+                        (ps, w)
+                    })
+                }
+            };
+            if let Some((ps, w)) = found {
+                let b = self.cid_glyph(num, font, &ps, w);
+                self.text()?.add_without_move(&b);
+                return Ok(());
+            }
+            self.log.warn(format_args!("{}: warning: unhandled glyph name: {name}\n", self.line_num));
+            return Ok(());
+        }
         if let Some(code) = code {
             self.track_bytes(&[code]);
             // C does not move: an `h` follows
@@ -941,12 +1041,16 @@ impl Transpiler {
                 self.track_bytes(arg);
                 self.mark_glyph();
                 let (size, unit) = (self.size_mpt, self.unit);
+                let cid = self.cid_font(f).map(|font| self.cid_word(f, font, arg, &w));
                 let t = self.text()?;
                 // every word at a position of its own, not after the last
                 // in the font's widths
                 t.new_line();
                 t.flush_pos();
-                t.add_word(arg, &w, size, unit);
+                match cid {
+                    Some(g) => t.add_glyphs(&g.into_iter().flat_map(|(b, _)| b).collect::<Vec<u8>>(), pdf::advance(arg, &w, size, unit)),
+                    None => t.add_word(arg, &w, size, unit),
+                }
                 Ok(())
             }
             b'u' => {
@@ -966,11 +1070,13 @@ impl Transpiler {
                 self.track_bytes(word);
                 self.mark_glyph();
                 let (size, unit) = (self.size_mpt, self.unit);
+                let cid = self.cid_font(f).map(|font| self.cid_word(f, font, word, &w));
                 let t = self.text()?;
-                if tracking == 0 {
-                    t.add_word(word, &w, size, unit);
-                } else {
-                    t.add_word_tracked(word, &w, size, unit, tracking);
+                match (cid, tracking) {
+                    (Some(g), 0) => t.add_glyphs(&g.into_iter().flat_map(|(b, _)| b).collect::<Vec<u8>>(), pdf::advance(word, &w, size, unit)),
+                    (Some(g), _) => t.add_glyphs_tracked(&g, size, unit, tracking),
+                    (None, 0) => t.add_word(word, &w, size, unit),
+                    (None, _) => t.add_word_tracked(word, &w, size, unit, tracking),
                 }
                 Ok(())
             }
@@ -1098,6 +1204,61 @@ impl Transpiler {
                 ff.length3 = sub.length3;
             }
         }
+        // each CID font with the glyphs used, numbered as first used
+        let mut cids: Vec<usize> = self.cid.keys().copied().collect();
+        cids.sort_unstable();
+        for font in cids {
+            let st = &self.cid[&font];
+            let sub = subsetter::subset(&st.otf.data, st.otf.index, &st.remap).map_err(|e| format!("subsetting {}: {e:?}", st.otf.font_name))?;
+            let data = if st.otf.cff {
+                let face = ttf_parser::RawFace::parse(&sub, 0).map_err(|e| format!("{}: {e}", st.otf.font_name))?;
+                face.table(ttf_parser::Tag::from_bytes(b"CFF ")).ok_or("subset without CFF table")?.to_vec()
+            } else {
+                sub
+            };
+            // the subset's tag: six letters from the glyphs it has
+            let mut h = st.otf.font_name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+            for g in st.remap.remapped_gids() {
+                for b in g.to_be_bytes() {
+                    h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+            let tag: String = (0..6).map(|i| char::from(b'A' + ((h >> (i * 5)) % 26) as u8)).collect();
+            let mut widths = String::new();
+            for (g, w) in &st.widths {
+                let _ = write!(widths, "{g} [{w}] ");
+            }
+            let mut entries = String::new();
+            let pairs: Vec<(&u16, &String)> = st.text.iter().collect();
+            for chunk in pairs.chunks(100) {
+                let _ = writeln!(entries, "{} beginbfchar", chunk.len());
+                for (g, t) in chunk {
+                    let _ = writeln!(entries, "<{g:04X}> <{t}>");
+                }
+                entries.push_str("endbfchar\n");
+            }
+            let to_unicode = (!pairs.is_empty()).then(|| format!(
+                "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n{entries}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend"
+            ));
+            let o = &st.otf;
+            let p = pdf::CidFont {
+                base_font: format!("{tag}+{}", o.font_name),
+                cff: o.cff,
+                data,
+                bbox: o.bbox,
+                italic_angle: o.italic_angle,
+                // as for the Type 1 fonts: from the bounding box (the
+                // font's own ascender and descender are line spacing;
+                // text extraction groups lines by these)
+                ascent: if o.bbox[3] > 0 { o.bbox[3] } else { o.ascent },
+                descent: if o.bbox[1] < 0 { o.bbox[1] } else { o.descent },
+                cap_height: o.cap_height,
+                flags: o.flags,
+                widths: widths.trim_end().to_string(),
+                to_unicode,
+            };
+            self.doc.as_mut().expect("document").finish_cid_font(font, &p);
+        }
         self.finish_navigation();
         Ok(self.doc.as_ref().expect("document").write())
     }
@@ -1167,6 +1328,40 @@ mod tests {
         assert!(pdf.is_ok());
         // a tracked word at type size 0
         let _ = run("x T pdf\nx res 72000 1 1\nx init\np1\nx font 5 TR\nf5\ns0\nH72000\nu100 hello\nn12000 0\nx stop\n");
+    }
+
+    /// a font with `matofont`'s OpenType file goes in as a CID font;
+    /// needs Alegreya and its installed description (else skipped)
+    #[test]
+    fn an_opentype_font_is_a_cid_font() {
+        let otf = std::path::Path::new("/usr/share/fonts/OTF/Alegreya-Regular.otf");
+        let desc = crate::data::dirs().into_iter().map(|d| d.join("devpdf/AlegreyaR")).find(|p| p.exists());
+        let (Ok(data), Some(desc)) = (std::fs::read(otf), desc) else {
+            eprintln!("skipped: no Alegreya");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mato-cid-test-{}", std::process::id()));
+        let dev = dir.join("devpdf");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::copy(desc, dev.join("AlegreyaR")).unwrap();
+        let (font, map) = crate::otf::opentype(&data, 0, None).unwrap();
+        std::fs::write(dev.join("AlegreyaR.otf"), font).unwrap();
+        std::fs::write(dev.join("AlegreyaR.gid"), map).unwrap();
+        let grout = b"x T pdf\nx res 72000 1 1\nx init\np1\nx font 1 AlegreyaR\nf1\ns10000\nV100000\nH72000\ntHamburg\nh1000\nCfi\nh5000\nu100 Ende\nn12000 0\nx trailer\nV792000\nx stop\n";
+        let log = Log::recording();
+        let pdf = grout_to_pdf(grout, &Options { font_dirs: vec![dir.clone()], log: log.clone() }).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = String::from_utf8_lossy(&pdf);
+        assert!(s.starts_with("%PDF-1.3"), "{}", &s[..20]);
+        for want in ["/Subtype /Type0", "/Encoding /Identity-H", "/Subtype /CIDFontType0\n", "/Subtype /CIDFontType0C", "/ToUnicode", "+Alegreya-Regular"] {
+            assert!(s.contains(want), "no {want}");
+        }
+        assert!(!s.contains("/Subtype /Type1"));
+        assert!(log.messages().is_empty(), "{}", log.messages());
+        // H a m b u r g, the ligature, E n d e: twelve glyphs, numbered as
+        // first used, after .notdef
+        let w = s.split("/W [").nth(1).unwrap().split("]\n").next().unwrap();
+        assert!(w.starts_with("1 [") && w.contains(" 12 [") && !w.contains(" 13 ["), "{w}");
     }
 
     #[test]

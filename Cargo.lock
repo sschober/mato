@@ -460,6 +460,7 @@ dependencies = [
  "libz-sys",
  "memchr",
  "pikchr-rs",
+ "subsetter",
  "svg2pdf",
  "ttf-parser",
 ]

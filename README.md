@@ -108,7 +108,8 @@ If something is missing, run `matofont install`.
 from mato's own data directory, not from groff:
 `$MATO_DATA_DIR`, else `$XDG_DATA_HOME/mato` (`~/.local/share/mato`),
 then `/usr/local/share/mato` and `/usr/share/mato`. It holds `devpdf/`
-(groff font descriptions, Type1 `.pfa` files, `download`) and `hyphen/`
+(groff font descriptions, the OpenType fonts the PDF writer embeds with
+their `.gid` maps, Type1 `.pfa` files, `download`) and `hyphen/`
 (`hyphen.den`, `hyphen.en`, ...). For a comparison with groff, pass it
 to groff with `-F` and `-M`, and to `matogropdf` with `-F` (as
 `docs/site/build.sh` and `tests/bench/freeze.sh` do).
@@ -119,8 +120,14 @@ to groff with `-F` and `-M`, and to `matogropdf` with `-F` (as
 `matofont` reads each font's metrics from the OpenType or TrueType file
 itself and writes the font description, line for line what fontforge's
 AFM file and groff's `afmtodit` made of it (its tables are in
-[data/afm/](data/afm/)). With `--pfa` it also writes the Type1 outlines
-the PDF writer embeds (CFF curves as they are, TrueType's quadratic ones made
+[data/afm/](data/afm/)). Next to each description it puts the font the
+PDF writer embeds: a CFF font whole, a TrueType font cut down to the
+glyphs the description keeps (`X.otf`), with a map of glyph names to
+glyph numbers and the values of the PDF font descriptor (`X.gid`). The
+PDF writer cuts it down to the glyphs a document uses and embeds it as a
+CID font (Type 0, Identity-H, hints and all); `MATO_PDF_TYPE1=1` makes it
+take the Type1 files instead, for a comparison. With `--pfa` `matofont`
+writes those Type1 outlines (CFF curves as they are, TrueType's quadratic ones made
 cubic, no hints, repeated contours as subroutines; see `src/type1.rs`), so
 no fontforge is needed, and `--faces` finds a face in a collection, so
 no other tool either. `--unicode` keeps only some Unicode ranges: it

@@ -18,6 +18,7 @@
 //!   first glyph come in the reverse order they were found, the first
 //!   glyphs in the order of the glyphs above
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 
 use ttf_parser::{gpos, Face, GlyphId, OutlineBuilder, Tag};
 
@@ -577,4 +578,57 @@ mod tests {
         assert!(is_font(b"ttcf...."));
         assert!(!is_font(b"StartFontMetrics 2.0"));
     }
+}
+
+/// the font file the PDF writer embeds, for a face: a TrueType font cut
+/// down with `subsetter` to the glyphs a font description keeps
+/// (`kept_glyphs`), in their order, a CFF font whole; and a map (`X.gid`)
+/// of the PDF descriptor's values and each glyph's name to its number in
+/// that file. The PDF writer cuts it down
+/// again to the glyphs a document uses and embeds it as a CID font.
+pub fn opentype(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<(Vec<u8>, String), String> {
+    let face = Face::parse(data, index).map_err(|e| format!("cannot parse the font: {e}"))?;
+    let n = face.number_of_glyphs();
+    let mut keep: Vec<u16> = match kept_glyphs(&face, subset) {
+        Some(set) => set.into_iter().collect(),
+        None => (0..n).collect(),
+    };
+    keep.push(0);
+    keep.sort_unstable();
+    keep.dedup();
+    let cff = face.raw_face().table(Tag::from_bytes(b"CFF ")).is_some();
+    // a CFF font as it is: the fonts are small (Alegreya's four faces
+    // 1.9 MB), and the PDF writer then cuts it down once; Iosevka's
+    // TrueType faces are 12 MB each and are cut down here first
+    let remapper = subsetter::GlyphRemapper::new_from_glyphs_sorted(&keep);
+    let (font, index_out) = if cff {
+        (data.to_vec(), index)
+    } else {
+        (subsetter::subset(data, index, &remapper).map_err(|e| format!("cannot subset the font: {e:?}"))?, 0)
+    };
+    let gid = |g: u16| if cff { Some(g) } else { remapper.get(g) };
+    let names = glyph_names(&face, n);
+    let k = 1000.0 / f64::from(face.units_per_em());
+    let s = |v: i16| (f64::from(v) * k).round() as i64;
+    let bb = face.global_bounding_box();
+    let italic = face.italic_angle();
+    // PDF font flags: fixed pitch, nonsymbolic, italic
+    let flags = u32::from(face.is_monospaced()) | 32 | if italic != 0.0 { 64 } else { 0 };
+    let mut map = String::new();
+    let _ = writeln!(map, "fontname {}", font_names(&face).0.unwrap_or_else(|| "Font".into()).replace(char::is_whitespace, ""));
+    let _ = writeln!(map, "outlines {}", if cff { "cff" } else { "truetype" });
+    let _ = writeln!(map, "index {index_out}");
+    let _ = writeln!(map, "bbox {} {} {} {}", s(bb.x_min), s(bb.y_min), s(bb.x_max), s(bb.y_max));
+    let _ = writeln!(map, "italicangle {}", italic.round() as i64);
+    let _ = writeln!(map, "ascent {}", s(face.ascender()));
+    let _ = writeln!(map, "descent {}", s(face.descender()));
+    let _ = writeln!(map, "capheight {}", s(face.capital_height().unwrap_or(face.ascender() * 7 / 10)));
+    let _ = writeln!(map, "flags {flags}");
+    map.push_str("glyphs\n");
+    for &g in &keep {
+        if let (Some(new), Some(name)) = (gid(g), names.get(usize::from(g))) {
+            let _ = writeln!(map, "{name} {new}");
+        }
+    }
+    Ok((font, map))
 }

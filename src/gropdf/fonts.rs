@@ -825,3 +825,90 @@ mod tests {
         assert_eq!(lines(b"").count(), 0);
     }
 }
+
+/// an OpenType font made by `matofont install` for a description `X`:
+/// `X.otf`, the glyphs the description keeps, and `X.gid`, the values of
+/// the PDF font descriptor and each glyph's name with its number
+pub struct OtfFont {
+    pub data: Rc<Vec<u8>>,
+    pub font_name: String,
+    /// CFF outlines (else TrueType)
+    pub cff: bool,
+    /// the face in a collection
+    pub index: u32,
+    pub bbox: [i64; 4],
+    pub italic_angle: i64,
+    pub ascent: i64,
+    pub descent: i64,
+    pub cap_height: i64,
+    pub flags: u32,
+    pub gids: HashMap<String, u16>,
+}
+
+/// read `X.gid` (see `OtfFont`)
+pub fn parse_gid_map(text: &str, data: Rc<Vec<u8>>) -> Result<OtfFont, String> {
+    let mut f = OtfFont {
+        data,
+        font_name: String::new(),
+        cff: false,
+        index: 0,
+        bbox: [0; 4],
+        italic_angle: 0,
+        ascent: 0,
+        descent: 0,
+        cap_height: 0,
+        flags: 32,
+        gids: HashMap::new(),
+    };
+    let mut lines = text.lines();
+    let int = |v: &str| v.trim().parse::<i64>().map_err(|_| format!("not a number: {v}"));
+    for l in lines.by_ref() {
+        if l == "glyphs" {
+            break;
+        }
+        let (k, v) = l.split_once(' ').ok_or_else(|| format!("bad line: {l}"))?;
+        match k {
+            "fontname" => f.font_name = v.to_string(),
+            "outlines" => f.cff = v == "cff",
+            "index" => f.index = int(v)? as u32,
+            "bbox" => {
+                let n: Vec<i64> = v.split_whitespace().map(int).collect::<Result<_, _>>()?;
+                f.bbox = n.try_into().map_err(|_| "bbox: four numbers".to_string())?;
+            }
+            "italicangle" => f.italic_angle = int(v)?,
+            "ascent" => f.ascent = int(v)?,
+            "descent" => f.descent = int(v)?,
+            "capheight" => f.cap_height = int(v)?,
+            "flags" => f.flags = int(v)? as u32,
+            _ => {}
+        }
+    }
+    for l in lines {
+        if let Some((name, g)) = l.rsplit_once(' ') {
+            let g = g.parse::<u16>().map_err(|_| format!("bad glyph line: {l}"))?;
+            f.gids.entry(name.to_string()).or_insert(g);
+        }
+    }
+    if f.font_name.is_empty() {
+        return Err("no fontname".into());
+    }
+    Ok(f)
+}
+
+impl FontDirs {
+    /// the OpenType font next to a description, if `matofont install`
+    /// made one
+    pub fn find_opentype(&self, groff_name: &str, log: &super::Log) -> Option<OtfFont> {
+        let desc = self.locate(groff_name)?;
+        let otf = PathBuf::from(format!("{}.otf", desc.display()));
+        let gid = PathBuf::from(format!("{}.gid", desc.display()));
+        let (Ok(data), Ok(text)) = (std::fs::read(&otf), std::fs::read_to_string(&gid)) else { return None };
+        match parse_gid_map(&text, Rc::new(data)) {
+            Ok(f) => Some(f),
+            Err(e) => {
+                log.warn(format_args!("warning: {}: {e}\n", gid.display()));
+                None
+            }
+        }
+    }
+}
