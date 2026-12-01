@@ -8,10 +8,6 @@ use mato::lint::lint;
 use std::io::Read;
 
 fn main() {
-    mato::with_big_stack(run)
-}
-
-fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("usage: matolint [FILE...]   (no FILE or '-': stdin)\n");

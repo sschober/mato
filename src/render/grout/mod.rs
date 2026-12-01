@@ -309,9 +309,10 @@ fn literal_chars(s: &str) -> Vec<InChar> {
 /// plain text of a subtree (for chapter marks)
 fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
     match t {
-        Tree::Cat(a, b) => {
-            plain(a, out, color);
-            plain(b, out, color);
+        Tree::Cat(..) => {
+            for p in t.cat_parts() {
+                plain(p, out, color);
+            }
         }
         Tree::Color(c) => {
             let mut v = Vec::new();
@@ -380,9 +381,10 @@ fn pdf_text(chars: &[InChar]) -> String {
 /// the keys and values of a meta data block
 fn collect_meta(t: &Tree, out: &mut Vec<(String, String)>) {
     match t {
-        Tree::Cat(a, b) => {
-            collect_meta(a, out);
-            collect_meta(b, out);
+        Tree::Cat(..) => {
+            for p in t.cat_parts() {
+                collect_meta(p, out);
+            }
         }
         Tree::MetaDataItem(k, v) => out.push((k.to_lowercase(), v.clone())),
         _ => {}
@@ -687,9 +689,10 @@ impl<'a> Collector<'a> {
         }
         match t {
             Tree::Document(_, b) => self.walk(b, face, size),
-            Tree::Cat(a, b) => {
-                self.walk(a, face, size);
-                self.walk(b, face, size);
+            Tree::Cat(..) => {
+                for p in t.cat_parts() {
+                    self.walk(p, face, size);
+                }
             }
             Tree::Paragraph() => {
                 self.end_para();
@@ -985,9 +988,10 @@ impl<'a> Collector<'a> {
 /// are resolved per line in `code_line`)
 fn code_text(t: &Tree, out: &mut String) {
     match t {
-        Tree::Cat(a, b) => {
-            code_text(a, out);
-            code_text(b, out);
+        Tree::Cat(..) => {
+            for p in t.cat_parts() {
+                code_text(p, out);
+            }
         }
         Tree::PreformattedLiteral(s) | Tree::Literal(s) | Tree::EscapeLit(s) => out.push_str(s),
         _ => {}
@@ -1943,7 +1947,9 @@ impl GroutWriter<'_> {
 
 impl Render for Renderer {
     fn render(&mut self, tree: Tree) -> String {
-        self.typeset(&tree)
+        let out = self.typeset(&tree);
+        tree.dispose();
+        out
     }
 }
 

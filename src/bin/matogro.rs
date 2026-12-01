@@ -9,10 +9,6 @@ use mato::{
 /// standard out and is configured via `-T<device>`, with
 /// a default of `mom`.
 fn main() -> std::io::Result<()> {
-    mato::with_big_stack(run)
-}
-
-fn run() -> std::io::Result<()> {
     let mut config = Config::default();
     let mut p = opts::Parser::new();
     let opt_dump_dot_file = p.add_opt(opt_flag!(

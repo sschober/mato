@@ -72,7 +72,13 @@ impl Render for ManRenderer {
             crate::syntax::Tree::RightSidenote(_) => todo!(),
             crate::syntax::Tree::HyperRef(_, _) => todo!(),
             crate::syntax::Tree::DocRef(_, _) => todo!(),
-            crate::syntax::Tree::Cat(t1, t2) => format!("{}{}", self.render(*t1), self.render(*t2)),
+            chain @ crate::syntax::Tree::Cat(..) => {
+                let mut out = String::new();
+                for p in chain.into_cat_parts() {
+                    out.push_str(&self.render(p));
+                }
+                out
+            }
             crate::syntax::Tree::List(t, _) => format!(".\n{}", self.render(*t)),
             crate::syntax::Tree::ListItem(t, _) => format!(".TP\n.B {}", self.render(*t)),
             crate::syntax::Tree::MetaDataBlock(_) => todo!(),

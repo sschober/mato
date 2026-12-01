@@ -31,11 +31,22 @@ impl Canonicalizer {
     fn walk(&mut self, exp: Tree, fmt: InFormat) -> Box<Tree> {
         Box::new(match exp {
             Tree::Document(dt, be) => Tree::Document(dt, self.walk(*be, fmt)),
-            Tree::Cat(b_exp1, b_exp2) => match *b_exp1 {
-                // this arm erases the empty node and is the actual meat of this processor
-                Tree::Empty() => *self.walk(*b_exp2, fmt),
-                _ => *self.walk(*b_exp1, fmt).cat_box(self.walk(*b_exp2, fmt)),
-            },
+            // down the chain in a loop (see Tree::cat_parts); the first link
+            // erases an empty node on its left, the actual meat of this
+            // processor (every link above has a chain on its left)
+            chain @ Tree::Cat(..) => {
+                let mut parts = chain.into_cat_parts().into_iter();
+                let first = parts.next().expect("a chain has a first part");
+                let second = parts.next().expect("a chain has two parts");
+                let mut acc = match first {
+                    Tree::Empty() => *self.walk(second, fmt),
+                    first => *self.walk(first, fmt).cat_box(self.walk(second, fmt)),
+                };
+                for p in parts {
+                    acc = acc.cat(*self.walk(p, fmt));
+                }
+                acc
+            }
             Tree::List(be, lvl) => Tree::List(self.walk(*be, fmt), lvl),
             Tree::ListItem(be, lvl) => {
                 let orig = self.replace_numerals;

@@ -96,6 +96,93 @@ impl Tree {
     pub fn cat_box(self, expr: Box<Self>) -> Box<Self> {
         Box::new(Self::Cat(Box::new(self), expr))
     }
+
+    /// A chain of `Cat`s split down its left side: `Cat(Cat(a, b), c)`
+    /// gives a, b, c. The parser joins every piece of a paragraph to what
+    /// came before, so such a chain is as deep as the paragraph is long;
+    /// walking it in a loop and recursing into the parts only keeps the
+    /// recursion as deep as the markup is nested (at most 64 levels).
+    #[must_use]
+    pub fn cat_parts(&self) -> Vec<&Tree> {
+        let mut parts = Vec::new();
+        let mut t = self;
+        while let Tree::Cat(a, b) = t {
+            parts.push(b.as_ref());
+            t = a;
+        }
+        parts.push(t);
+        parts.reverse();
+        parts
+    }
+
+    /// [`Tree::cat_parts`], by value
+    #[must_use]
+    pub fn into_cat_parts(self) -> Vec<Tree> {
+        let mut parts = Vec::new();
+        let mut t = self;
+        loop {
+            match t {
+                Tree::Cat(a, b) => {
+                    parts.push(*b);
+                    t = *a;
+                }
+                other => {
+                    parts.push(other);
+                    break;
+                }
+            }
+        }
+        parts.reverse();
+        parts
+    }
+
+    /// `f` on every part of a chain, joined again in the same shape
+    #[must_use]
+    pub fn map_cat_parts(self, mut f: impl FnMut(Tree) -> Tree) -> Tree {
+        let mut parts = self.into_cat_parts().into_iter();
+        let mut acc = f(parts.next().expect("a chain has a first part"));
+        for p in parts {
+            acc = acc.cat(f(p));
+        }
+        acc
+    }
+
+    /// Drops the tree without recursing down its `Cat` chains, as the drop
+    /// the compiler writes would, once per link. (Tree cannot implement
+    /// Drop itself: the walkers move its parts out by matching.)
+    pub fn dispose(self) {
+        let mut stack = vec![self];
+        while let Some(t) = stack.pop() {
+            match t {
+                Tree::Cat(a, b) | Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => {
+                    stack.push(*a);
+                    stack.push(*b);
+                }
+                Tree::Document(_, b)
+                | Tree::Color(b)
+                | Tree::ChapterMark(b)
+                | Tree::Heading(b, _, _)
+                | Tree::Bold(b)
+                | Tree::Italic(b)
+                | Tree::BoldItalic(b)
+                | Tree::SmallCaps(b)
+                | Tree::InlineCode(b)
+                | Tree::Quote(b)
+                | Tree::Footnote(b)
+                | Tree::RightSidenote(b)
+                | Tree::DocRef(_, b)
+                | Tree::List(b, _)
+                | Tree::ListItem(b, _)
+                | Tree::MetaDataBlock(b) => stack.push(*b),
+                Tree::Image(a, b, c) => {
+                    stack.push(*a);
+                    stack.push(*b);
+                    stack.push(*c);
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 fn address_of(t: &Tree) -> String {
@@ -107,17 +194,21 @@ fn address_of(t: &Tree) -> String {
 impl fmt::Display for Tree {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Tree::Cat(t1, t2) => {
-                write!(
-                    f,
-                    "{}[label=\"||\"];\n{} -> {{{},{}}};\n{}\n{}",
-                    address_of(self),
-                    address_of(self),
-                    address_of(t1),
-                    address_of(t2),
-                    *t1,
-                    *t2
-                )
+            Tree::Cat(..) => {
+                // what writing each link with its two halves gave: the
+                // links' headers from the top down, then the parts
+                let mut t = self;
+                while let Tree::Cat(t1, t2) = t {
+                    writeln!(f, "{}[label=\"||\"];\n{} -> {{{},{}}};", address_of(t), address_of(t), address_of(t1), address_of(t2))?;
+                    t = t1;
+                }
+                for (i, p) in self.cat_parts().into_iter().enumerate() {
+                    if i > 0 {
+                        writeln!(f)?;
+                    }
+                    write!(f, "{p}")?;
+                }
+                Ok(())
             }
             Tree::Literal(s) => write!(
                 f,
@@ -283,4 +374,36 @@ pub fn empty() -> Tree {
 }
 pub fn cat(t1: Tree, t2: Tree) -> Tree {
     Tree::Cat(Box::new(t1), Box::new(t2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// the dot output of a chain is what writing each link with its two
+    /// halves, recursively, gave
+    #[test]
+    fn dot_of_a_chain_as_before() {
+        fn recursive(t: &Tree) -> String {
+            match t {
+                Tree::Cat(t1, t2) => format!(
+                    "{}[label=\"||\"];\n{} -> {{{},{}}};\n{}\n{}",
+                    address_of(t),
+                    address_of(t),
+                    address_of(t1),
+                    address_of(t2),
+                    recursive(t1),
+                    recursive(t2)
+                ),
+                other => format!("{other}"),
+            }
+        }
+        let make = || lit("a").cat(lit("b").cat(lit("c"))).cat(Tree::Empty()).cat(lit("d"));
+        let t = make();
+        assert_eq!(format!("{t}"), recursive(&t));
+        let parts: Vec<String> = t.cat_parts().iter().map(|p| format!("{p:?}")).collect();
+        assert_eq!(parts, ["Literal(\"a\")", "Cat(Literal(\"b\"), Literal(\"c\"))", "Empty", "Literal(\"d\")"]);
+        assert_eq!(format!("{:?}", make().map_cat_parts(|p| p)), format!("{t:?}"));
+        t.dispose();
+    }
 }

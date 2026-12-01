@@ -12,7 +12,7 @@ pub struct CodeBlockProcessor {}
 fn walk(exp: Tree) -> Tree {
     match exp {
         Tree::Document(dt, be) => Tree::Document(dt, Box::new(walk(*be))),
-        Tree::Cat(b1, b2) => walk(*b1).cat(walk(*b2)),
+        chain @ Tree::Cat(..) => chain.map_cat_parts(walk),
         Tree::CodeBlock(kind, content) if diagram::is_diagram(&kind) => draw(kind, content),
         _ => exp,
     }

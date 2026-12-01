@@ -479,16 +479,31 @@ impl Renderer<'_> {
                 self.after_link = true;
                 out
             }
-            Tree::Cat(b_exp1, b_exp2) => {
-                let left = rnd_pf!(*b_exp1, parent_format);
-                let right = rnd_pf!(*b_exp2, parent_format);
-                // a request line that is not ended yet (a chapter mark ends
-                // with `.COLOR black`) must not swallow the next request:
-                // `>>(x)` directly followed by a heading gave
-                // `.COLOR black.FT B`, so troff never switched to bold
-                let open_request = !left.ends_with('\n') && left.rsplit('\n').next().is_some_and(|l| l.starts_with('.'));
-                let sep = if open_request && right.starts_with('.') { "\n" } else { "" };
-                format!("{left}{sep}{right}")
+            // down the chain in a loop (see Tree::cat_parts)
+            chain @ Tree::Cat(..) => {
+                let mut parts = chain.into_cat_parts().into_iter();
+                let mut left = rnd_pf!(parts.next().expect("a chain has a first part"), parent_format);
+                // where the output's last line starts, kept as it grows:
+                // looking for it from the end every time made a long line
+                // quadratic
+                let mut line_start = left.rfind('\n').map_or(0, |i| i + 1);
+                for p in parts {
+                    let right = rnd_pf!(p, parent_format);
+                    // a request line that is not ended yet (a chapter mark
+                    // ends with `.COLOR black`) must not swallow the next
+                    // request: `>>(x)` directly followed by a heading gave
+                    // `.COLOR black.FT B`, so troff never switched to bold
+                    let open_request = !left.ends_with('\n') && left[line_start..].starts_with('.');
+                    if open_request && right.starts_with('.') {
+                        left.push('\n');
+                        line_start = left.len();
+                    }
+                    if let Some(i) = right.rfind('\n') {
+                        line_start = left.len() + i + 1;
+                    }
+                    left.push_str(&right);
+                }
+                left
             }
             Tree::Empty() => String::new(),
             // list items are paragraphs without a first-line indent; the

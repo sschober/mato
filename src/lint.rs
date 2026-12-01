@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 pub fn lint(text: &str) -> Vec<Diagnostic> {
     let (tree, mut diags) = Parser::parse_with_diagnostics(text);
     diags.extend(check_tree(&tree, text));
+    tree.dispose();
     diags.sort_by_key(|d| (d.line, d.col));
     diags
 }
@@ -92,7 +93,12 @@ impl Walk {
             Tree::Document(_, b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) => self.walk(b, in_mark),
-            Tree::Cat(a, b) | Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => {
+            Tree::Cat(..) => {
+                for p in t.cat_parts() {
+                    self.walk(p, in_mark);
+                }
+            }
+            Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => {
                 self.walk(a, in_mark);
                 self.walk(b, in_mark);
             }

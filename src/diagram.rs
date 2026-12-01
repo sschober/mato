@@ -22,7 +22,7 @@ pub fn is_diagram(kind: &Tree) -> bool {
 #[must_use]
 pub fn code_source(t: &Tree) -> String {
     match t {
-        Tree::Cat(a, b) => code_source(a) + &code_source(b),
+        Tree::Cat(..) => t.cat_parts().into_iter().map(code_source).collect(),
         Tree::PreformattedLiteral(s) => s.clone(),
         Tree::Literal(s) => s.replace("\\[ga]", "`"),
         _ => String::new(),

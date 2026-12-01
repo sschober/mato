@@ -16,10 +16,6 @@ use mato::{render::html, watch};
 const TARGET_FILE_EXTENSION_HTML: &str = "html";
 
 fn main() -> std::io::Result<()> {
-    mato::with_big_stack(run)
-}
-
-fn run() -> std::io::Result<()> {
     let mut config = Config::default();
     let mut p = opts::Parser::new();
 

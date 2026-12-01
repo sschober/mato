@@ -238,7 +238,7 @@ fn main() {
         let mut grout_case = String::new();
         if grout_only {
             let base = String::from_utf8_lossy(doc).into_owned();
-            let g = std::thread::Builder::new().stack_size(mato::STACK).spawn(move || panic::catch_unwind(|| typeset(&base)));
+            let g = std::thread::Builder::new().stack_size(8 << 20).spawn(move || panic::catch_unwind(|| typeset(&base)));
             let Ok(Ok(Ok(g))) = g.map(|h| h.join()) else { continue };
             grout_case = mutate_grout(&mut rng, &g);
             std::fs::write(file, &grout_case).expect("write case");
@@ -246,9 +246,9 @@ fn main() {
             std::fs::write(file, &md).expect("write case");
         }
         started.store(t0.elapsed().as_secs().max(1), Ordering::Relaxed);
-        // as the programs run: on a thread with their stack
+        // as the programs run: on a thread with the 8 MB of a main thread
         let handle = std::thread::Builder::new()
-            .stack_size(mato::STACK)
+            .stack_size(8 << 20)
             .spawn(move || {
                 panic::catch_unwind(|| {
                     if grout_only {

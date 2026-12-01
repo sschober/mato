@@ -386,7 +386,13 @@ impl Renderer<'_> {
                     self.render_inner(*text)
                 )
             }
-            Tree::Cat(a, b) => format!("{}{}", self.render_inner(*a), self.render_inner(*b)),
+            chain @ Tree::Cat(..) => {
+                let mut out = String::new();
+                for p in chain.into_cat_parts() {
+                    out.push_str(&self.render_inner(p));
+                }
+                out
+            }
             Tree::List(b, _level) => format!("<ul>{}</ul>", self.render_inner(*b)),
             Tree::ListItem(b, _level) => match *b {
                 Tree::Empty() => String::new(),
@@ -527,11 +533,23 @@ impl Renderer<'_> {
         // paragraph, because it genuinely was inside the wrong one).
         let mut pending_label: Option<String> = None;
         let mut rest = html;
+        // Where each marker next occurs in `html` (usize::MAX: no more),
+        // searched again only once the loop has passed it. Searching the
+        // rest for all three every round made a document of many
+        // paragraphs without margin notes quadratic.
+        const MARKERS: [&str; 3] = [P_OPEN, ASIDE_OPEN, LABEL_OPEN];
+        let mut next = [0usize; 3];
+        let mut searched = false;
 
         loop {
-            let next_p = rest.find(P_OPEN);
-            let next_aside = rest.find(ASIDE_OPEN);
-            let next_label = rest.find(LABEL_OPEN);
+            let off = html.len() - rest.len();
+            for (n, m) in next.iter_mut().zip(MARKERS) {
+                if !searched || (*n != usize::MAX && *n < off) {
+                    *n = rest.find(m).map_or(usize::MAX, |p| off + p);
+                }
+            }
+            searched = true;
+            let [next_p, next_aside, next_label] = next.map(|n| (n != usize::MAX).then(|| n - off));
             // Whichever of the three markers comes first in the remaining
             // text wins this iteration.
             let mut candidates = [
@@ -716,7 +734,7 @@ fn leading_color(t: &Tree) -> Option<String> {
             Tree::Literal(name) => Some(name.trim().to_string()),
             _ => None,
         },
-        Tree::Cat(a, _) => leading_color(a),
+        Tree::Cat(..) => leading_color(t.cat_parts()[0]),
         _ => None,
     }
 }

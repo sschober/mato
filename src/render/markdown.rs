@@ -19,15 +19,17 @@ impl Renderer {
             self.char_index += 1;
         }
         for word in s.split(&[' ', '\n']) {
+            // appended in place: copying the result for every word made
+            // a long text quadratic
             if self.char_index + word.len() < col {
                 if !result.is_empty() && result != " " {
-                    result = format!("{result} {word}");
-                } else {
-                    result = format!("{result}{word}");
+                    result.push(' ');
                 }
+                result.push_str(word);
                 self.char_index += word.len();
             } else {
-                result = format!("{result}\n{word}");
+                result.push('\n');
+                result.push_str(word);
                 self.char_index = word.len();
             }
             self.char_index += 1;
@@ -69,8 +71,12 @@ impl Render for Renderer {
             Tree::RightSidenote(b_exp) => format!(">({})", self.render(*b_exp)),
             Tree::Footnote(b_exp) => format!("^({})", self.render(*b_exp)),
             Tree::HyperRef(b1, b2) => format!("[{}]({})", self.render(*b1), self.render(*b2)),
-            Tree::Cat(b1, b2) => {
-                format!("{}{}", self.render(*b1), self.render(*b2))
+            chain @ Tree::Cat(..) => {
+                let mut out = String::new();
+                for p in chain.into_cat_parts() {
+                    out.push_str(&self.render(p));
+                }
+                out
             }
             Tree::Empty() => String::new(),
             Tree::Paragraph() => {

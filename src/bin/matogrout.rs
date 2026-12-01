@@ -24,10 +24,6 @@ use mato::{create_default_chain, die, transform, watch, Render};
 use std::time::Instant;
 
 fn main() -> std::io::Result<()> {
-    mato::with_big_stack(run)
-}
-
-fn run() -> std::io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let mut input = None;
     let mut pdf_out = None;

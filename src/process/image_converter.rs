@@ -21,7 +21,7 @@ impl ImageConverter<'_> {
     fn walk(&mut self, exp: Tree) -> Tree {
         match exp {
             Tree::Document(dt, be) => Tree::Document(dt, Box::new(self.walk(*be))),
-            Tree::Cat(b1, b2) => self.walk(*b1).cat(self.walk(*b2)),
+            chain @ Tree::Cat(..) => chain.map_cat_parts(|p| self.walk(p)),
             Tree::Image(caption, path, size_spec) => self.resolve_path(*caption, *path, *size_spec),
             _ => exp,
         }

@@ -36,21 +36,6 @@ pub mod term_cli;
 pub mod watch;
 pub mod wezterm_cli;
 
-/// The stack the programs that parse Markdown run on: a long run of
-/// markup (ten thousand `{` in a row) makes a deep tree, and the parser,
-/// lint, the processing, the renderers and dropping the tree all walk it
-/// recursively. 8 MB, the main thread's, ends at about ten thousand; this
-/// takes a hundred thousand. Only touched pages cost memory.
-pub const STACK: usize = 512 << 20;
-
-/// `f` on a thread with [`STACK`]; a panic in it goes on in the caller
-pub fn with_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
-    std::thread::scope(|s| {
-        let t = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, f).expect("cannot start a thread");
-        t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
-    })
-}
-
 pub fn establish_log_level(parsed_opts: &ParserResult) -> u8 {
     if parsed_opts.get_flag("verbose") {
         1
@@ -282,6 +267,32 @@ fn render<P: Process>(r: &mut Box<dyn Render + '_>, exp: Tree, _p: &mut P) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A long run of markup makes a `Cat` chain as deep as it is long.
+    /// Every stage walks such chains in a loop, so all of them get through
+    /// on the 2 MB stack of a test thread (a hundred thousand links took
+    /// some 50 MB when they recursed). Before 0.2.44 the programs needed a
+    /// thread with 512 MB of stack for this.
+    #[test]
+    fn long_runs_on_a_small_stack() {
+        use crate::render::{groff::mom, grout, html, markdown};
+        let mut config = Config::default();
+        config.skip_preamble = true;
+        for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000)] {
+            let _ = lint::lint(&run);
+            let mut r: Box<dyn Render + '_> = Box::new(mom::new(&config));
+            transform(&mut r, &mut create_default_chain(&config, true), &config, &run);
+            let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
+            transform(&mut r, &mut create_html_chain(true), &config, &run);
+            let mut r: Box<dyn Render + '_> = Box::new(markdown::Renderer::new());
+            transform(&mut r, &mut process::identity::Identity {}, &config, &run);
+            // grout needs the installed fonts
+            if let Ok(g) = grout::new(grout::PageStyle::diary()) {
+                let mut r: Box<dyn Render + '_> = Box::new(g);
+                transform(&mut r, &mut create_default_chain(&config, true), &config, &run);
+            }
+        }
+    }
     use crate::opts;
 
     // --- establish_log_level ---
