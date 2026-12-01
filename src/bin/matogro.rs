@@ -342,8 +342,8 @@ mod golden_tests {
 /// Smoke tests: verify that the `.mom` golden files produced by mato are
 /// accepted by `groff` without errors (exit 0, no stderr output).
 ///
-/// These tests are marked `#[ignore]` because they require `groff` and
-/// `gropdf_zig` in PATH.
+/// These tests are marked `#[ignore]` because they require `groff` in
+/// PATH.
 /// Run them explicitly with:
 ///
 ///   cargo test --bin matogro -- --ignored
@@ -354,10 +354,10 @@ mod groff_smoke_tests {
     use std::io::Write;
 
     /// Render `md_path` to groff mom source, set it with `groff -Z` and make
-    /// the PDF with gropdf_zig, as the comparisons do (docs/site/build.sh).
-    /// Panics if either exits non-zero or writes anything to stderr.
+    /// the PDF with `mato::gropdf`, as the comparisons do (docs/site/build.sh).
+    /// Panics if either fails or reports anything.
     fn assert_groff_accepts(md_path: &str) {
-        for tool in ["groff", "gropdf_zig"] {
+        for tool in ["groff"] {
             if mato::find_in_path(tool).is_none() {
                 eprintln!("skipping {md_path}: {tool} not found in PATH");
                 return;
@@ -398,8 +398,11 @@ mod groff_smoke_tests {
             groff_src.as_bytes(),
         );
         assert!(ok && err.is_empty(), "groff reported errors for {md_path}:\n{err}");
-        let (_, err, ok) = run(Command::new("gropdf_zig").args(mato::data::font_args()), &grout);
-        assert!(ok && err.is_empty(), "gropdf_zig reported errors for {md_path}:\n{err}");
+        let log = mato::gropdf::Log::recording();
+        let opts = mato::gropdf::Options { font_dirs: mato::data::dirs(), log: log.clone() };
+        let pdf = mato::gropdf::grout_to_pdf(&grout, &opts);
+        let err = log.messages();
+        assert!(pdf.is_ok() && err.is_empty(), "mato::gropdf reported errors for {md_path}:\n{err}{:?}", pdf.as_ref().err());
     }
 
     // simple/

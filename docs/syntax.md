@@ -213,4 +213,4 @@ between them becomes italic.
 file. Alegreya's (`a.sc` …) have none, so the groff output defines a
 stand-in for each letter the document uses: capitals stay, lowercase
 letters become capitals two points smaller. grout addresses the real
-glyphs by their PostScript name (needs gropdf_zig 62f465b or later).
+glyphs by their PostScript name.

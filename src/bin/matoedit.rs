@@ -30,7 +30,7 @@ fn main() -> std::io::Result<()> {
     let term_cli = TermCli::get();
 
     // CHECK required tools are available
-    for tool in ["matogrout", "gropdf_zig"] {
+    for tool in ["matogrout"] {
         if mato::find_in_path(tool).is_none() {
             die!("{tool} not found in PATH");
         }

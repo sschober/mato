@@ -1,7 +1,6 @@
-//! matochk: checks that what `matogrout` needs is installed: gropdf_zig
-//! (new enough for `-F`), mato's data directory (see `mato::data`) with
-//! the fonts and hyphenation patterns of grout's default layout, and
-//! lists what else is there.
+//! matochk: checks that what `matogrout` needs is installed: mato's data
+//! directory (see `mato::data`) with the fonts and hyphenation patterns
+//! of grout's default layout, and lists what else is there.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -26,8 +25,6 @@ const OPTIONAL_HYPHEN: &[&str] = &["hyphen.en", "hyphenex.en"];
 fn main() {
     let mut ok = true;
 
-    ok &= check_gropdf_zig();
-    println!();
 
     println!("📂 mato data directories (first match wins):");
     let dirs = data::dirs();
@@ -66,32 +63,12 @@ fn main() {
     if ok {
         println!("✅ matogrout has everything it needs");
     } else {
-        println!("❌ something is missing — run matofont install (and install gropdf_zig)");
+        println!("❌ something is missing — run matofont install");
         std::process::exit(1);
     }
 }
 
-fn check_gropdf_zig() -> bool {
-    let Some(path) = mato::find_in_path("gropdf_zig") else {
-        println!("❌ gropdf_zig: NOT FOUND in PATH (matogrout writes PDFs through it)");
-        return false;
-    };
-    // -F (fonts from mato's data directory) arrived in gropdf-zig 252517b
-    let help = std::process::Command::new(&path)
-        .arg("-h")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stderr).into_owned() + &String::from_utf8_lossy(&o.stdout))
-        .unwrap_or_default();
-    if help.contains("-F dir") {
-        println!("✅ gropdf_zig: {}", path.display());
-        true
-    } else {
-        println!("❌ gropdf_zig: {} is too old, it has no -F (needs gropdf-zig 252517b or later)", path.display());
-        false
-    }
-}
-
-/// a font's description and its Type1 file, the way grout and gropdf_zig
+/// a font's description and its Type1 file, the way grout and `mato::gropdf`
 /// find them; prints one line, returns whether both are there
 fn check_font(name: &str, dirs: &[PathBuf], required: bool) -> bool {
     let missing = if required { "❌" } else { "·  " };
@@ -114,7 +91,7 @@ fn check_font(name: &str, dirs: &[PathBuf], required: bool) -> bool {
     }
 }
 
-/// gropdf_zig looks for `<internalname>` or `<name>`, plain or `.pfa`/`.pfb`
+/// `mato::gropdf` looks for `<internalname>` or `<name>`, plain or `.pfa`/`.pfb`
 fn type1_file(name: &str, desc: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
     let text = fs::read_to_string(desc).unwrap_or_default();
     let internal = text

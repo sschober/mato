@@ -22,8 +22,9 @@ data=${MATO_DATA_DIR:-}; data=${data%%:*}
 data=${data:-${XDG_DATA_HOME:-$HOME/.local/share}/mato}
 
 # NAME.md set by groff and mom for comparison: matogro writes the mom
-# source, groff -Z sets it with mato's fonts and patterns, gropdf_zig
-# makes the PDF: byte for byte what matopdf did until 0.2.27, since
+# source, groff -Z sets it with mato's fonts and patterns, matogropdf
+# makes the PDF (as gropdf_zig did, byte for byte): what matopdf did
+# until 0.2.27, since
 # printf drops the empty last line matogro's println adds. Skipped
 # without groff.
 groff_pdf() {
@@ -31,7 +32,7 @@ groff_pdf() {
     command -v groff >/dev/null || return 0
     timeout 60 bash -c 'printf "%s\\n" "$("$1/matogro" -l en "$2.md")" \
         | groff -Z -Tpdf -F "$3" -M "$3/hyphen" -mom -men -K UTF-8 \
-        | gropdf_zig -F "$3" > "$2.groff.pdf"' _ "$bin" "$b" "$data" 2>"$b.groff.warn" || true
+        | "$1/matogropdf" -F "$3" > "$2.groff.pdf"' _ "$bin" "$b" "$data" 2>"$b.groff.warn" || true
     [ -s "$b.groff.pdf" ] || rm -f "$b.groff.pdf"
 }
 

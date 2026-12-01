@@ -3,10 +3,10 @@
 //!
 //! usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble] [-v]
 //!
-//! without -o the grout goes to stdout; with -o it is piped through
-//! gropdf_zig into the given PDF file. Fonts and hyphenation patterns
-//! come from mato's data directory (see `mato::data`), for grout and
-//! gropdf_zig alike (`-F`); groff is not involved.
+//! without -o the grout goes to stdout; with -o it becomes the given PDF
+//! file (`mato::gropdf`, in-process). Fonts and hyphenation patterns
+//! come from mato's data directory (see `mato::data`); groff is not
+//! involved.
 //!
 //! `-w` sets the file again after every write to it (needs `-o`): the
 //! preview pane of `matoedit`.
@@ -17,7 +17,6 @@
 use std::env;
 use std::fs;
 use std::io::Write;
-use std::process::{Command, Stdio};
 
 use mato::config::Config;
 use mato::render::grout;
@@ -114,24 +113,12 @@ impl Job {
         let Some(pdf) = &self.pdf_out else {
             return std::io::stdout().write_all(out.as_bytes()).map_err(|e| e.to_string());
         };
-        let Some(post) = mato::find_in_path("gropdf_zig") else {
-            return Err("gropdf_zig not found in PATH: matogrout needs it to write a PDF (or leave out -o for the grout)".into());
-        };
-        let mut child = Command::new(&post)
-            .args(mato::data::font_args())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("cannot run {}: {e}", post.display()))?;
-        child.stdin.take().unwrap().write_all(out.as_bytes()).map_err(|e| e.to_string())?;
-        let res = child.wait_with_output().map_err(|e| e.to_string())?;
-        if !res.status.success() {
-            return Err(format!("{} failed", post.display()));
-        }
+        let opts = mato::gropdf::Options { font_dirs: mato::data::dirs(), log: mato::gropdf::Log::default() };
+        let bytes = mato::gropdf::grout_to_pdf(out.as_bytes(), &opts)?;
         // write next to the target and rename, so a viewer watching the
         // PDF never reads half a file
         let tmp = format!("{pdf}.matogrout-tmp");
-        fs::write(&tmp, res.stdout).map_err(|e| format!("cannot write '{tmp}': {e}"))?;
+        fs::write(&tmp, bytes).map_err(|e| format!("cannot write '{tmp}': {e}"))?;
         fs::rename(&tmp, pdf).map_err(|e| format!("cannot write '{pdf}': {e}"))
     }
 }

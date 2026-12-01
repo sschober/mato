@@ -16,8 +16,8 @@ page itself is a mato document, `docs/tutorial/tutorial.md`.
 
 mato is a family of small programs that share one parser:
 
-- `matogrout` sets a document itself and writes a PDF through
-  `gropdf_zig`. No troff is involved.
+- `matogrout` sets a document itself and writes the PDF. No troff is
+  involved.
 - `matogro` writes groff source with the mom macros, to compare
   `matogrout` with groff.
 - `matohtml` writes an HTML page.
@@ -31,7 +31,7 @@ Install them all from mato's repository with
 cargo install --path .
 ```
 
-`matogrout` needs `gropdf_zig` in the `PATH`. It takes the fonts (as
+`matogrout` takes the fonts (as
 groff font descriptions) and the hyphenation patterns from mato's data
 directory, `~/.local/share/mato`, which
 `matofont install` fills. `matochk` checks what is there.

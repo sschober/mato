@@ -20,6 +20,7 @@ pub mod config;
 pub mod data;
 pub mod diagram;
 pub mod fontinstall;
+pub mod gropdf;
 pub mod lint;
 pub mod log;
 pub mod opts;

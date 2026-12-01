@@ -79,8 +79,8 @@ mato is a family of small programs that share one parser:
 .PARA_INDENT 0
 .ITEM
 .PP
-\*[CODE]matogrout\*[CODE OFF] sets a document itself and writes a PDF through
-\*[CODE]gropdf_zig\*[CODE OFF]\&. No troff is involved.
+\*[CODE]matogrout\*[CODE OFF] sets a document itself and writes the PDF. No troff is
+involved.
 .ITEM
 .PP
 \*[CODE]matogro\*[CODE OFF] writes groff source with the mom macros, to compare
@@ -106,7 +106,7 @@ Install them all from mato's repository with
 cargo install --path .
 .QUOTE OFF
 .PP
-\*[CODE]matogrout\*[CODE OFF] needs \*[CODE]gropdf_zig\*[CODE OFF] in the \*[CODE]PATH\*[CODE OFF]\&. It takes the fonts (as
+\*[CODE]matogrout\*[CODE OFF] takes the fonts (as
 groff font descriptions) and the hyphenation patterns from mato's data
 directory, \*[CODE]~/.local/share/mato\*[CODE OFF], which
 \*[CODE]matofont install\*[CODE OFF] fills. \*[CODE]matochk\*[CODE OFF] checks what is there.

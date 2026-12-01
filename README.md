@@ -16,13 +16,16 @@ HTML, and even more. The way to a PDF:
 
 ```mermaid
 graph LR
-md -- matogrout --> grout -- gropdf_zig --> PDF
+md -- matogrout --> grout -- mato::gropdf --> PDF
 ```
 
 `matogrout` typesets the document itself (line breaking, hyphenation,
-pages) and writes groff's intermediate output, which `gropdf_zig` turns
-into the PDF. No troff and no groff installation is involved; a page
-takes around 0.2 seconds. This is the path the diary uses.
+pages) and writes groff's intermediate output, which its PDF writer
+(`src/gropdf/`, a port of [gropdf_zig](https://github.com/sschober/gropdf-zig)
+that writes the same bytes) turns into the PDF, in the same process. No
+troff and no groff installation is involved; a page takes around 0.2
+seconds. This is the path the diary uses. `matogropdf` is that writer as
+a filter, for groff's own output: `groff -Z … | matogropdf > out.pdf`.
 
 `matogro` still writes groff source with the mom macros. It is no longer
 a way to a PDF (`matopdf` is gone since 0.2.27) but a tool for
@@ -78,11 +81,10 @@ Just use
 cargo install --path .
 ```
 
-to install all programs (`matogrout`, `matogro`, `matohtml`, `matofont`,
-`matofmt`, `matolint`, `matoedit` and `matochk`) to your rust binary
-directory. `matogrout` also needs [gropdf_zig](https://github.com/sschober/gropdf-zig)
-in the `PATH`, and `matofont install` (or `mato-install-fonts.sh`) installs the fonts and
-hyphenation patterns.
+to install all programs (`matogrout`, `matogropdf`, `matogro`, `matohtml`,
+`matofont`, `matofmt`, `matolint`, `matoedit` and `matochk`) to your
+rust binary directory. `matofont install` (or `mato-install-fonts.sh`)
+installs the fonts and hyphenation patterns.
 
 ### Checking your installation
 
@@ -93,7 +95,6 @@ matochk
 ```
 
 It checks for:
-- `gropdf_zig` on your `PATH`, new enough for `-F`
 - mato's data directory (see below)
 - the fonts of grout's default layout (Alegreya, Iosevka Curly Slab
   regular, Grenze Gothisch), each with its Type1 file, and `hyphen.den`
@@ -103,14 +104,14 @@ If something is missing, run `matofont install`.
 
 ### Fonts and hyphenation patterns
 
-`matogrout` and `gropdf_zig` take their fonts and hyphenation patterns
+`matogrout` and its PDF writer take their fonts and hyphenation patterns
 from mato's own data directory, not from groff:
 `$MATO_DATA_DIR`, else `$XDG_DATA_HOME/mato` (`~/.local/share/mato`),
 then `/usr/local/share/mato` and `/usr/share/mato`. It holds `devpdf/`
 (groff font descriptions, Type1 `.pfa` files, `download`) and `hyphen/`
-(`hyphen.den`, `hyphen.en`, ...). `matogrout` passes it to `gropdf_zig`
-with `-F`; for a comparison with groff, pass it to groff with `-F` and
-`-M` (as `docs/site/build.sh` and `tests/bench/freeze.sh` do).
+(`hyphen.den`, `hyphen.en`, ...). For a comparison with groff, pass it
+to groff with `-F` and `-M`, and to `matogropdf` with `-F` (as
+`docs/site/build.sh` and `tests/bench/freeze.sh` do).
 
 `matofont install` fills it without root, groff, fontforge or fontconfig
 (`mato-install-fonts.sh` calls it; the fonts it makes are a table in
@@ -119,7 +120,7 @@ with `-F`; for a comparison with groff, pass it to groff with `-F` and
 itself and writes the font description, line for line what fontforge's
 AFM file and groff's `afmtodit` made of it (its tables are in
 [data/afm/](data/afm/)). With `--pfa` it also writes the Type1 outlines
-gropdf_zig embeds (CFF curves as they are, TrueType's quadratic ones made
+the PDF writer embeds (CFF curves as they are, TrueType's quadratic ones made
 cubic, no hints, repeated contours as subroutines; see `src/type1.rs`), so
 no fontforge is needed, and `--faces` finds a face in a collection, so
 no other tool either. `--unicode` keeps only some Unicode ranges: it
@@ -136,11 +137,12 @@ fonts an older version installed into groff's site-font.
 | Binary | Description |
 |--------|-------------|
 | `matogro` | Renders markdown to groff/mom source (stdout), for comparisons with groff |
-| `matogrout` | Typesets markdown itself (no troff) to grout, `-o x.pdf` via gropdf_zig, `-w` to watch |
+| `matogrout` | Typesets markdown itself (no troff) to grout, or with `-o x.pdf` to PDF, `-w` to watch |
+| `matogropdf` | groff's intermediate output to PDF (`groff -Z … \| matogropdf`), arguments as gropdf_zig's |
 | `matofmt` | Formats/normalises a markdown file |
 | `matoedit` | Opens the editor next to a live PDF preview (`matogrout -w`, WezTerm/Alacritty) |
-| `matochk` | Checks that gropdf_zig, the fonts and the hyphenation patterns are installed |
-| `matofont` | Makes a groff font description from an OpenType/TrueType font (or an AFM file), as fontforge and groff's afmtodit would, and with `--pfa` the Type1 font gropdf_zig embeds; `matofont install` installs all fonts and the hyphenation patterns |
+| `matochk` | Checks that the fonts and the hyphenation patterns are installed |
+| `matofont` | Makes a groff font description from an OpenType/TrueType font (or an AFM file), as fontforge and groff's afmtodit would, and with `--pfa` the Type1 font the PDF writer embeds; `matofont install` installs all fonts and the hyphenation patterns |
 | `matolint` | Reports unclosed or broken markup as `file:line:col: warning: …` (exit 1 if any) |
 
 The parser never stops at a markup error: an unclosed `_`, `*`, `"`, `{`,
