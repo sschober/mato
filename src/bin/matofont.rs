@@ -9,6 +9,9 @@
 //! metrics are read as fontforge would write them (see `mato::otf`), and
 //! neither fontforge nor an AFM file is needed.
 //!
+//! `--pfa FILE` (with a font as the first file) also writes the font's
+//! outlines as a Type 1 font, which gropdf_zig embeds (see `mato::type1`).
+//!
 //! The options are afmtodit's. `-t` names the directory with `agl.txt`
 //! and `decomposed.txt` (default: `data/afm` of mato's source tree, which
 //! also holds groff's `text.map` and `text.enc`). Without `-d` the values
@@ -19,7 +22,7 @@ use std::process::exit;
 use mato::afm::{convert, Desc, Options, Tables};
 
 const USAGE: &str = "usage: matofont [-e enc] [-i n] [-m] [-n] [-k] [-s] [-x] [-w n] [-f name] \
-[-d DESC] [-t tables] afm-or-font-file map-file font-file";
+[-d DESC] [-t tables] [--pfa file.pfa] afm-or-font-file map-file font-file";
 
 fn die(msg: &str) -> ! {
     eprintln!("matofont: {msg}");
@@ -30,13 +33,18 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| die(&format!("cannot open '{path}': {e}")))
 }
 
+/// a font file's path and the index within a collection (`file.ttc(N)`)
+fn font_spec(path: &str) -> (&str, u32) {
+    match path.strip_suffix(')').and_then(|p| p.rsplit_once('(')) {
+        Some((f, n)) if n.parse::<u32>().is_ok() => (f, n.parse().unwrap()),
+        _ => (path, 0),
+    }
+}
+
 /// the AFM text of `path`: the file itself, or the metrics of a font
 /// (`file.ttc(N)`: the Nth of a collection)
 fn metrics(path: &str) -> String {
-    let (file, index) = match path.strip_suffix(')').and_then(|p| p.rsplit_once('(')) {
-        Some((f, n)) if n.parse::<u32>().is_ok() => (f, n.parse().unwrap()),
-        _ => (path, 0),
-    };
+    let (file, index) = font_spec(path);
     let bytes = std::fs::read(file).unwrap_or_else(|e| die(&format!("cannot open '{file}': {e}")));
     if mato::otf::is_font(&bytes) {
         mato::otf::afm(&bytes, index).unwrap_or_else(|e| die(&format!("{file}: {e}")))
@@ -52,6 +60,7 @@ fn main() {
     let mut tables = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data/afm"));
     let mut shown: Vec<String> = Vec::new();
     let mut files: Vec<String> = Vec::new();
+    let mut pfa_path: Option<String> = None;
     // as Perl's getopts: flags may be bundled (-km), a value may follow
     // its letter directly (-i50) or come as the next argument (-i 50)
     let mut args = std::env::args().skip(1);
@@ -65,6 +74,7 @@ fn main() {
                 println!("matofont - {}", env!("CARGO_PKG_VERSION"));
                 return;
             }
+            "--pfa" => pfa_path = Some(args.next().unwrap_or_else(|| die(&format!("--pfa needs a file\n{USAGE}")))),
             "--" => {
                 files.extend(args.by_ref());
                 break;
@@ -151,6 +161,16 @@ fn main() {
         header.push(format!("#   with options \"{}\"", shown.join(" ")));
     }
     header.push("#".into());
+
+    if let Some(pfa) = &pfa_path {
+        let (file, index) = font_spec(afm_path);
+        let bytes = std::fs::read(file).unwrap_or_else(|e| die(&format!("cannot open '{file}': {e}")));
+        if !mato::otf::is_font(&bytes) {
+            die(&format!("--pfa needs a font, not '{file}'"));
+        }
+        let text = mato::type1::pfa(&bytes, index).unwrap_or_else(|e| die(&format!("{file}: {e}")));
+        std::fs::write(pfa, text).unwrap_or_else(|e| die(&format!("cannot write '{pfa}': {e}")));
+    }
 
     let text = convert(&afm, &map, name, &header, &desc, &opt, &t, &mut |w| eprintln!("matofont: warning: {w}"));
     std::fs::write(out, text).unwrap_or_else(|e| die(&format!("cannot write '{out}': {e}")));

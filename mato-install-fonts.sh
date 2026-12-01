@@ -9,8 +9,8 @@
 # No groff is needed: the hyphenation patterns and groff's encoding and
 # glyph map come from data/ in mato's source tree, and matofont (built
 # with mato) reads a font's metrics itself and writes the descriptions as
-# fontforge and groff's afmtodit would. Making a font needs fontforge only
-# for the Type1 outlines gropdf_zig embeds, and fc-query.
+# fontforge and groff's afmtodit would, and the Type1 outlines gropdf_zig
+# embeds (--pfa). Besides matofont only fc-query is needed.
 #
 #   --reinstall   regenerate fonts that are already installed
 #   --from-groff  copy fonts an older version installed into groff's
@@ -68,8 +68,8 @@ echo "installed $(ls "$HYPHEN_DIR" | wc -l | tr -d ' ') pattern files into $HYPH
 
 # ── Fonts from an older install into groff's site-font ─────────────────────────
 # Copies each font description with its .pfa (and the PFA aliases) and points
-# the download entries at the new place. Regenerating with fontforge could
-# give different metrics if fontforge or the source font has changed since.
+# the download entries at the new place. Regenerating could give different
+# metrics if the source font has changed since.
 if [[ "$FROM_GROFF" -eq 1 ]]; then
   echo ""
   echo "── Fonts from $OLD_SITE_FONT ──"
@@ -117,7 +117,7 @@ if [[ -z "$MATOFONT" ]]; then
   echo "matofont not found: build mato first (cargo build --release or cargo install --path .)" 1>&2
   exit 1
 fi
-for tool in fontforge fc-query; do
+for tool in fc-query; do
   if ! command -v "$tool" &>/dev/null; then
     echo "$tool not found." 1>&2
     if [[ "$OS" == "Darwin" ]]; then
@@ -168,7 +168,7 @@ EXTENDED_TEXTMAP="$WORK_DIR/text.map"
 
 # ── Install a font variant into the groff devpdf directory ─────────────────────
 # Usage: install_font_variant <groff-name> <font-spec> <afmtodit-opts>
-#   font-spec is a path accepted by fontforge: plain OTF/TTF, or file.ttc(N)
+#   font-spec is a plain OTF/TTF file, or file.ttc(N)
 #   for a specific face within a TrueType Collection.
 #   matofont (afmtodit) options: italics use -i50; monospace variants use -i0 -m.
 install_font_variant() {
@@ -203,24 +203,11 @@ install_font_variant() {
 
   echo "  processing $groff_name ($font_spec)..."
 
-  # The metrics: matofont reads them from the font itself (no AFM file).
+  # The metrics and the outlines: matofont reads both from the font itself.
   mkdir -p "$GROFF_FONT_DIR"
   # shellcheck disable=SC2086
-  if ! "$MATOFONT" -e "$ENC" -t "$DATA_SRC/afm" $afmtodit_opts "$font_spec" "$EXTENDED_TEXTMAP" "$WORK_DIR/$groff_name.desc" 2>/dev/null; then
-    echo "    failed to read the metrics of $groff_name, skipping" 1>&2
-    return 1
-  fi
-
-  # The outlines: gropdf_zig embeds Type1, which fontforge makes.
-  # The Python API handles plain files and TTC specs.
-  fontforge -lang=py -c "
-import fontforge
-f = fontforge.open('$font_spec')
-f.generate('$work_pfa')
-" 2>/dev/null || true
-
-  if [[ ! -f "$work_pfa" ]]; then
-    echo "    failed to generate PFA for $groff_name, skipping" 1>&2
+  if ! "$MATOFONT" -e "$ENC" -t "$DATA_SRC/afm" $afmtodit_opts --pfa "$work_pfa" "$font_spec" "$EXTENDED_TEXTMAP" "$WORK_DIR/$groff_name.desc" 2>/dev/null; then
+    echo "    failed to read $groff_name, skipping" 1>&2
     return 1
   fi
   cp "$work_pfa" "$pfa"
@@ -603,7 +590,7 @@ if [[ ${#GRENZEGOTHISCH_KEYS[@]} -gt 0 ]]; then
   # name.  The internalname is "GrenzeGotisch-Regular" (no h) but the PFA is
   # GrenzeGothischR.pfa, so create a symlink so gropdf-zig can find it.
   if [[ -f "$GROFF_FONT_DIR/GrenzeGothischR.pfa" ]]; then
-    ln -sf "$GROFF_FONT_DIR/GrenzeGothischR.pfa" "$GROFF_FONT_DIR/GrenzeGotisch-Regular.pfa"
+    ln -sf GrenzeGothischR.pfa "$GROFF_FONT_DIR/GrenzeGotisch-Regular.pfa"
     echo "  installed PFA alias GrenzeGotisch-Regular.pfa -> GrenzeGothischR.pfa"
   fi
   echo "Grenze Gothisch done. Installed: ${GRENZEGOTHISCH_KEYS[*]}"

@@ -107,7 +107,7 @@ impl OutlineBuilder for Bounds {
 }
 
 /// a font's names (from the name table, English, Windows first)
-fn name(face: &Face, id: u16) -> Option<String> {
+pub(crate) fn name(face: &Face, id: u16) -> Option<String> {
     let mut best: Option<(u8, String)> = None;
     for n in face.names() {
         if n.name_id != id {
@@ -233,26 +233,32 @@ fn cff_names(d: &[u8]) -> Option<CffNames> {
     Some(CffNames { font_name, strings: out })
 }
 
+/// the PostScript name, full name, family name and version, as fontforge
+/// takes them: from the CFF table when there is one, else the name table
+pub(crate) fn font_names(face: &Face) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+    let cff = face.raw_face().table(Tag::from_bytes(b"CFF ")).and_then(cff_names);
+    let font_name = cff.as_ref().and_then(|c| c.font_name.clone()).or_else(|| name(face, 6));
+    match &cff {
+        Some(c) => (
+            font_name,
+            c.strings.get(&2).cloned().or_else(|| name(face, 4)),
+            c.strings.get(&3).cloned().or_else(|| name(face, 1)),
+            c.strings.get(&0).cloned(),
+        ),
+        None => (
+            font_name,
+            name(face, 4),
+            name(face, 1),
+            name(face, 5).map(|v| v.strip_prefix("Version ").unwrap_or(&v).to_string()),
+        ),
+    }
+}
+
 /// the AFM text fontforge would write for the font in `data` (index
 /// `index` of a collection), as far as afmtodit reads it
 pub fn afm(data: &[u8], index: u32) -> Result<String, String> {
     let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
-    let raw = face.raw_face();
-    let cff = raw.table(Tag::from_bytes(b"CFF ")).and_then(cff_names);
-
-    let font_name = cff.as_ref().and_then(|c| c.font_name.clone()).or_else(|| name(&face, 6));
-    let (full, family, version) = match &cff {
-        Some(c) => (
-            c.strings.get(&2).cloned().or_else(|| name(&face, 4)),
-            c.strings.get(&3).cloned().or_else(|| name(&face, 1)),
-            c.strings.get(&0).cloned(),
-        ),
-        None => (
-            name(&face, 4),
-            name(&face, 1),
-            name(&face, 5).map(|v| v.strip_prefix("Version ").unwrap_or(&v).to_string()),
-        ),
-    };
+    let (font_name, full, family, version) = font_names(&face);
     let italic = face.italic_angle() as f64;
 
     let n = face.number_of_glyphs();
@@ -331,7 +337,7 @@ pub fn afm(data: &[u8], index: u32) -> Result<String, String> {
 /// every glyph's name. ttf-parser looks a `post` format 2 name up by
 /// counting through the name list, which for Iosevka's 48,797 glyphs takes
 /// some twenty seconds; here the list is read once.
-fn glyph_names(face: &Face, n: u16) -> Vec<String> {
+pub(crate) fn glyph_names(face: &Face, n: u16) -> Vec<String> {
     let fallback = |g: u16| face.glyph_name(GlyphId(g)).map(str::to_string).unwrap_or_else(|| format!("glyph{g}"));
     let post_raw = face.raw_face().table(Tag::from_bytes(b"post"));
     let post = face.tables().post;

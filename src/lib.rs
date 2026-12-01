@@ -28,6 +28,7 @@ pub mod process;
 
 pub mod render;
 pub mod syntax;
+pub mod type1;
 pub mod alacritty_cli;
 pub mod term_cli;
 pub mod watch;
