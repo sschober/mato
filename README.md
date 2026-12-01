@@ -123,7 +123,10 @@ cubic, no hints, repeated contours as subroutines; see `src/type1.rs`), so
 no fontforge is needed, and `--faces` finds a face in a collection, so
 no other tool either. `--unicode` keeps only some Unicode ranges: the script
 installs Iosevka with the 2,770 glyphs code can use instead of 48,797
-(0.9 MB instead of 17), which makes a document with code 100 ms faster;
+(0.9 MB instead of 17), which makes a document with code 100 ms faster,
+and Alegreya without Greek and Cyrillic but with every variant of what it
+keeps (`--variants`: small caps, old style figures), 36,000 kerning pairs
+a face instead of 228,000, which makes every document three times faster;
 `--from-groff` instead copies
 fonts an older version installed into groff's site-font.
 

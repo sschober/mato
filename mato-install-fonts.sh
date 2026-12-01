@@ -239,6 +239,13 @@ _ttc_index_for_psname() {
 # dingbats, Powerline symbols and the f-ligatures
 IOSEVKA_UNICODE="0-24F,2B0-3FF,2000-218F,2190-23FF,2400-24FF,2500-27BF,27C0-27FF,2900-29FF,2B00-2BFF,E0A0-E0D7,FB00-FB06,FFFD"
 
+# Alegreya kerns Greek and Cyrillic too: 930,000 pairs in the four faces,
+# read on every run. Keep Latin with its accents and marks, punctuation,
+# super- and subscripts, currency, letterlike symbols, arrows, mathematics,
+# shapes and the f-ligatures, with their variants (small caps a.sc, old
+# style figures two.tosf have no code point of their own)
+ALEGREYA_UNICODE="0-24F,2B0-36F,2000-209F,20A0-20CF,2100-22FF,25A0-25FF,FB00-FB06,FFFD"
+
 # ── Minion Pro ─────────────────────────────────────────────────────────────────
 echo ""
 echo "── Minion Pro ────────────────────────────────────────────────────────────────"
@@ -503,7 +510,7 @@ if [[ ${#ALEGREYA_KEYS[@]} -gt 0 ]]; then
       *)      opts="-i0" ;;
     esac
     _v="ALEGREYA_${groff_name}"
-    install_font_variant "$groff_name" "${!_v}" "$opts"
+    install_font_variant "$groff_name" "${!_v}" "$opts --unicode $ALEGREYA_UNICODE --variants"
   done
   echo "Alegreya done. Installed: ${ALEGREYA_KEYS[*]}"
 else

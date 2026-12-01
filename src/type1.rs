@@ -23,9 +23,8 @@ use ttf_parser::{Face, GlyphId, OutlineBuilder};
 use crate::otf::{font_names, glyph_names};
 
 /// the PFA text of the font in `data` (index `index` of a collection);
-/// with `ranges` only the glyphs of those Unicode ranges, as in
-/// `otf::afm`
-pub fn pfa(data: &[u8], index: u32, ranges: Option<&[(u32, u32)]>) -> Result<String, String> {
+/// with `subset` only some of the glyphs, as in `otf::afm`
+pub fn pfa(data: &[u8], index: u32, subset: Option<&crate::otf::Subset>) -> Result<String, String> {
     let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
     let (font_name, full, family, version) = font_names(&face);
     let font_name = font_name.ok_or("the font has no PostScript name")?;
@@ -78,7 +77,7 @@ pub fn pfa(data: &[u8], index: u32, ranges: Option<&[(u32, u32)]>) -> Result<Str
         order.push(g as u16);
         seen.insert(".notdef");
     }
-    let keep = crate::otf::kept_glyphs(&face, ranges);
+    let keep = crate::otf::kept_glyphs(&face, subset);
     for g in 0..n {
         if keep.as_ref().is_some_and(|k| !k.contains(&g)) {
             continue;

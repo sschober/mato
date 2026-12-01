@@ -254,24 +254,54 @@ pub(crate) fn font_names(face: &Face) -> (Option<String>, Option<String>, Option
     }
 }
 
+/// which glyphs to keep (`matofont --unicode`, `--variants`)
+#[derive(Clone, Debug, Default)]
+pub struct Subset {
+    /// the Unicode ranges, inclusive
+    pub ranges: Vec<(u32, u32)>,
+    /// also the variants without a code point of the glyphs kept, by name:
+    /// `a.sc`, `two.tosf`, `f_f_i.sc` (Alegreya's small caps and old style
+    /// figures have no code point of their own)
+    pub variants: bool,
+}
+
 /// the glyphs to keep when only some Unicode ranges are wanted: glyph 0
-/// (`.notdef`) and every glyph with a code point in one of them; None
-/// keeps all. Iosevka has 48,797 glyphs, of which code needs a few hundred.
-pub(crate) fn kept_glyphs(face: &Face, ranges: Option<&[(u32, u32)]>) -> Option<HashSet<u16>> {
-    let ranges = ranges?;
+/// (`.notdef`), every glyph with a code point in one of them and, with
+/// `variants`, their variants; None keeps all. Iosevka has 48,797 glyphs,
+/// of which code needs a few hundred.
+pub(crate) fn kept_glyphs(face: &Face, subset: Option<&Subset>) -> Option<HashSet<u16>> {
+    let subset = subset?;
     let mut keep: HashSet<u16> = HashSet::from([0]);
+    let mut encoded: HashSet<u16> = HashSet::new();
     if let Some(cmap) = face.tables().cmap {
         for st in cmap.subtables {
             if !st.is_unicode() {
                 continue;
             }
             st.codepoints(|cp| {
-                if ranges.iter().any(|(a, b)| (*a..=*b).contains(&cp)) {
-                    if let Some(g) = st.glyph_index(cp) {
+                if let Some(g) = st.glyph_index(cp) {
+                    encoded.insert(g.0);
+                    if subset.ranges.iter().any(|(a, b)| (*a..=*b).contains(&cp)) {
                         keep.insert(g.0);
                     }
                 }
             });
+        }
+    }
+    if subset.variants {
+        let n = face.number_of_glyphs();
+        let names = glyph_names(face, n);
+        let kept: HashSet<&str> = keep.iter().map(|g| names[*g as usize].as_str()).collect();
+        for g in 0..n {
+            let name = names[g as usize].as_str();
+            if encoded.contains(&g) {
+                continue;
+            }
+            if let Some((base, _)) = name.split_once('.') {
+                if !base.is_empty() && base.split('_').all(|p| kept.contains(p)) {
+                    keep.insert(g);
+                }
+            }
         }
     }
     Some(keep)
@@ -304,9 +334,9 @@ pub fn faces(data: &[u8]) -> Vec<(u32, Option<String>)> {
 }
 
 /// the AFM text fontforge would write for the font in `data` (index
-/// `index` of a collection), as far as afmtodit reads it; with `ranges`
-/// only the glyphs of those Unicode ranges (see `kept_glyphs`)
-pub fn afm(data: &[u8], index: u32, ranges: Option<&[(u32, u32)]>) -> Result<String, String> {
+/// `index` of a collection), as far as afmtodit reads it; with `subset`
+/// only some of the glyphs (see `kept_glyphs`)
+pub fn afm(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<String, String> {
     let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
     let (font_name, full, family, version) = font_names(&face);
     let italic = face.italic_angle() as f64;
@@ -335,7 +365,7 @@ pub fn afm(data: &[u8], index: u32, ranges: Option<&[(u32, u32)]>) -> Result<Str
     encoded.sort();
     let mut order: Vec<(i64, u16)> = encoded.iter().map(|(cp, g)| (if *cp <= 255 { *cp as i64 } else { -1 }, *g)).collect();
     order.extend((0..n).filter(|g| !uni.contains_key(g)).map(|g| (-1, g)));
-    let keep = kept_glyphs(&face, ranges);
+    let keep = kept_glyphs(&face, subset);
     if let Some(k) = &keep {
         order.retain(|(_, g)| k.contains(g));
     }
@@ -532,6 +562,12 @@ mod tests {
     fn unicode_ranges() {
         assert_eq!(parse_ranges("0-24F, 2000-206F,276F,U+FFFD").unwrap(), vec![(0, 0x24F), (0x2000, 0x206F), (0x276F, 0x276F), (0xFFFD, 0xFFFD)]);
         assert!(parse_ranges("0-xyz").is_err());
+    }
+
+    #[test]
+    fn subsets_need_ranges() {
+        let s = Subset { ranges: parse_ranges("0-7F").unwrap(), variants: true };
+        assert!(s.variants && s.ranges == vec![(0, 0x7F)]);
     }
 
     #[test]
