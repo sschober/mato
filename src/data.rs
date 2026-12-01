@@ -1,6 +1,6 @@
 //! mato's own data directory: the fonts (groff font descriptions plus
 //! their Type1 files, under `devpdf/`) and the hyphenation patterns
-//! (under `hyphen/`) that grout and gropdf_zig need, so neither has to
+//! (under `hyphen/`) that grout and its PDF writer need, so neither has to
 //! look into a groff installation. `matofont install` fills it.
 //!
 //! Searched in this order, every directory that exists:
@@ -40,7 +40,7 @@ pub fn hyphen_dirs() -> Vec<PathBuf> {
 }
 
 /// `-F dir` for every data directory: font search options for
-/// gropdf_zig (and groff, which passes them on to troff and gropdf)
+/// `matogropdf` (and groff, which passes them on to troff and gropdf)
 pub fn font_args() -> Vec<String> {
     dirs().into_iter().flat_map(|d| ["-F".to_string(), d.display().to_string()]).collect()
 }

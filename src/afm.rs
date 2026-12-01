@@ -1,5 +1,5 @@
-//! Font descriptions for groff's `devpdf` (as `matogrout` and gropdf_zig
-//! read them) from Adobe Font Metrics: what groff's `afmtodit` does, for
+//! Font descriptions for groff's `devpdf` (as `matogrout` and
+//! `mato::gropdf` read them) from Adobe Font Metrics: what groff's `afmtodit` does, for
 //! the options mato uses (`-e`, `-i`, `-m`, `-n`, `-k`, `-s`, `-w`, `-x`),
 //! so that making a font needs no groff installation. The output is the
 //! same as afmtodit's, line for line, apart from the comment at the top.

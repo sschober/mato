@@ -1,15 +1,16 @@
 //! A Type 1 font (PFA) made from an OpenType (CFF) or TrueType font, for
-//! gropdf_zig to embed, so that installing a font needs no fontforge.
+//! the PDF writer (`mato::gropdf`) to embed, so that installing a font
+//! needs no fontforge.
 //!
 //! The outlines come from ttf-parser: CFF's cubic curves as they are,
 //! TrueType's quadratic ones raised to cubic ones (exactly: the control
 //! points two thirds of the way to the quadratic one), composite glyphs
 //! resolved, a variable font at its default instance. Coordinates are
-//! rounded to whole units of a 1000 unit em, which Type 1 and gropdf_zig
-//! expect. Hints are left out: PDF viewers render without them as well.
+//! rounded to whole units of a 1000 unit em, which Type 1 and the PDF
+//! writer expect. Hints are left out: PDF viewers render without them as well.
 //!
-//! The file is laid out as fontforge writes it, as far as gropdf_zig's
-//! reader and subsetter look: a clear text header with `/FontName`,
+//! The file is laid out as fontforge writes it, as far as the PDF
+//! writer's reader and subsetter look: a clear text header with `/FontName`,
 //! `/FontBBox` and `/FontInfo` (`/ItalicAngle`, `/isFixedPitch`), the
 //! private part encrypted (eexec, as hex) with the four standard `Subrs`
 //! and the `CharStrings` under the glyph names of `matofont`'s metrics

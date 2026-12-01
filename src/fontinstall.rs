@@ -2,7 +2,7 @@
 //! the hyphenation patterns and the fonts of grout's layouts, made from the
 //! OpenType and TrueType files installed on the machine: for each face a
 //! groff font description (`otf` + `afm`, as fontforge and afmtodit would
-//! write it) and the Type 1 font gropdf_zig embeds (`type1`). No groff,
+//! write it) and the Type 1 font the PDF writer embeds (`type1`). No groff,
 //! fontforge or fontconfig is needed. It replaces `mato-install-fonts.sh`.
 //!
 //! The fonts are a table (`FAMILIES`): where to look, which file is which
@@ -440,7 +440,7 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
 }
 
 /// `.MN_INIT FONTSTYLE GrenzeGothisch` names the family without a face: a
-/// copy of the regular face under that name. gropdf_zig looks for a font's
+/// copy of the regular face under that name. The PDF writer looks for a font's
 /// Type 1 file by its internal name, GrenzeGotisch-Regular (no h): a link.
 fn grenze_aliases(fonts: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
     let r = fonts.join("GrenzeGothischR");

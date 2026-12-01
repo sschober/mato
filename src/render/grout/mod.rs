@@ -1,7 +1,7 @@
 //! grout rendering backend: typesets the syntax tree itself (Knuth-Plass
 //! line breaking, hyphenation, page building) and writes groff's
-//! intermediate output (groff_out(5)), which gropdf / gropdf_zig turn
-//! into PDF. No troff, no mom involved.
+//! intermediate output (groff_out(5)), which `mato::gropdf` (or groff's
+//! gropdf) turns into PDF. No troff, no mom involved.
 //!
 //! The page setup comes from the mom preamble (see `preamble`); without
 //! one it is the diary's (A5, Alegreya 11pt). Every line sits on a
@@ -1846,7 +1846,8 @@ impl GroutWriter<'_> {
         // Each line gets its own pair; gropdf starts a link's further
         // lines right at their first glyph, without the 2 points
         let mut open: Option<(Rc<str>, i32)> = None;
-        // /ActualText around the first n glyphs (gropdf_zig's extension)
+        // /ActualText around the first n glyphs (an extension of
+        // mato::gropdf, from gropdf_zig)
         let actual_text = |o: &mut String, t: &str| {
             let hex: String = t.encode_utf16().map(|u| format!("{u:04X}")).collect();
             let _ = writeln!(o, "x X pdf: actualtext {hex}");
@@ -1931,8 +1932,8 @@ impl GroutWriter<'_> {
         if let Some((_, end)) = open {
             let _ = writeln!(o, "H{end}\nx X pdf: markend");
         }
-        // like troff: end the output line (gropdf_zig only writes the
-        // pending text on a new line, not on a page change)
+        // like troff: end the output line (mato::gropdf, like gropdf_zig,
+        // only writes the pending text on a new line, not on a page change)
         let _ = writeln!(o, "n0 0");
         if cur.is_some() {
             set_color(o, None);

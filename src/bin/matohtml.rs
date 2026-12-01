@@ -50,9 +50,8 @@ fn main() -> std::io::Result<()> {
     Ok(())
 }
 
-/// MD -> HTML, single pass, no external process (unlike matogrout, which
-/// shells out to gropdf_zig) -- the whole pipeline is in-process
-/// Rust, so this is just parse + render + write.
+/// MD -> HTML, single pass, no external process: the whole pipeline is
+/// in-process Rust, so this is just parse + render + write.
 fn matohtml(config: &Config) {
     let input = mato::read_input(&config.source_file);
     let mut chain = create_html_chain(true);

@@ -1,5 +1,5 @@
-//! matofont: makes a groff font description (for `matogrout` and
-//! gropdf_zig) from an AFM file, as groff's afmtodit does, without groff:
+//! matofont: makes a groff font description (for `matogrout` and its
+//! PDF writer, `mato::gropdf`) from an AFM file, as groff's afmtodit does, without groff:
 //!
 //!   matofont [-e enc] [-i n] [-m] [-n] [-k] [-s] [-x] [-w n] [-f name]
 //!            [-d DESC] [-t tables] afm-or-font-file map-file font-file
@@ -10,7 +10,7 @@
 //! neither fontforge nor an AFM file is needed.
 //!
 //! `--pfa FILE` (with a font as the first file) also writes the font's
-//! outlines as a Type 1 font, which gropdf_zig embeds (see `mato::type1`).
+//! outlines as a Type 1 font, which the PDF writer embeds (see `mato::type1`).
 //! `--unicode RANGES` keeps only the glyphs of those Unicode ranges (hex,
 //! comma-separated: `0-24F,2000-206F,276F`) in both, for a font with far
 //! more glyphs than a document will use; `--variants` also keeps their
