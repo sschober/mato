@@ -12,5 +12,5 @@ not part of mato's code, and keep the licenses of where they come from:
 | `agl.txt` | glyph name -> Unicode | the table `%AGL_to_unicode` in groff 1.24's `afmtodit`, derived there from the Adobe Glyph List (agl-aglfn, BSD-3-Clause) with a few groff changes |
 | `decomposed.txt` | Unicode -> decomposition | the table `%unicode_decomposed` in groff 1.24's `afmtodit`, derived there from Unicode 17.0.0's `UnicodeData.txt` |
 
-`mato-install-fonts.sh` passes them to `matofont`, so making a font needs no
+`matofont install` reads them, so making a font needs no
 groff installation.

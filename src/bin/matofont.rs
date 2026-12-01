@@ -15,6 +15,8 @@
 //! comma-separated: `0-24F,2000-206F,276F`) in both, for a font with far
 //! more glyphs than a document will use; `--variants` also keeps their
 //! variants without a code point (`a.sc`, `two.tosf`).
+//! `matofont install` fills mato's data directory with every font and the
+//! hyphenation patterns (see `mato::fontinstall`).
 //! `matofont --faces FONT` lists the faces of a font file, a collection's
 //! too, as `index<TAB>PostScript name`, for `file.ttc(N)`.
 //!
@@ -59,7 +61,45 @@ fn metrics(path: &str, subset: Option<&mato::otf::Subset>) -> String {
     }
 }
 
+/// `matofont install [--reinstall] [--from-groff] [--data DIR]`
+fn install(args: impl Iterator<Item = String>) {
+    let mut o = mato::fontinstall::InstallOptions {
+        target: mato::data::candidate_dirs().into_iter().next().unwrap_or_else(|| die("no data directory (HOME unset)")),
+        data_src: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data")),
+        reinstall: false,
+        from_groff: false,
+    };
+    let mut args = args;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--reinstall" => o.reinstall = true,
+            "--from-groff" => o.from_groff = true,
+            "--data" => o.data_src = PathBuf::from(args.next().unwrap_or_else(|| die("--data needs a directory"))),
+            "-h" | "--help" => {
+                println!("{INSTALL_USAGE}");
+                return;
+            }
+            _ => die(&format!("unknown argument '{a}'\n{INSTALL_USAGE}")),
+        }
+    }
+    match mato::fontinstall::install(&o, &mut |l| println!("{l}")) {
+        Ok(n) => println!("\n{n} face(s) made in {}", o.target.display()),
+        Err(e) => die(&e),
+    }
+}
+
+const INSTALL_USAGE: &str = "usage: matofont install [--reinstall] [--from-groff] [--data DIR]\n\
+  fills mato's data directory (MATO_DATA_DIR, else ~/.local/share/mato) with the\n\
+  hyphenation patterns and the fonts made from the installed font files\n\
+  --reinstall   make fonts again that are installed already\n\
+  --from-groff  first copy fonts an older version installed into groff's site-font\n\
+  --data DIR    mato's data/ (tables and patterns; default: the source tree's)";
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("install") {
+        install(std::env::args().skip(2));
+        return;
+    }
     let mut opt = Options::default();
     let mut enc_path: Option<String> = None;
     let mut desc_path: Option<String> = None;

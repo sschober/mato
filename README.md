@@ -81,7 +81,7 @@ cargo install --path .
 to install all programs (`matogrout`, `matogro`, `matohtml`, `matofont`,
 `matofmt`, `matolint`, `matoedit` and `matochk`) to your rust binary
 directory. `matogrout` also needs [gropdf_zig](https://github.com/sschober/gropdf-zig)
-in the `PATH`, and `mato-install-fonts.sh` installs the fonts and
+in the `PATH`, and `matofont install` (or `mato-install-fonts.sh`) installs the fonts and
 hyphenation patterns.
 
 ### Checking your installation
@@ -99,7 +99,7 @@ It checks for:
   regular, Grenze Gothisch), each with its Type1 file, and `hyphen.den`
 - and lists the other fonts and patterns that are there
 
-If something is missing, run `mato-install-fonts.sh`.
+If something is missing, run `matofont install`.
 
 ### Fonts and hyphenation patterns
 
@@ -112,8 +112,9 @@ then `/usr/local/share/mato` and `/usr/share/mato`. It holds `devpdf/`
 with `-F`; for a comparison with groff, pass it to groff with `-F` and
 `-M` (as `docs/site/build.sh` and `tests/bench/freeze.sh` do).
 
-`mato-install-fonts.sh` fills it without root and without groff: the
-hyphenation patterns come from [data/hyphen/](data/hyphen/), and
+`matofont install` fills it without root, groff, fontforge or fontconfig
+(`mato-install-fonts.sh` calls it; the fonts it makes are a table in
+`src/fontinstall.rs`): the hyphenation patterns come from [data/hyphen/](data/hyphen/), and
 `matofont` reads each font's metrics from the OpenType or TrueType file
 itself and writes the font description, line for line what fontforge's
 AFM file and groff's `afmtodit` made of it (its tables are in
@@ -121,7 +122,7 @@ AFM file and groff's `afmtodit` made of it (its tables are in
 gropdf_zig embeds (CFF curves as they are, TrueType's quadratic ones made
 cubic, no hints, repeated contours as subroutines; see `src/type1.rs`), so
 no fontforge is needed, and `--faces` finds a face in a collection, so
-no other tool either. `--unicode` keeps only some Unicode ranges: the script
+no other tool either. `--unicode` keeps only some Unicode ranges: it
 installs Iosevka with the 2,770 glyphs code can use instead of 48,797
 (0.9 MB instead of 17), which makes a document with code 100 ms faster,
 and Alegreya without Greek and Cyrillic but with every variant of what it
@@ -139,7 +140,7 @@ fonts an older version installed into groff's site-font.
 | `matofmt` | Formats/normalises a markdown file |
 | `matoedit` | Opens the editor next to a live PDF preview (`matogrout -w`, WezTerm/Alacritty) |
 | `matochk` | Checks that gropdf_zig, the fonts and the hyphenation patterns are installed |
-| `matofont` | Makes a groff font description from an OpenType/TrueType font (or an AFM file), as fontforge and groff's afmtodit would, and with `--pfa` the Type1 font gropdf_zig embeds (used by `mato-install-fonts.sh`) |
+| `matofont` | Makes a groff font description from an OpenType/TrueType font (or an AFM file), as fontforge and groff's afmtodit would, and with `--pfa` the Type1 font gropdf_zig embeds; `matofont install` installs all fonts and the hyphenation patterns |
 | `matolint` | Reports unclosed or broken markup as `file:line:col: warning: …` (exit 1 if any) |
 
 The parser never stops at a markup error: an unclosed `_`, `*`, `"`, `{`,

@@ -13,7 +13,7 @@ use mato::render::grout::font::Font;
 const REQUIRED_FONTS: &[&str] =
     &["AlegreyaR", "AlegreyaI", "AlegreyaB", "AlegreyaBI", "IosevkaCurlySlabR", "GrenzeGothisch"];
 
-/// families mato-install-fonts.sh knows, for preambles that use them
+/// families `matofont install` knows, for preambles that use them
 const OPTIONAL_FONTS: &[&str] = &[
     "MinionR", "MinionI", "MinionB", "MinionBI",
     "IosevkaCurlySlabI", "IosevkaCurlySlabB", "IosevkaCurlySlabBI",
@@ -39,7 +39,7 @@ fn main() {
         }
     }
     if dirs.is_empty() {
-        println!("❌ no mato data directory: run mato-install-fonts.sh");
+        println!("❌ no mato data directory: run matofont install");
         std::process::exit(1);
     }
     println!();
@@ -66,7 +66,7 @@ fn main() {
     if ok {
         println!("✅ matogrout has everything it needs");
     } else {
-        println!("❌ something is missing — run mato-install-fonts.sh (and install gropdf_zig)");
+        println!("❌ something is missing — run matofont install (and install gropdf_zig)");
         std::process::exit(1);
     }
 }

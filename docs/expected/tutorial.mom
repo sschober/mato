@@ -109,7 +109,7 @@ cargo install --path .
 \*[CODE]matogrout\*[CODE OFF] needs \*[CODE]gropdf_zig\*[CODE OFF] in the \*[CODE]PATH\*[CODE OFF]\&. It takes the fonts (as
 groff font descriptions) and the hyphenation patterns from mato's data
 directory, \*[CODE]~/.local/share/mato\*[CODE OFF], which
-\*[CODE]mato-install-fonts.sh\*[CODE OFF] fills. \*[CODE]matochk\*[CODE OFF] checks what is there.
+\*[CODE]matofont install\*[CODE OFF] fills. \*[CODE]matochk\*[CODE OFF] checks what is there.
 .FT B
 .EW 2
 .WS +12

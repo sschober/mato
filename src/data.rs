@@ -1,7 +1,7 @@
 //! mato's own data directory: the fonts (groff font descriptions plus
 //! their Type1 files, under `devpdf/`) and the hyphenation patterns
 //! (under `hyphen/`) that grout and gropdf_zig need, so neither has to
-//! look into a groff installation. `mato-install-fonts.sh` fills it.
+//! look into a groff installation. `matofont install` fills it.
 //!
 //! Searched in this order, every directory that exists:
 //! 1. `$MATO_DATA_DIR` (colon-separated, for tests and odd setups)
@@ -60,5 +60,5 @@ pub fn groff_args() -> Vec<String> {
 /// a hint for error messages: where mato looked, and how to fill it
 pub fn missing_hint() -> String {
     let looked: Vec<String> = candidate_dirs().iter().map(|d| d.display().to_string()).collect();
-    format!("looked in {}; run mato-install-fonts.sh to install fonts and hyphenation patterns", looked.join(", "))
+    format!("looked in {}; run matofont install to install fonts and hyphenation patterns", looked.join(", "))
 }
