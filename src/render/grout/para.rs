@@ -473,6 +473,9 @@ pub struct Line {
     pub width: i32,
     /// `Item::Mark`s contained in the line
     pub marks: Vec<usize>,
+    /// the text the first n glyphs stand for, when it is not theirs
+    /// (PDF /ActualText): a drop cap's first word with its letter
+    pub actual: Option<(usize, String)>,
 }
 
 struct Bp {
@@ -745,7 +748,7 @@ impl Breaker {
                     width = pre_w + extra;
                 }
             }
-            lines.push(Line { x0: indent - lp, glyphs, width, marks });
+            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None });
             prev_i = j;
             from_item = if last { it.len() } else { bps[j - 1].p + 1 };
             if !last && !bps[j - 1].space && matches!(it.get(from_item), Some(Item::Kern(_))) {

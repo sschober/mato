@@ -189,6 +189,8 @@ fn hex_rgb(hex: &str) -> (u16, u16, u16) {
 
 struct DropCap {
     glyph: PGlyph,
+    /// the letter, for the PDF's text (see `Line::actual`)
+    ch: char,
     lines: usize,
     /// the letter at text size, for when mom gives up on the drop cap
     plain: Option<PGlyph>,
@@ -751,7 +753,7 @@ impl<'a> Collector<'a> {
                 let st = Style { font: F_R, size: self.r.dropcap_size(*lines as usize) };
                 let plain = self.r.fonts.glyph(self.style(face, size), &InChar::Char(*c));
                 match self.r.fonts.glyph(st, &InChar::Char(*c)) {
-                    Some(glyph) => self.dropcap = Some(DropCap { glyph, lines: *lines as usize, plain }),
+                    Some(glyph) => self.dropcap = Some(DropCap { glyph, ch: *c, lines: *lines as usize, plain }),
                     None => self.warnings.push(format!("no glyph for drop cap {}", *c)),
                 }
             }
@@ -1349,8 +1351,20 @@ impl Renderer {
                         .rev()
                         .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
                         .unwrap_or(0);
-                    let lines = breaker.break_paragraph(items, ll, shift, first);
+                    let mut lines = breaker.break_paragraph(items, ll, shift, first);
                     breaker.trailing = 0;
+                    // the drop cap's letter belongs to the first word: its
+                    // glyphs stand for the letter and themselves in the
+                    // PDF's text, so that search and copy find the word
+                    if let (Some(dc), Some(l)) = (dropcap, lines.first_mut()) {
+                        let word = items.iter().take_while(|i| !matches!(i, Item::Space(_))).filter(|i| matches!(i, Item::G(_))).count();
+                        let n = word.min(l.glyphs.len());
+                        let mut text = dc.ch.to_string();
+                        for (_, g) in &l.glyphs[..n] {
+                            text.push_str(&self.fonts.get(g.font).text_of(g.glyph));
+                        }
+                        l.actual = Some((n, text));
+                    }
                     let start_page = p.pages.len();
                     last_para_special = p.at_top() && p.pages.len() > 1;
                     last_para_dropcap = dropcap.is_some();
@@ -1375,7 +1389,14 @@ impl Renderer {
                     }
                     if let Some(dc) = dropcap {
                         let y = s.grid(p.n + dc.lines as i32 - 1);
-                        let line = Line { x0: 0, glyphs: vec![(0, dc.glyph.clone())], width: dc.glyph.w, marks: Vec::new() };
+                        // its text goes with the first word (see below)
+                        let line = Line {
+                            x0: 0,
+                            glyphs: vec![(0, dc.glyph.clone())],
+                            width: dc.glyph.w,
+                            marks: Vec::new(),
+                            actual: Some((1, String::new())),
+                        };
                         p.page().push(Mark::Line { y, x: s.left, line, color: None });
                     }
                     // mom reads the footnotes while K-P still holds the
@@ -1401,7 +1422,7 @@ impl Renderer {
                         }
                         let y = s.grid(p.n);
                         if let (0, Some(it)) = (i, item) {
-                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new() };
+                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None };
                             p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: None });
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
@@ -1596,7 +1617,7 @@ impl Renderer {
         for (gx, _) in &mut glyphs {
             *gx -= x0;
         }
-        Line { x0, glyphs, width: x - x0, marks: Vec::new() }
+        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None }
     }
 
     /// a single unbroken line of plain text
@@ -1625,7 +1646,7 @@ impl Renderer {
         if glyphs.is_empty() {
             None
         } else {
-            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new() })
+            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None })
         }
     }
 
@@ -1641,7 +1662,7 @@ impl Renderer {
         let total = 2 * hy.w + 2 * gap + num.width;
         let x = s.left + (s.line_length() - total) / 2;
         let y = s.paper_height - s.bottom + 18 * PT;
-        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new() };
+        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None };
         vec![
             Mark::Line { y: y - 462, x, line: hyl(x), color: None },
             Mark::Line { y, x: x + hy.w + gap, line: num.clone(), color: None },
@@ -1825,7 +1846,24 @@ impl GroutWriter<'_> {
         // Each line gets its own pair; gropdf starts a link's further
         // lines right at their first glyph, without the 2 points
         let mut open: Option<(Rc<str>, i32)> = None;
-        for (gx, g) in &line.glyphs {
+        // /ActualText around the first n glyphs (gropdf_zig's extension)
+        let actual_text = |o: &mut String, t: &str| {
+            let hex: String = t.encode_utf16().map(|u| format!("{u:04X}")).collect();
+            let _ = writeln!(o, "x X pdf: actualtext {hex}");
+        };
+        for (gi, (gx, g)) in line.glyphs.iter().enumerate() {
+            if let Some((n, t)) = &line.actual {
+                if gi == 0 && *n > 0 {
+                    flush(o, &mut run, &mut track);
+                    actual_text(o, t);
+                    run_end = i32::MIN;
+                }
+                if gi == *n && *n > 0 {
+                    flush(o, &mut run, &mut track);
+                    let _ = writeln!(o, "x X pdf: actualtextend");
+                    run_end = i32::MIN;
+                }
+            }
             let gx = base + gx;
             let name = &self.r.fonts.get(g.font).glyphs[g.glyph].name;
             // troff writes the double quote by its glyph name
@@ -1885,6 +1923,11 @@ impl GroutWriter<'_> {
             }
         }
         flush(o, &mut run, &mut track);
+        if let Some((n, _)) = &line.actual {
+            if *n > 0 && *n >= line.glyphs.len() {
+                let _ = writeln!(o, "x X pdf: actualtextend");
+            }
+        }
         if let Some((_, end)) = open {
             let _ = writeln!(o, "H{end}\nx X pdf: markend");
         }

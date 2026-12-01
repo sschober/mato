@@ -204,6 +204,27 @@ impl Font {
         f
     }
 
+    /// the text a glyph stands for: its lowest code point, a ligature as
+    /// its letters, a variant (`two.oldstyle`, `a.sc`) as its base glyph;
+    /// empty when unknown
+    pub fn text_of(&self, glyph: usize) -> String {
+        let cp = |g: usize| self.by_uni.iter().filter(|(_, &i)| i == g).map(|(&u, _)| u).min();
+        let u = cp(glyph).or_else(|| {
+            let name = &self.glyphs[glyph].name;
+            let base = name.split('.').next().filter(|b| !b.is_empty() && b.len() < name.len())?;
+            cp(self.lookup_name(base)?)
+        });
+        match u {
+            Some(0xFB00) => "ff".into(),
+            Some(0xFB01) => "fi".into(),
+            Some(0xFB02) => "fl".into(),
+            Some(0xFB03) => "ffi".into(),
+            Some(0xFB04) => "ffl".into(),
+            Some(u) => char::from_u32(u).map(String::from).unwrap_or_default(),
+            None => String::new(),
+        }
+    }
+
     /// look up a groff glyph name (`a`, `:a`, `em`, `one.oldstyle`, `u00E4`)
     pub fn lookup_name(&self, n: &str) -> Option<usize> {
         if let Some(&i) = self.by_name.get(n) {
