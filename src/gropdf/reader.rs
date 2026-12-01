@@ -479,11 +479,22 @@ fn find_startxref(data: &[u8]) -> Result<usize, &'static str> {
     Err("NoStartxref")
 }
 
+/// the version in a PDF's header, `%PDF-1.7`
+fn header_version(data: &[u8]) -> Option<(u8, u8)> {
+    let i = find(&data[..data.len().min(1024)], b"%PDF-")?;
+    let v = data.get(i + 5..i + 8)?;
+    (v[0].is_ascii_digit() && v[1] == b'.' && v[2].is_ascii_digit()).then(|| (v[0] - b'0', v[2] - b'0'))
+}
+
 /// the form's object number and its box
 pub fn embed_first_page(doc: &mut Document, path: &str) -> Result<(usize, [f64; 4]), String> {
     let file = std::fs::read(path).map_err(|e| e.to_string())?;
     if file.len() > 64 * 1024 * 1024 {
         return Err("StreamTooLong".into());
+    }
+    // its objects may use anything of its version
+    if let Some(v) = header_version(&file) {
+        doc.require_version(v);
     }
     let mut offsets = Offsets::new();
     let mut type2 = Type2::new();

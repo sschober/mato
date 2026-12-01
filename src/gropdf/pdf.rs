@@ -379,6 +379,8 @@ pub struct Document {
     pub font_files: Vec<Option<FontFile>>,
     catalog_extra: String,
     pub info_obj: Option<usize>,
+    /// the PDF version the features used need, as (major, minor)
+    version: (u8, u8),
 }
 
 impl Default for Document {
@@ -390,6 +392,7 @@ impl Default for Document {
             font_files: Vec::new(),
             catalog_extra: String::new(),
             info_obj: None,
+            version: (1, 1),
         }
     }
 }
@@ -499,6 +502,11 @@ impl Document {
 
     pub fn add_literal(&mut self, content: Vec<u8>) -> usize {
         self.push(Obj::Raw { dict: content, stream: None, literal: true })
+    }
+
+    /// a feature of this version is used: the header says at least that
+    pub fn require_version(&mut self, v: (u8, u8)) {
+        self.version = self.version.max(v);
     }
 
     pub fn add_catalog_entries(&mut self, s: &str) {
@@ -635,7 +643,11 @@ impl Document {
     /// the whole file
     #[must_use]
     pub fn write(&self) -> Vec<u8> {
-        let mut out = b"%PDF-1.1\n%abc\n".to_vec();
+        // the second line, bytes above 127, tells transfer programs that
+        // the file is binary
+        let (major, minor) = self.version;
+        let mut out = format!("%PDF-{major}.{minor}\n%").into_bytes();
+        out.extend_from_slice(&[0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
         let mut offsets = Vec::with_capacity(self.objs.len());
         for (i, o) in self.objs.iter().enumerate() {
             offsets.push(out.len());
@@ -668,11 +680,11 @@ mod tests {
         let p = d.add_page(612, 792);
         d.pages[p].text.add_without_move(b"a (b");
         let out = d.write();
-        let s = String::from_utf8_lossy(&out);
-        let x = s.find("xref\n").unwrap();
-        for (i, line) in s[x..].lines().skip(3).take(4).enumerate() {
+        let x = memchr::memmem::find(&out, b"xref\n").unwrap();
+        let table = std::str::from_utf8(&out[x..]).unwrap();
+        for (i, line) in table.lines().skip(3).take(4).enumerate() {
             let off: usize = line[..10].parse().unwrap();
-            assert!(s[off..].starts_with(&format!("{} 0 obj\n", i + 1)), "{line}");
+            assert!(out[off..].starts_with(format!("{} 0 obj\n", i + 1).as_bytes()), "{line}");
         }
     }
 

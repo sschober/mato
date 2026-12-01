@@ -398,10 +398,11 @@ impl Transpiler {
             }
             doc.add_catalog_entries(&format!("/Outlines {root} 0 R\n{}", self.docview));
         }
-        if !self.info.is_empty() {
-            let info = self.info.trim_end_matches('\n').as_bytes().to_vec();
-            doc.info_obj = Some(doc.add_raw(info, None));
-        }
+        // what made the file; no date, so that a document gives the same
+        // file every time
+        self.info.push_str(concat!("/Producer (mato ", env!("CARGO_PKG_VERSION"), ")"));
+        let info = self.info.as_bytes().to_vec();
+        doc.info_obj = Some(doc.add_raw(info, None));
     }
 
     /// `x font N NAME`
@@ -587,6 +588,8 @@ impl Transpiler {
                                 return Ok(());
                             }
                             self.text()?.raw_op(&format!("/Span <</ActualText <FEFF{hex}>>> BDC"));
+                            // /ActualText on marked content: PDF 1.5
+                            self.doc()?.require_version((1, 5));
                             self.actual_open = true;
                         }
                     } else if sub == b"actualtextend" && self.cur_page.is_some() {
@@ -645,6 +648,7 @@ impl Transpiler {
         let doc = self.doc.as_mut().expect("document");
         let obj = doc.add_raw(format!("/Length {}", cmap.len()).into_bytes(), Some(cmap.into_bytes()));
         doc.set_to_unicode(font, obj);
+        doc.require_version((1, 2));
     }
 
     /// the slot of a glyph above code 255: a code in one of the font's
@@ -1043,7 +1047,9 @@ mod tests {
         let grout = b"x T pdf\nx res 72000 1 1\nx init\np1\nx font 5 TR\nf5\ns10000\nV100000\nH72000\nthello\nn12000 0\nx trailer\nV792000\nx stop\n";
         let pdf = grout_to_pdf(grout, &Options { font_dirs: Vec::new(), log: Log::default() }).unwrap();
         let s = String::from_utf8_lossy(&pdf);
-        assert!(s.starts_with("%PDF-1.1\n%abc\n1 0 obj\n<<\n/Type /Pages\n/Kids [3 0 R ]\n/Count 1\n>>\n"), "{s}");
+        assert!(s.starts_with("%PDF-1.1\n%"), "{s}");
+        assert!(s.contains("1 0 obj\n<<\n/Type /Pages\n/Kids [3 0 R ]\n/Count 1\n>>\n"), "{s}");
+        assert!(s.contains("/Producer (mato "));
         assert!(s.contains("/BaseFont /Times-Roman"));
         assert!(s.ends_with("%%EOF\n") || s.contains("startxref\n"));
     }
