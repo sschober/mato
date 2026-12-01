@@ -10,7 +10,9 @@
 //! stderr has the parser's warnings), so that a stack overflow, which ends
 //! the process, leaves its input behind; `tests/fuzz.sh` runs several of
 //! these and keeps what they find. A panic is kept in `crashes/`, so is a
-//! case that takes longer than ten seconds (and ends the run).
+//! case that takes longer than ten seconds (and ends the run): a hundred
+//! thousand unclosed openers or a paragraph of a whole document take
+//! well under a second, unless something has become quadratic again.
 
 use mato::config::Config;
 use mato::render::grout;
@@ -50,7 +52,7 @@ fn mutate(rng: &mut Rng, doc: &[u8], corpus: &[Vec<u8>]) -> Vec<u8> {
     let mut d = doc.to_vec();
     for _ in 0..1 + rng.below(8) {
         let at = rng.below(d.len() + 1);
-        match rng.below(8) {
+        match rng.below(9) {
             0 | 1 => {
                 let t = TOKENS[rng.below(TOKENS.len())].as_bytes();
                 d.splice(at..at, t.iter().copied());
@@ -69,7 +71,7 @@ fn mutate(rng: &mut Rng, doc: &[u8], corpus: &[Vec<u8>]) -> Vec<u8> {
             4 => {
                 // deep nesting or long runs
                 let t = TOKENS[rng.below(TOKENS.len())].as_bytes();
-                let n = [10, 100, 1000, 10_000][rng.below(4)];
+                let n = [10, 100, 1000, 10_000, 100_000][rng.below(5)];
                 let run: Vec<u8> = t.iter().copied().cycle().take(t.len() * n).collect();
                 d.splice(at..at, run);
             }
@@ -83,7 +85,16 @@ fn mutate(rng: &mut Rng, doc: &[u8], corpus: &[Vec<u8>]) -> Vec<u8> {
                 let piece = d[at..end].to_vec();
                 d.splice(at..at, piece);
             }
-            _ => d.truncate(at),
+            7 => d.truncate(at),
+            _ => {
+                // the whole document one paragraph: what is linear in
+                // the paragraph's length shows up
+                for i in 1..d.len() {
+                    if d[i - 1] == b'\n' && d[i] == b'\n' {
+                        d[i - 1] = b' ';
+                    }
+                }
+            }
         }
     }
     d

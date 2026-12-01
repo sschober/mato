@@ -2,7 +2,77 @@ use crate::syntax::{
     bold, color, empty, escape_lit, footnote, heading, hyperref, image, image_size, list,
     list_item, lit, meta_data_item, prelit, DocType, Tree,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::str;
+
+/// Answers to the parser's look ahead, made once per input: is an
+/// opener's closer still in its paragraph, and where is the `)` that
+/// balances a `(`? Scanning the rest of the paragraph for each opener
+/// made ten thousand unclosed `{` quadratic.
+struct Lookahead {
+    /// every `\n` followed by another: where a paragraph ends
+    blanks: Vec<usize>,
+    /// per byte asked about, its positions; made on first use
+    occurs: RefCell<HashMap<u8, Vec<usize>>>,
+    /// `(` minus `)` before each position
+    balance: Vec<i32>,
+    /// per balance after it, the positions of the `)` that leave it
+    closers: HashMap<i32, Vec<usize>>,
+}
+
+impl std::fmt::Debug for Lookahead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Lookahead")
+    }
+}
+
+impl Lookahead {
+    fn new(input: &[u8]) -> Self {
+        let blanks = memchr::memchr_iter(b'\n', input).filter(|&i| input.get(i + 1) == Some(&b'\n')).collect();
+        let mut balance = Vec::with_capacity(input.len() + 1);
+        let mut closers: HashMap<i32, Vec<usize>> = HashMap::new();
+        let mut b = 0;
+        balance.push(b);
+        for (i, &c) in input.iter().enumerate() {
+            match c {
+                b'(' => b += 1,
+                b')' => {
+                    b -= 1;
+                    closers.entry(b).or_default().push(i);
+                }
+                _ => {}
+            }
+            balance.push(b);
+        }
+        Lookahead { blanks, occurs: RefCell::new(HashMap::new()), balance, closers }
+    }
+
+    /// the first paragraph end at or after `from`, else the input's end
+    fn para_end(&self, from: usize, len: usize) -> usize {
+        let k = self.blanks.partition_point(|&k| k < from);
+        self.blanks.get(k).copied().unwrap_or(len)
+    }
+
+    /// is there a `c` from `from` to the end of its paragraph (the first
+    /// `\n` of the blank line included)?
+    fn closes(&self, input: &[u8], from: usize, c: u8) -> bool {
+        let end = self.para_end(from, input.len());
+        let mut occurs = self.occurs.borrow_mut();
+        let pos = occurs.entry(c).or_insert_with(|| memchr::memchr_iter(c, input).collect());
+        let k = pos.partition_point(|&p| p < from);
+        pos.get(k).is_some_and(|&p| p <= end)
+    }
+
+    /// the `)` from `from` on that brings the balance below what it is
+    /// at `from`, if it comes before the paragraph ends
+    fn balanced(&self, input: &[u8], from: usize) -> Option<usize> {
+        let end = self.para_end(from, input.len());
+        let list = self.closers.get(&(self.balance[from] - 1))?;
+        let k = list.partition_point(|&p| p < from);
+        list.get(k).copied().filter(|&p| p < end)
+    }
+}
 
 /// holds parsing state
 #[derive(Debug)]
@@ -14,6 +84,10 @@ pub struct Parser<'a> {
     /// the current position of parsing
     current_position: usize,
     current_line: usize,
+    /// characters from the line's start to the current position, kept up
+    /// as the parser moves: counting them for each warning made a long
+    /// line full of warnings quadratic
+    current_col: usize,
     /// the character at the current parsing position
     current_char: u8,
     doc_type: String,
@@ -21,6 +95,7 @@ pub struct Parser<'a> {
     diagnostics: Vec<Diagnostic>,
     /// nesting depth of parse_complete_until / parse_format_until
     depth: usize,
+    ahead: Lookahead,
 }
 
 /// a problem in the input: the parser reports it and goes on
@@ -54,9 +129,11 @@ impl Parser<'_> {
             current_position: 0,
             current_char: input_byte_slice[0],
             current_line: 1,
+            current_col: 0,
             doc_type: "".to_owned(),
             diagnostics: Vec::new(),
             depth: 0,
+            ahead: Lookahead::new(input_byte_slice),
         }
     }
 
@@ -94,9 +171,7 @@ impl Parser<'_> {
 
     /// record a problem at the current position
     fn warn(&mut self, message: impl Into<String>) {
-        let pos = self.current_position.min(self.input_len);
-        let line_start = self.input[..pos].iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
-        let col = String::from_utf8_lossy(&self.input[line_start..pos]).chars().count() + 1;
+        let col = self.current_col + 1;
         self.diagnostics.push(Diagnostic { line: self.current_line, col, message: message.into() });
     }
 
@@ -118,6 +193,11 @@ impl Parser<'_> {
     fn advance(&mut self) {
         if self.current_char == b'\n' {
             self.current_line += 1;
+            self.current_col = 0;
+        } else if self.current_char & 0xC0 != 0x80 {
+            // the input is a str: a byte that does not continue a UTF-8
+            // sequence starts a character
+            self.current_col += 1;
         }
         self.current_position += 1;
         if !self.at_end() {
@@ -169,16 +249,7 @@ impl Parser<'_> {
     /// input, looking from `offset` bytes after the current position?
     fn closes_from(&self, offset: usize, char: u8) -> bool {
         let from = (self.current_position + offset).min(self.input_len);
-        let rest = &self.input[from..self.input_len];
-        for (i, &c) in rest.iter().enumerate() {
-            if c == char {
-                return true;
-            }
-            if c == b'\n' && rest.get(i + 1) == Some(&b'\n') {
-                return false;
-            }
-        }
-        false
+        self.ahead.closes(self.input, from, char)
     }
 
     /// parse a symmetrically quoted sub string, like
@@ -209,23 +280,7 @@ impl Parser<'_> {
     /// nested pairs, within the paragraph
     fn balanced_close(&self, offset: usize) -> Option<usize> {
         let from = (self.current_position + offset).min(self.input_len);
-        let mut depth = 1;
-        let mut i = from;
-        while i < self.input_len {
-            match self.input[i] {
-                b'(' => depth += 1,
-                b')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(i);
-                    }
-                }
-                b'\n' if self.input.get(i + 1) == Some(&b'\n') => return None,
-                _ => {}
-            }
-            i += 1;
-        }
-        None
+        self.ahead.balanced(self.input, from)
     }
 
     /// an opener followed by `(`..`)` / `{`..`}`: is the closer there?
@@ -1027,7 +1082,7 @@ mod tests {
     #[test]
     fn construction() {
         let parser = Parser::new("\"quoted\"");
-        assert_eq!(format!("{parser:?}"), "Parser { input: [34, 113, 117, 111, 116, 101, 100, 34], input_len: 8, current_position: 0, current_line: 1, current_char: 34, doc_type: \"\", diagnostics: [], depth: 0 }");
+        assert_eq!(format!("{parser:?}"), "Parser { input: [34, 113, 117, 111, 116, 101, 100, 34], input_len: 8, current_position: 0, current_line: 1, current_col: 0, current_char: 34, doc_type: \"\", diagnostics: [], depth: 0, ahead: Lookahead }");
     }
     #[test]
     fn expression() {
@@ -1201,6 +1256,59 @@ mod tests {
         let (tree, d) = Parser::parse_with_diagnostics("% x");
         assert!(format!("{tree:?}").contains("Literal(\"%\")"));
         assert_eq!(d.len(), 1);
+    }
+
+    /// the look ahead tables answer as the scans they replaced did, at
+    /// every position of random inputs made of what they look at
+    #[test]
+    fn lookahead_answers_as_the_scans_did() {
+        fn closes_scan(input: &[u8], from: usize, char: u8) -> bool {
+            let rest = &input[from..];
+            for (i, &c) in rest.iter().enumerate() {
+                if c == char {
+                    return true;
+                }
+                if c == b'\n' && rest.get(i + 1) == Some(&b'\n') {
+                    return false;
+                }
+            }
+            false
+        }
+        fn balanced_scan(input: &[u8], from: usize) -> Option<usize> {
+            let mut depth = 1;
+            for (i, &c) in input.iter().enumerate().skip(from) {
+                match c {
+                    b'(' => depth += 1,
+                    b')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(i);
+                        }
+                    }
+                    b'\n' if input.get(i + 1) == Some(&b'\n') => return None,
+                    _ => {}
+                }
+            }
+            None
+        }
+        let alphabet = b"(){}_x\n\n";
+        let mut r: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..3000 {
+            r ^= r << 13;
+            r ^= r >> 7;
+            r ^= r << 17;
+            let len = (r % 40) as usize;
+            let input: Vec<u8> = (0..len)
+                .map(|k| alphabet[((r >> (k % 50)) as usize ^ k * 7) % alphabet.len()])
+                .collect();
+            let ahead = super::Lookahead::new(&input);
+            for from in 0..=input.len() {
+                for &c in b"(){}_x\n" {
+                    assert_eq!(ahead.closes(&input, from, c), closes_scan(&input, from, c), "{input:?} {from} {c}");
+                }
+                assert_eq!(ahead.balanced(&input, from), balanced_scan(&input, from), "{input:?} {from}");
+            }
+        }
     }
 
     #[test]

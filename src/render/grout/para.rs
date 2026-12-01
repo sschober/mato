@@ -268,7 +268,7 @@ impl<'a> ParaBuilder<'a> {
 
     /// hyphenation points that fall inside a ligature (troff forms
     /// ligatures first, so those points are lost)
-    fn drop_points_inside_ligatures(&self, points: &mut Vec<usize>) {
+    fn drop_points_inside_ligatures(&self, points: &mut [bool]) {
         let w = &self.word;
         let mut i = 0;
         while i < w.len() {
@@ -281,7 +281,7 @@ impl<'a> ParaBuilder<'a> {
                         && self.fonts.get(w[i].1.font).has_ligature(lig)
                         && self.fonts.get(w[i].1.font).lookup_name(lig).is_some()
                     {
-                        points.retain(|&p| p <= i || p >= i + n);
+                        points[i + 1..i + n].fill(false);
                         step = n;
                         break;
                     }
@@ -298,11 +298,20 @@ impl<'a> ParaBuilder<'a> {
         // troff turns break-after characters into break points only while
         // hyphenating a word, i.e. not in words with explicit \% points
         let auto_hyph = self.explicit.is_empty() && self.hyph.is_some();
-        let mut points = if self.explicit.is_empty() {
+        let list: Vec<usize> = if self.explicit.is_empty() {
             self.hyphen_points()
         } else {
             std::mem::take(&mut self.explicit).into_iter().filter(|&p| p > 0 && p < self.word.len()).collect()
         };
+        // per character: is there a point before it? A table, not the
+        // list: looking each character up in the list made a long word
+        // with many points quadratic
+        let mut points = vec![false; self.word.len() + 1];
+        for p in list {
+            if let Some(x) = points.get_mut(p) {
+                *x = true;
+            }
+        }
         self.drop_points_inside_ligatures(&mut points);
         let word = std::mem::take(&mut self.word);
         let colors = std::mem::take(&mut self.word_color);
@@ -310,7 +319,7 @@ impl<'a> ParaBuilder<'a> {
         let mut i = 0;
         while i < word.len() {
             let (c, st) = &word[i];
-            if i > 0 && points.contains(&i) {
+            if i > 0 && points[i] {
                 let hy_style = word[i - 1].1;
                 let hy = self.fonts.hyphen(hy_style).map(|mut h| {
                     (h.color, h.link) = colors[i - 1].clone();
@@ -615,11 +624,20 @@ impl Breaker {
         let mut prev = vec![usize::MAX; n + 2];
         best[0] = 0;
         let pen = self.line_penalty;
+        // a line twice as long as the measure: no line starting further
+        // back can fit either (they only get longer; the margin covers
+        // negative kerns and protrusion), so the search for j's best start
+        // stops there and a paragraph costs n times its words per line,
+        // not n squared. That holds for a line without spaces too, which
+        // may be overfull (a long word with hyphenation points): at twice
+        // the measure it costs over 2e8, more than breaking it at a point
+        // in between; the nearest start, j - 1, is always tried, so every
+        // breakpoint can still be reached.
+        let too_long = if tlen > 0 { tlen.saturating_mul(2) } else { i32::MAX };
         for j in 1..=n + 1 {
-            for i in 0..j {
-                if best[i] >= INF {
-                    continue;
-                }
+            // from the nearest start back; on a tie the earliest start
+            // wins, as it did when the loop ran forward (hence `<=`)
+            for i in (0..j).rev() {
                 let (w0, s0) = start_of(i);
                 let (nat, nsp) = if j == n + 1 {
                     (total_w - w0, total_s as i64 - s0 as i64)
@@ -628,7 +646,10 @@ impl Breaker {
                     let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
                     (w[b.p] + hw - w0 - b.rp, s[b.p] as i64 - s0 as i64)
                 };
-                if nsp < 0 || nat <= 0 {
+                if nat > too_long && i + 1 < j {
+                    break;
+                }
+                if best[i] >= INF || nsp < 0 || nat <= 0 {
                     continue;
                 }
                 let cost = if nat > tlen {
@@ -644,7 +665,7 @@ impl Breaker {
                     let f = if tlen > 0 { i64::from(tlen - nat) * 10000 / i64::from(tlen) } else { 10000 };
                     if nsp == 0 { f * f + pen * pen } else { f * f / nsp + pen * pen }
                 };
-                if best[i] + cost < best[j] {
+                if best[i] + cost <= best[j] && cost < INF {
                     best[j] = best[i] + cost;
                     prev[j] = i;
                 }
@@ -666,7 +687,18 @@ impl Breaker {
                 if nat_of(i, n + 1) <= tlen {
                     break;
                 }
-                let j = (i + 1..=n).rev().find(|&j| nat_of(i, j) <= tlen).unwrap_or(i + 1);
+                // the last breakpoint that still fits; forward, and only
+                // as far as a line could possibly reach
+                let mut j = i + 1;
+                for k in i + 1..=n {
+                    let nat = nat_of(i, k);
+                    if nat > too_long {
+                        break;
+                    }
+                    if nat <= tlen {
+                        j = k;
+                    }
+                }
                 chosen.push(j);
                 i = j;
             }
