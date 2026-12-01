@@ -79,10 +79,8 @@ for creating \*[CODE]mato\*[CODE OFF]\&. Please see \c
 .PDF_LINK arch "later"\c
 .SPACE -1v
 .MN LEFT
-\!.ALD 1v
 Rendering performance
 .MN OFF
-.SP 1v
 .PP
 Using \*[CODE]groff\*[CODE OFF] was primarily motivated by its
 very quick rendering times, as opposed to LaTeX

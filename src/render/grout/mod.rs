@@ -1201,6 +1201,8 @@ impl Renderer {
         // mom numbers its bookmarks pdf:bm1 (the document title), 2, ...
         let mut bookmarks = 1;
         let mut last_para_special = false;
+        // the last block was a paragraph with a drop cap
+        let mut last_para_dropcap = false;
         let mut prev_rule = false;
         // mom: the blank line after the date heading's rule (`.SP 1v`
         // after `.DRH`) only takes effect before another heading
@@ -1229,6 +1231,7 @@ impl Renderer {
                 }
                 Block::Heading { level, items, title, name } => {
                     last_para_special = false;
+                    last_para_dropcap = false;
                     rule_space = false;
 
                     // one blank line before a heading; mom starts the
@@ -1274,9 +1277,17 @@ impl Renderer {
                     // mom.rs moves up a line (.SPACE -1v) to undo the blank
                     // line after the heading; observed: that has no effect
                     // after a paragraph with a drop cap, one that crossed a
-                    // page break or one that started at the top of a page
+                    // page break or one that started at the top of a page.
+                    // After a drop cap that blank line was a fault: mom.rs
+                    // now writes the note so that troff leaves none either
+                    // (see margin_headings_after_drop_caps there)
                     let mut note_n = p.n;
-                    if p.at_top() && p.pages.len() > 1 {
+                    // between two drop caps mom.rs leaves the note as it was
+                    let next_dropcap = matches!(blocks.get(bi + 1), Some(Block::Para { dropcap: Some(_), .. }));
+                    let last_para_dropcap = last_para_dropcap && !next_dropcap;
+                    if last_para_dropcap {
+                        // set where it stands, no blank line
+                    } else if p.at_top() && p.pages.len() > 1 {
                         // the page broke right before: the paragraph starts
                         // at the top, the note one line lower
                         note_n += 1;
@@ -1288,7 +1299,7 @@ impl Renderer {
                         // the note spills over: it lands one line below the
                         // top of the next page, where the paragraph starts
                         p.new_page();
-                        note_n = p.n + 1;
+                        note_n = p.n + i32::from(!last_para_dropcap);
                     }
                     for (i, l) in breaker.break_ragged(items, s.note_width).into_iter().enumerate() {
                         let n = note_n + i as i32;
@@ -1341,7 +1352,8 @@ impl Renderer {
                     let lines = breaker.break_paragraph(items, ll, shift, first);
                     breaker.trailing = 0;
                     let start_page = p.pages.len();
-                    last_para_special = dropcap.is_some() || (p.at_top() && p.pages.len() > 1);
+                    last_para_special = p.at_top() && p.pages.len() > 1;
+                    last_para_dropcap = dropcap.is_some();
                     // a drop cap needs all its lines on one page
                     if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
                         p.new_page();
@@ -1410,6 +1422,7 @@ impl Renderer {
                     // the grid and across the page break (Q_NOFIT). Either
                     // way the text goes on two lines below its last line.
                     last_para_special = false;
+                    last_para_dropcap = false;
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
@@ -1449,6 +1462,7 @@ impl Renderer {
                 }
                 Block::Image(img) => {
                     last_para_special = false;
+                    last_para_dropcap = false;
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }

@@ -132,6 +132,49 @@ fn space_before_drop_caps(body: String) -> String {
     out
 }
 
+/// A `####` heading (a left margin note) moves up a line (`.SPACE -1v`),
+/// sets the note a line lower (`.ALD 1v`) and then comes down again with
+/// the blank line after it (`.SP 1v`): no space at all. After a paragraph
+/// with a drop cap troff does not move up, which left a blank line before
+/// the next paragraph. There the note is set where it stands and the blank
+/// line dropped (unless another drop cap follows, which needs both), which
+/// is what grout does.
+fn margin_headings_after_drop_caps(body: String) -> String {
+    const HEAD: &str = "\n.SPACE -1v\n.MN LEFT\n\\!.ALD 1v\n";
+    const TAIL: &str = "\n.MN OFF\n.SP 1v\n";
+    if !body.contains(HEAD) || !body.contains(".DROPCAP ") {
+        return body;
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body.as_str();
+    while let Some(i) = rest.find(HEAD) {
+        out.push_str(&rest[..i]);
+        // the paragraph before: from its .PP to here
+        let para_start = out.rfind("\n.PP\n").unwrap_or(0);
+        let after = &rest[i + HEAD.len()..];
+        match after.find("\n.MN OFF\n") {
+            // a drop cap after the note backs up a line, which the blank
+            // line makes up for (see space_before_drop_caps): leave it
+            Some(j)
+                if out[para_start..].contains("\n.DROPCAP ")
+                    && after[j..].starts_with(TAIL)
+                    && !after[j + TAIL.len()..].starts_with(".PP\n\n.DROPCAP ") =>
+            {
+                out.push_str("\n.SPACE -1v\n.MN LEFT\n");
+                out.push_str(&after[..j]);
+                out.push_str("\n.MN OFF\n");
+                rest = &after[j + TAIL.len()..];
+            }
+            _ => {
+                out.push_str(HEAD);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// a `'` at the start of an input line is troff's no-break control
 /// character: the line would vanish as an unknown request. `\&` (zero
 /// width) in front is harmless anywhere else in a line.
@@ -244,7 +287,7 @@ impl Renderer<'_> {
                         result = format!("{result}{new_line}.START\n{}", hyphenation_setup(&self.config.lang));
                     }
                 }
-                let body = link_punctuation(space_before_drop_caps(rnd_pf!(*be, parent_format)));
+                let body = link_punctuation(margin_headings_after_drop_caps(space_before_drop_caps(rnd_pf!(*be, parent_format))));
                 let body = format!("{}{}{body}", small_caps_fallback(&body), first_paragraph(&body));
                 // K-P paragraph-break processes a whole paragraph's lines in one
                 // troff call, without returning control to top-level input
