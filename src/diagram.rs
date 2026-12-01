@@ -1,11 +1,13 @@
 //! Diagrams: a code block of type `pikchr` (or `pic`, the language Pikchr
 //! descends from) is drawn with pikchr-rs, a pure Rust Pikchr, as SVG.
-//! HTML takes the SVG as it is; the PDF renderers embed it as a PDF made
-//! with `rsvg-convert`, like an SVG image, at Pikchr's own scale (144
-//! units to the inch, so a point is two units).
+//! HTML takes the SVG as it is; the PDF renderers embed it as a PDF, like
+//! an SVG image, at Pikchr's own scale (144 units to the inch, so a point
+//! is two units). The PDF is made by `svg_to_pdf`, in Rust.
 
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use svg2pdf::usvg;
 
 use crate::syntax::Tree;
 
@@ -96,18 +98,38 @@ pub fn pdf(svg: &str) -> Result<PathBuf, String> {
     if out.exists() {
         return Ok(out);
     }
-    let src = dir.join(format!("{name}.svg"));
-    std::fs::write(&src, svg).map_err(|e| format!("{}: {e}", src.display()))?;
-    let status = Command::new("rsvg-convert")
-        .args(["-f", "pdf", "-o"])
-        .arg(&out)
-        .arg(&src)
-        .status()
-        .map_err(|e| format!("rsvg-convert: {e}"))?;
-    if !status.success() || !out.exists() {
-        return Err(format!("rsvg-convert failed on {}", src.display()));
-    }
+    let pdf = svg_to_pdf(svg, None)?;
+    // written whole under another name first, so a run that stops halfway
+    // leaves no broken PDF in the cache
+    let tmp = dir.join(format!("{name}.pdf.{}", std::process::id()));
+    std::fs::write(&tmp, pdf).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
     Ok(out)
+}
+
+/// the system's fonts, found once: SVG text names its font by family, as
+/// it did through rsvg-convert and fontconfig
+fn fonts() -> Arc<usvg::fontdb::Database> {
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    FONTS
+        .get_or_init(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            Arc::new(db)
+        })
+        .clone()
+}
+
+/// an SVG as a one-page PDF, with svg2pdf (in place of `rsvg-convert`): the
+/// page is the SVG's size, a user unit a point (rsvg-convert made it 0.75
+/// points; the renderers scale the page to its place either way), the text
+/// stays text in its embedded font, so it can be searched and copied.
+/// `dir` is where images the SVG refers to are looked for.
+pub fn svg_to_pdf(svg: &str, dir: Option<&Path>) -> Result<Vec<u8>, String> {
+    let options = usvg::Options { resources_dir: dir.map(Path::to_path_buf), fontdb: fonts(), ..usvg::Options::default() };
+    let tree = usvg::Tree::from_str(svg, &options).map_err(|e| format!("SVG: {e}"))?;
+    svg2pdf::to_pdf(&tree, svg2pdf::ConversionOptions::default(), svg2pdf::PageOptions::default())
+        .map_err(|e| format!("SVG to PDF: {e}"))
 }
 
 #[cfg(test)]
@@ -123,6 +145,17 @@ mod tests {
         assert!((w - 146.16).abs() < 0.01, "{w}");
         assert!(with_font(&s, "Alegreya").contains("font-family:\"Alegreya\",serif;"));
         assert!(for_html(&s).starts_with("<svg class=\"diagram\" width=\""));
+    }
+
+    #[test]
+    fn makes_a_pdf_of_the_drawing() {
+        let s = svg("box; arrow; circle").unwrap();
+        let pdf = svg_to_pdf(&s, None).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        let text = String::from_utf8_lossy(&pdf);
+        // one page, the SVG's size
+        assert!(text.contains("/Type /Page"), "no page");
+        assert!(svg_to_pdf("<svg", None).is_err());
     }
 
     #[test]

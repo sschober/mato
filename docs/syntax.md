@@ -115,7 +115,7 @@ The optional `|WIDTHxHEIGHT` gives the size in points (the default is
 100x100). The image is centered, with the caption below it in small grey
 italics, and goes to the top of the next page when it does not fit (mom's
 float); the text after it fills the page. PDF is embedded directly, SVG is
-converted to PDF first (`rsvg-convert`); other formats leave the space
+converted to PDF first (by mato itself); other formats leave the space
 empty with a warning. HTML uses an `<img>`.
 
 ### Chapter marks

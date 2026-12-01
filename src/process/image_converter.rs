@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use crate::{
     config::Config,
@@ -50,8 +49,8 @@ impl ImageConverter<'_> {
         image(caption, path, size_spec)
     }
 
-    /// if `path` points to an SVG file, converts it to PDF using `rsvg-convert`
-    /// and returns the PDF path. skips conversion when the PDF is already up to date.
+    /// if `path` points to an SVG file, converts it to PDF (see
+    /// `diagram::svg_to_pdf`) and returns the PDF path. skips conversion when the PDF is already up to date.
     fn convert_svg_if_needed(&self, path: &str) -> String {
         if !path.to_lowercase().ends_with(".svg") {
             return path.to_string();
@@ -74,10 +73,11 @@ impl ImageConverter<'_> {
             m_dbg!("converting svg to pdf: {}", path);
             let pdf_str = pdf_path.to_str()
                 .unwrap_or_else(|| crate::die!("PDF path contains invalid UTF-8: {}", pdf_path.display()));
-            Command::new("rsvg-convert")
-                .args(["-f", "pdf", "-o", pdf_str, path])
-                .status()
-                .unwrap_or_else(|e| crate::die!("failed to run rsvg-convert: {e}"));
+            let svg = std::fs::read_to_string(svg_path)
+                .unwrap_or_else(|e| crate::die!("cannot read {path}: {e}"));
+            let pdf = crate::diagram::svg_to_pdf(&svg, svg_path.parent())
+                .unwrap_or_else(|e| crate::die!("{path}: {e}"));
+            std::fs::write(pdf_str, pdf).unwrap_or_else(|e| crate::die!("cannot write {pdf_str}: {e}"));
         } else {
             m_dbg!("svg pdf cache hit: {}", pdf_path.display());
         }

@@ -159,8 +159,8 @@ renderer and builds HTML pages that show source and output side by side;
 
 Images can be embedded in markdown using the standard syntax. `matogrout`
 embeds PDF images; the groff back-end also takes JPEG (via `.PDF_IMAGE`).
-SVG images are converted to PDF with `rsvg-convert` before embedding, for
-both.
+SVG images are converted to PDF before embedding, for both, by mato
+itself (with svg2pdf; no `rsvg-convert` needed).
 
 ```markdown
 ![Alt text|widthxheight](image.pdf)

@@ -1,12 +1,13 @@
 [package]
 name = "mato"
-version = "0.2.38"
+version = "0.2.39"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
 pikchr-rs = "0.1.0"
+svg2pdf = { version = "0.13.0", default-features = false, features = ["text", "image"] }
 ttf-parser = "0.25.1"
 
 # the bench (tests/bench.rs) typesets some 200 documents
