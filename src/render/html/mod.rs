@@ -280,18 +280,12 @@ impl Renderer<'_> {
                     self.render_inner(*b)
                 )
             }
-            // Color is not, structurally, "wrap this content in a color" --
-            // like in mom.rs, it's a color *name* (e.g. from `\{mdg}`) that
-            // appears as a Cat sibling immediately before whatever it's
-            // meant to color (ChapterMark's letter, in the diary's case),
-            // not as a parent wrapping it. Rendered to the same ".COLOR
-            // name\n" marker convention mom.rs's own Tree::Color arm uses,
-            // so ChapterMark below can find and strip it the same way
-            // mom.rs's own ChapterMark arm does, then resolved to an actual
-            // value by preamble.css via a `--mato-<name>` custom property --
-            // same indirection as groff's `.NEWCOLOR name ...`, different
-            // renderer.
-            Tree::Color(b) => format!(".COLOR {}\n", self.render_inner(*b)),
+            // a color is a name (`\{mdg}`) before what it colors, not a
+            // parent of it; the chapter mark and the margin note read it
+            // with `leading_color` and resolve it through preamble.css's
+            // `--mato-<name>`, as groff does through `.NEWCOLOR`. Anywhere
+            // else it colors nothing (matolint warns).
+            Tree::Color(_) => String::new(),
             // mom.rs's own ChapterMark arm produces two visually distinct
             // things from this one node: a moderately-large colored letter
             // placed in the right margin (`.MN RIGHT .PT_SIZE +48`), and a
@@ -305,17 +299,15 @@ impl Renderer<'_> {
             // watermark letter behind the entry's opening. `article` is
             // given `position: relative` as the positioning root for it.
             Tree::ChapterMark(b) => {
-                let content = self.render_inner(*b);
-                match content
-                    .strip_prefix(".COLOR ")
-                    .and_then(|rest| rest.split_once('\n'))
-                {
-                    Some((color_name, letter)) => format!(
+                let color = leading_color(&b);
+                let letter = self.render_inner(*b);
+                match color {
+                    Some(color_name) => format!(
                         "<span class=\"chapter-mark\" style=\"color:var(--mato-{name})\">{letter}</span>\
                          <span class=\"chapter-watermark\" aria-hidden=\"true\">{letter}</span>",
-                        name = escape_attr(color_name),
+                        name = escape_attr(&color_name),
                     ),
-                    None => format!("<span class=\"chapter-mark\">{content}</span>"),
+                    None => format!("<span class=\"chapter-mark\">{letter}</span>"),
                 }
             }
             // `lines` (the mom .DROPCAP macro's line-span parameter, 2 for
@@ -369,11 +361,12 @@ impl Renderer<'_> {
             // tag either way, so it renders identically.
             // a color at the start of a note colors it, as in the PDF
             Tree::RightSidenote(b) => {
+                let color = leading_color(&b);
                 let content = self.render_inner(*b);
-                match content.strip_prefix(".COLOR ").and_then(|rest| rest.split_once('\n')) {
-                    Some((name, text)) => format!(
-                        "<span class=\"sidenote\" style=\"color:var(--mato-{})\">{text}</span>",
-                        escape_attr(name)
+                match color {
+                    Some(name) => format!(
+                        "<span class=\"sidenote\" style=\"color:var(--mato-{})\">{content}</span>",
+                        escape_attr(&name)
                     ),
                     None => format!("<span class=\"sidenote\">{content}</span>"),
                 }
@@ -712,36 +705,24 @@ impl Renderer<'_> {
 
 impl Render for Renderer<'_> {
     fn render(&mut self, exp: Tree) -> String {
-        strip_color_markers(&self.render_inner(exp))
+        self.render_inner(exp)
     }
 }
 
-/// the page without the `.COLOR name` markers no chapter mark or note took
-/// up (a color anywhere else colors nothing in HTML; matolint warns)
-fn strip_color_markers(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(i) = rest.find(".COLOR ") {
-        let after = &rest[i + 7..];
-        let name_len = after.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-')).unwrap_or(after.len());
-        if name_len > 0 && after[name_len..].starts_with('\n') {
-            out.push_str(&rest[..i]);
-            rest = &after[name_len + 1..];
-        } else {
-            out.push_str(&rest[..i + 7]);
-            rest = after;
-        }
+/// the color name at the start of a chapter mark or margin note
+fn leading_color(t: &Tree) -> Option<String> {
+    match t {
+        Tree::Color(c) => match c.as_ref() {
+            Tree::Literal(name) => Some(name.trim().to_string()),
+            _ => None,
+        },
+        Tree::Cat(a, _) => leading_color(a),
+        _ => None,
     }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn stray_color_markers_go() {
-        assert_eq!(super::strip_color_markers("<p>.COLOR mato_dark_blue\nd</p> .COLOR x"), "<p>d</p> .COLOR x");
-    }
     #[test]
     fn code_gets_its_characters_back() {
         assert_eq!(super::unescape_groff("a\\\\b \\[ha](x)\n\\&.PP \\[ga]"), "a\\b ^(x)\n.PP `");
