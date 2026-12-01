@@ -231,6 +231,14 @@ _ttc_index_for_psname() {
   '
 }
 
+# Iosevka has some 48,800 glyphs (and a 17 MB Type1 file), most of them
+# variants and scripts code never shows: keep Latin with its accents,
+# spacing and combining marks, Greek, punctuation, super- and subscripts,
+# currency, letterlike symbols, arrows, mathematics, technical symbols,
+# control pictures, enclosed alphanumerics, box drawing, blocks, shapes,
+# dingbats, Powerline symbols and the f-ligatures
+IOSEVKA_UNICODE="0-24F,2B0-3FF,2000-218F,2190-23FF,2400-24FF,2500-27BF,27C0-27FF,2900-29FF,2B00-2BFF,E0A0-E0D7,FB00-FB06,FFFD"
+
 # ── Minion Pro ─────────────────────────────────────────────────────────────────
 echo ""
 echo "── Minion Pro ────────────────────────────────────────────────────────────────"
@@ -432,7 +440,7 @@ if [[ ${#IOSEVKA_KEYS[@]} -gt 0 ]]; then
   # Monospace font: no italic correction, no lig/kern data for any variant
   for groff_name in "${IOSEVKA_KEYS[@]}"; do
     _v="IOSEVKA_${groff_name}"
-    install_font_variant "$groff_name" "${!_v}" "-i0 -m"
+    install_font_variant "$groff_name" "${!_v}" "-i0 -m --unicode $IOSEVKA_UNICODE"
   done
   echo "Iosevka Curly Slab done. Installed: ${IOSEVKA_KEYS[*]}"
 else

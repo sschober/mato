@@ -11,6 +11,9 @@
 //!
 //! `--pfa FILE` (with a font as the first file) also writes the font's
 //! outlines as a Type 1 font, which gropdf_zig embeds (see `mato::type1`).
+//! `--unicode RANGES` keeps only the glyphs of those Unicode ranges (hex,
+//! comma-separated: `0-24F,2000-206F,276F`) in both, for a font with far
+//! more glyphs than a document will use.
 //! `matofont --faces FONT` lists the faces of a font file, a collection's
 //! too, as `index<TAB>PostScript name`, for `file.ttc(N)`.
 //!
@@ -24,7 +27,7 @@ use std::process::exit;
 use mato::afm::{convert, Desc, Options, Tables};
 
 const USAGE: &str = "usage: matofont [-e enc] [-i n] [-m] [-n] [-k] [-s] [-x] [-w n] [-f name] \
-[-d DESC] [-t tables] [--pfa file.pfa] afm-or-font-file map-file font-file\n       matofont --faces font-file";
+[-d DESC] [-t tables] [--pfa file.pfa] [--unicode ranges] afm-or-font-file map-file font-file\n       matofont --faces font-file";
 
 fn die(msg: &str) -> ! {
     eprintln!("matofont: {msg}");
@@ -45,11 +48,11 @@ fn font_spec(path: &str) -> (&str, u32) {
 
 /// the AFM text of `path`: the file itself, or the metrics of a font
 /// (`file.ttc(N)`: the Nth of a collection)
-fn metrics(path: &str) -> String {
+fn metrics(path: &str, ranges: Option<&[(u32, u32)]>) -> String {
     let (file, index) = font_spec(path);
     let bytes = std::fs::read(file).unwrap_or_else(|e| die(&format!("cannot open '{file}': {e}")));
     if mato::otf::is_font(&bytes) {
-        mato::otf::afm(&bytes, index).unwrap_or_else(|e| die(&format!("{file}: {e}")))
+        mato::otf::afm(&bytes, index, ranges).unwrap_or_else(|e| die(&format!("{file}: {e}")))
     } else {
         String::from_utf8_lossy(&bytes).into_owned()
     }
@@ -63,6 +66,7 @@ fn main() {
     let mut shown: Vec<String> = Vec::new();
     let mut files: Vec<String> = Vec::new();
     let mut pfa_path: Option<String> = None;
+    let mut ranges: Option<Vec<(u32, u32)>> = None;
     // as Perl's getopts: flags may be bundled (-km), a value may follow
     // its letter directly (-i50) or come as the next argument (-i 50)
     let mut args = std::env::args().skip(1);
@@ -86,6 +90,10 @@ fn main() {
                     println!("{i}\t{}", name.unwrap_or_default());
                 }
                 return;
+            }
+            "--unicode" => {
+                let v = args.next().unwrap_or_else(|| die(&format!("--unicode needs ranges\n{USAGE}")));
+                ranges = Some(mato::otf::parse_ranges(&v).unwrap_or_else(|e| die(&e)));
             }
             "--pfa" => pfa_path = Some(args.next().unwrap_or_else(|| die(&format!("--pfa needs a file\n{USAGE}")))),
             "--" => {
@@ -161,7 +169,7 @@ fn main() {
         .unwrap_or_else(|e| die(&format!("cannot read the tables in {}: {e}", tables.display())));
     let desc = desc_path.as_deref().map(|p| Desc::parse(&read(p))).unwrap_or_default();
     opt.encoding = enc_path.map(|p| (read(&p), p));
-    let afm = metrics(afm_path);
+    let afm = metrics(afm_path, ranges.as_deref());
     let map = read(map_path);
     let name = out.rsplit('/').next().unwrap_or(out);
 
@@ -181,7 +189,7 @@ fn main() {
         if !mato::otf::is_font(&bytes) {
             die(&format!("--pfa needs a font, not '{file}'"));
         }
-        let text = mato::type1::pfa(&bytes, index).unwrap_or_else(|e| die(&format!("{file}: {e}")));
+        let text = mato::type1::pfa(&bytes, index, ranges.as_deref()).unwrap_or_else(|e| die(&format!("{file}: {e}")));
         std::fs::write(pfa, text).unwrap_or_else(|e| die(&format!("cannot write '{pfa}': {e}")));
     }
 

@@ -254,6 +254,44 @@ pub(crate) fn font_names(face: &Face) -> (Option<String>, Option<String>, Option
     }
 }
 
+/// the glyphs to keep when only some Unicode ranges are wanted: glyph 0
+/// (`.notdef`) and every glyph with a code point in one of them; None
+/// keeps all. Iosevka has 48,797 glyphs, of which code needs a few hundred.
+pub(crate) fn kept_glyphs(face: &Face, ranges: Option<&[(u32, u32)]>) -> Option<HashSet<u16>> {
+    let ranges = ranges?;
+    let mut keep: HashSet<u16> = HashSet::from([0]);
+    if let Some(cmap) = face.tables().cmap {
+        for st in cmap.subtables {
+            if !st.is_unicode() {
+                continue;
+            }
+            st.codepoints(|cp| {
+                if ranges.iter().any(|(a, b)| (*a..=*b).contains(&cp)) {
+                    if let Some(g) = st.glyph_index(cp) {
+                        keep.insert(g.0);
+                    }
+                }
+            });
+        }
+    }
+    Some(keep)
+}
+
+/// Unicode ranges as `matofont --unicode` takes them: hex code points and
+/// ranges, comma-separated (`0-24F,2000-206F,276F`)
+pub fn parse_ranges(s: &str) -> Result<Vec<(u32, u32)>, String> {
+    s.split(',')
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| {
+            let hex = |h: &str| u32::from_str_radix(h.trim().trim_start_matches("U+"), 16).map_err(|_| format!("not a code point: '{h}'"));
+            match p.split_once('-') {
+                Some((a, b)) => Ok((hex(a)?, hex(b)?)),
+                None => hex(p).map(|c| (c, c)),
+            }
+        })
+        .collect()
+}
+
 /// every face of a font file (one, or those of a collection): its index
 /// and PostScript name, from the name table as fontconfig takes it (the
 /// faces of a CFF collection share one CFF table, and its name)
@@ -266,8 +304,9 @@ pub fn faces(data: &[u8]) -> Vec<(u32, Option<String>)> {
 }
 
 /// the AFM text fontforge would write for the font in `data` (index
-/// `index` of a collection), as far as afmtodit reads it
-pub fn afm(data: &[u8], index: u32) -> Result<String, String> {
+/// `index` of a collection), as far as afmtodit reads it; with `ranges`
+/// only the glyphs of those Unicode ranges (see `kept_glyphs`)
+pub fn afm(data: &[u8], index: u32, ranges: Option<&[(u32, u32)]>) -> Result<String, String> {
     let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
     let (font_name, full, family, version) = font_names(&face);
     let italic = face.italic_angle() as f64;
@@ -296,6 +335,10 @@ pub fn afm(data: &[u8], index: u32) -> Result<String, String> {
     encoded.sort();
     let mut order: Vec<(i64, u16)> = encoded.iter().map(|(cp, g)| (if *cp <= 255 { *cp as i64 } else { -1 }, *g)).collect();
     order.extend((0..n).filter(|g| !uni.contains_key(g)).map(|g| (-1, g)));
+    let keep = kept_glyphs(&face, ranges);
+    if let Some(k) = &keep {
+        order.retain(|(_, g)| k.contains(g));
+    }
 
     let mut o = String::new();
     o.push_str("StartFontMetrics 2.0\n");
@@ -324,7 +367,10 @@ pub fn afm(data: &[u8], index: u32) -> Result<String, String> {
     }
     o.push_str("EndCharMetrics\n");
 
-    let kerns = kern_pairs(&face, n);
+    let mut kerns = kern_pairs(&face, n);
+    if let Some(k) = &keep {
+        kerns.retain(|(a, b, _)| k.contains(a) && k.contains(b));
+    }
     if !kerns.is_empty() {
         let mut by_first: HashMap<u16, Vec<(u16, i16)>> = HashMap::new();
         for (a, b, v) in kerns {
@@ -480,6 +526,12 @@ mod tests {
             b.quad_to(50.0, 101.0, 100.0, 0.0);
         });
         assert_eq!(b, (0, 0, 100, 51));
+    }
+
+    #[test]
+    fn unicode_ranges() {
+        assert_eq!(parse_ranges("0-24F, 2000-206F,276F,U+FFFD").unwrap(), vec![(0, 0x24F), (0x2000, 0x206F), (0x276F, 0x276F), (0xFFFD, 0xFFFD)]);
+        assert!(parse_ranges("0-xyz").is_err());
     }
 
     #[test]

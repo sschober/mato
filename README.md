@@ -121,7 +121,10 @@ AFM file and groff's `afmtodit` made of it (its tables are in
 gropdf_zig embeds (CFF curves as they are, TrueType's quadratic ones made
 cubic, no hints, repeated contours as subroutines; see `src/type1.rs`), so
 no fontforge is needed, and `--faces` finds a face in a collection, so
-no other tool either; `--from-groff` instead copies
+no other tool either. `--unicode` keeps only some Unicode ranges: the script
+installs Iosevka with the 2,770 glyphs code can use instead of 48,797
+(0.9 MB instead of 17), which makes a document with code 100 ms faster;
+`--from-groff` instead copies
 fonts an older version installed into groff's site-font.
 
 ## Binaries
