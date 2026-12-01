@@ -23,6 +23,10 @@ const REQUIRED_HYPHEN: &[&str] = &["hyphen.den"];
 const OPTIONAL_HYPHEN: &[&str] = &["hyphen.en", "hyphenex.en"];
 
 fn main() {
+    mato::with_big_stack(run)
+}
+
+fn run() {
     let mut ok = true;
 
 

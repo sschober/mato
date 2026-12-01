@@ -531,10 +531,19 @@ impl Transpiler {
         let mut it = line[2..].split(|&b| b == b' ');
         let sub = it.next().unwrap_or_default();
         match sub {
+            // a second one would start a document that the current page
+            // is not part of
+            b"init" if self.doc.is_some() => {
+                self.log.warn(format_args!("{}: warning: x init again, ignored\n", self.line_num));
+            }
             b"init" => self.doc = Some(Document::default()),
             b"font" => self.handle_x_font(&mut it)?,
             b"res" => {
                 let res = parse_unsigned(it.next().ok_or("MissingArgument")?)?;
+                // positions are divided by it
+                if res < 72 {
+                    return err("BadResolution");
+                }
                 self.unit = res / 72;
             }
             b"T" => {
@@ -1052,6 +1061,19 @@ mod tests {
         assert!(s.contains("/Producer (mato "));
         assert!(s.contains("/BaseFont /Times-Roman"));
         assert!(s.ends_with("%%EOF\n") || s.contains("startxref\n"));
+    }
+
+    /// inputs the fuzzer (examples/fuzz.rs) found panicking
+    #[test]
+    fn bad_input_is_no_panic() {
+        let run = |g: &str| grout_to_pdf(g.as_bytes(), &Options { font_dirs: Vec::new(), log: Log::default() });
+        // a resolution below 72 would make the unit 0, a divisor
+        let _ = run("x T pdf\nx res 0 1 1\nx init\np1\nx font 5 TR\nf5\ns10000\nH72000\nthello\nn12000 0\nx stop\n");
+        // a second init: the current page was in the first document
+        let pdf = run("x T pdf\nx res 72000 1 1\nx init\np1\nx init\nx font 5 TR\nf5\ns10000\nH72000\nthello\nn12000 0\nx stop\n");
+        assert!(pdf.is_ok());
+        // a tracked word at type size 0
+        let _ = run("x T pdf\nx res 72000 1 1\nx init\np1\nx font 5 TR\nf5\ns0\nH72000\nu100 hello\nn12000 0\nx stop\n");
     }
 
     #[test]

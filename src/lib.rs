@@ -36,6 +36,21 @@ pub mod term_cli;
 pub mod watch;
 pub mod wezterm_cli;
 
+/// The stack the programs that parse Markdown run on: a long run of
+/// markup (ten thousand `{` in a row) makes a deep tree, and the parser,
+/// lint, the processing, the renderers and dropping the tree all walk it
+/// recursively. 8 MB, the main thread's, ends at about ten thousand; this
+/// takes a hundred thousand. Only touched pages cost memory.
+pub const STACK: usize = 512 << 20;
+
+/// `f` on a thread with [`STACK`]; a panic in it goes on in the caller
+pub fn with_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|s| {
+        let t = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, f).expect("cannot start a thread");
+        t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}
+
 pub fn establish_log_level(parsed_opts: &ParserResult) -> u8 {
     if parsed_opts.get_flag("verbose") {
         1

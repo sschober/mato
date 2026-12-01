@@ -277,7 +277,8 @@ impl Text {
         }
         self.new_line();
         // a number n in TJ moves by -n/1000 of the type size
-        let kern = (-(tracking as i64) * unit as i64) / size_mpt as i64;
+        // (a type size of 0, `s0`, sets nothing to move)
+        let kern = (-(tracking as i64) * unit as i64).checked_div(size_mpt as i64).unwrap_or(0);
         let mut buf = vec![b'['];
         let mut len = FixPoint::default();
         for &c in s {

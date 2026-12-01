@@ -9,6 +9,10 @@ use mato::render::markdown;
 use mato::{die, mato_dbg, mato_trc, Render};
 
 fn main() -> std::io::Result<()> {
+    mato::with_big_stack(run)
+}
+
+fn run() -> std::io::Result<()> {
     let config = Config::from(env::args().collect())?;
     mato_trc!("config: {:#?}", config);
 

@@ -10,6 +10,10 @@ const PROG_NAME: &str = "matoedit";
 /// the PDF to the right and, below the editor, `matogrout -w` setting
 /// the file again after every save (mato's own typesetter, no groff).
 fn main() -> std::io::Result<()> {
+    mato::with_big_stack(run)
+}
+
+fn run() -> std::io::Result<()> {
     let p = opts::Parser::new();
     let parsed_opts = p.parse(env::args().collect());
 
