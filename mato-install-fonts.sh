@@ -10,7 +10,8 @@
 # glyph map come from data/ in mato's source tree, and matofont (built
 # with mato) reads a font's metrics itself and writes the descriptions as
 # fontforge and groff's afmtodit would, and the Type1 outlines gropdf_zig
-# embeds (--pfa). Besides matofont only fc-query is needed.
+# embeds (--pfa), and finds a face in a font collection (--faces): no other
+# tool is needed.
 #
 #   --reinstall   regenerate fonts that are already installed
 #   --from-groff  copy fonts an older version installed into groff's
@@ -117,17 +118,6 @@ if [[ -z "$MATOFONT" ]]; then
   echo "matofont not found: build mato first (cargo build --release or cargo install --path .)" 1>&2
   exit 1
 fi
-for tool in fc-query; do
-  if ! command -v "$tool" &>/dev/null; then
-    echo "$tool not found." 1>&2
-    if [[ "$OS" == "Darwin" ]]; then
-      echo "Install with: brew install $tool" 1>&2
-    else
-      echo "Install with: sudo apt install $tool  OR  sudo pacman -S $tool" 1>&2
-    fi
-    exit 1
-  fi
-done
 
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -230,16 +220,14 @@ install_font_variant() {
 }
 
 # Returns the face index within a TTC file that matches the given PostScript
-# name, by parsing fc-query output.  Prints the index, or nothing on failure.
+# name, from matofont --faces. Hyphens and a final "Regular" don't count
+# (IosevkaCurlySlab matches Iosevka-Curly-Slab). Prints the index, or nothing.
 _ttc_index_for_psname() {
   local file="$1"
   local psname="$2"
-  fc-query "$file" 2>/dev/null | awk -v ps="$psname" '
-    /[[:space:]]index:/ { match($0, /[0-9]+/); idx = substr($0, RSTART, RLENGTH) }
-    /[[:space:]]postscriptname:/ {
-      gsub(/.*"/, ""); gsub(/".*/, "")
-      if ($0 == ps) { print idx; exit }
-    }
+  "$MATOFONT" --faces "$file" 2>/dev/null | awk -F '\t' -v ps="$psname" '
+    function norm(s) { gsub(/-/, "", s); sub(/Regular$/, "", s); return s }
+    norm($2) == norm(ps) { print $1; exit }
   '
 }
 
@@ -365,7 +353,7 @@ _scan_iosevka() {
     local f
 
     # Prefer individual .ttf files (one face per file, no index needed).
-    # Fall back to .ttc collections resolved via fc-query if .ttf is absent.
+    # Fall back to .ttc collections (faces found with matofont --faces).
     f=$(find "$dir" -name "IosevkaCurlySlab-Regular.ttf" 2>/dev/null | head -1)
     if [[ -n "$f" ]]; then IOSEVKA_IosevkaCurlySlabR="$f"; IOSEVKA_KEYS+=(IosevkaCurlySlabR); fi
 
@@ -426,7 +414,7 @@ _scan_iosevka() {
       [[ -z "$_ttc" ]] && continue
       echo "  found TTC but no faces matched: $_ttc"
       echo "  PostScript names in file:"
-      fc-query "$_ttc" 2>/dev/null | awk '/postscriptname:/ { gsub(/.*"/, ""); gsub(/".*/, ""); print "    " $0 }'
+      "$MATOFONT" --faces "$_ttc" 2>/dev/null | awk -F '\t' '{ print "    " $2 }'
     done
   done
 }

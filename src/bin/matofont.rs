@@ -11,6 +11,8 @@
 //!
 //! `--pfa FILE` (with a font as the first file) also writes the font's
 //! outlines as a Type 1 font, which gropdf_zig embeds (see `mato::type1`).
+//! `matofont --faces FONT` lists the faces of a font file, a collection's
+//! too, as `index<TAB>PostScript name`, for `file.ttc(N)`.
 //!
 //! The options are afmtodit's. `-t` names the directory with `agl.txt`
 //! and `decomposed.txt` (default: `data/afm` of mato's source tree, which
@@ -22,7 +24,7 @@ use std::process::exit;
 use mato::afm::{convert, Desc, Options, Tables};
 
 const USAGE: &str = "usage: matofont [-e enc] [-i n] [-m] [-n] [-k] [-s] [-x] [-w n] [-f name] \
-[-d DESC] [-t tables] [--pfa file.pfa] afm-or-font-file map-file font-file";
+[-d DESC] [-t tables] [--pfa file.pfa] afm-or-font-file map-file font-file\n       matofont --faces font-file";
 
 fn die(msg: &str) -> ! {
     eprintln!("matofont: {msg}");
@@ -72,6 +74,17 @@ fn main() {
             }
             "-v" | "--version" => {
                 println!("matofont - {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--faces" => {
+                let file = args.next().unwrap_or_else(|| die(&format!("--faces needs a font file\n{USAGE}")));
+                let bytes = std::fs::read(&file).unwrap_or_else(|e| die(&format!("cannot open '{file}': {e}")));
+                if !mato::otf::is_font(&bytes) {
+                    die(&format!("'{file}' is not a font"));
+                }
+                for (i, name) in mato::otf::faces(&bytes) {
+                    println!("{i}\t{}", name.unwrap_or_default());
+                }
                 return;
             }
             "--pfa" => pfa_path = Some(args.next().unwrap_or_else(|| die(&format!("--pfa needs a file\n{USAGE}")))),

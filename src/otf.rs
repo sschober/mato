@@ -254,6 +254,17 @@ pub(crate) fn font_names(face: &Face) -> (Option<String>, Option<String>, Option
     }
 }
 
+/// every face of a font file (one, or those of a collection): its index
+/// and PostScript name, from the name table as fontconfig takes it (the
+/// faces of a CFF collection share one CFF table, and its name)
+#[must_use]
+pub fn faces(data: &[u8]) -> Vec<(u32, Option<String>)> {
+    let n = ttf_parser::fonts_in_collection(data).unwrap_or(1);
+    (0..n)
+        .map(|i| (i, Face::parse(data, i).ok().and_then(|f| name(&f, 6).or_else(|| font_names(&f).0))))
+        .collect()
+}
+
 /// the AFM text fontforge would write for the font in `data` (index
 /// `index` of a collection), as far as afmtodit reads it
 pub fn afm(data: &[u8], index: u32) -> Result<String, String> {

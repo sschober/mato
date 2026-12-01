@@ -120,7 +120,8 @@ AFM file and groff's `afmtodit` made of it (its tables are in
 [data/afm/](data/afm/)). With `--pfa` it also writes the Type1 outlines
 gropdf_zig embeds (CFF curves as they are, TrueType's quadratic ones made
 cubic, no hints, repeated contours as subroutines; see `src/type1.rs`), so
-no fontforge is needed, only `fc-query`; `--from-groff` instead copies
+no fontforge is needed, and `--faces` finds a face in a collection, so
+no other tool either; `--from-groff` instead copies
 fonts an older version installed into groff's site-font.
 
 ## Binaries
