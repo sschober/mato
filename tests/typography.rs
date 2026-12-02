@@ -63,6 +63,7 @@ fn typography() {
             t.hyphenated += s.hyphenated;
             t.hyphen_runs += s.hyphen_runs;
             t.edge_hyphens += s.edge_hyphens;
+            t.rivers += s.rivers;
             t.weak_hyphens += s.weak_hyphens;
             t.short_last += s.short_last;
             t.paragraphs += s.paragraphs;
@@ -76,8 +77,8 @@ fn typography() {
     let edge = pct(t.edge_hyphens, t.hyphenated);
     eprintln!(
         "typography: {docs} documents, {} justified lines: beyond 1.25x {o125:.1}%, 1.6x {o16:.2}%, 2x {o2:.2}%; \
-         hyphenated {hy:.1}%, runs of 3+ {}, near a word's edge {edge:.1}% of them, inside a compound's part {}; short last lines {short:.1}% of {} paragraphs",
-        t.justified, t.hyphen_runs, t.weak_hyphens, t.paragraphs
+         hyphenated {hy:.1}%, runs of 3+ {}, near a word's edge {edge:.1}% of them, inside a compound's part {}; short last lines {short:.1}% of {} paragraphs; rivers {}",
+        t.justified, t.hyphen_runs, t.weak_hyphens, t.paragraphs, t.rivers
     );
     let limits = [
         ("lines beyond 1.25x (%)", o125, LIMIT_125),
@@ -86,6 +87,7 @@ fn typography() {
         ("hyphenated lines (%)", hy, LIMIT_HYPHEN),
         ("short last lines (%)", short, LIMIT_SHORT),
         ("hyphens near a word's edge (% of hyphens)", edge, LIMIT_EDGE),
+        ("rivers (per 1000 justified lines)", 1000.0 * t.rivers as f64 / t.justified.max(1) as f64, LIMIT_RIVERS),
     ];
     let over: Vec<String> = limits.iter().filter(|(_, v, l)| v > l).map(|(n, v, l)| format!("{n}: {v:.2} > {l}")).collect();
     assert!(over.is_empty(), "the typesetting got worse:\n{}", over.join("\n"));
@@ -100,6 +102,8 @@ const LIMIT_16: f64 = 2.4;
 const LIMIT_2: f64 = 0.6;
 const LIMIT_HYPHEN: f64 = 12.5;
 const LIMIT_EDGE: f64 = 26.0;
+// 0.2.63: 85 rivers in 3479 justified lines, 24.4 per 1000
+const LIMIT_RIVERS: f64 = 27.0;
 const LIMIT_SHORT: f64 = 2.6;
 
 #[test]

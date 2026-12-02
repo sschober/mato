@@ -297,6 +297,8 @@ pub struct TypoStats {
     pub hyphen_runs: usize,
     /// hyphenated with fewer than three letters on a side
     pub edge_hyphens: usize,
+    /// rivers (see `rivers`)
+    pub rivers: usize,
     /// hyphenated inside a compound's part, where it had a joint
     pub weak_hyphens: usize,
     /// paragraphs of 2+ lines whose last line is a single word shorter
@@ -2515,6 +2517,7 @@ const DBG_BLUE: (u16, u16, u16) = (19661, 29491, 65535);
 const DBG_TEAL: (u16, u16, u16) = (6554, 40632, 40632);
 const DBG_MAGENTA: (u16, u16, u16) = (55706, 16384, 55706);
 const DBG_CYAN: (u16, u16, u16) = (6554, 39321, 58982);
+const DBG_PURPLE: (u16, u16, u16) = (32768, 19661, 55706);
 
 /// glyphs against glyphs plus spaces: how dark a justified line reads
 fn density(d: &para::LineDebug) -> Option<f64> {
@@ -2547,9 +2550,75 @@ fn dbg_rect(o: &mut String, x: i32, y: i32, w: i32, h: i32, (r, g, b): (u16, u16
     let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: overpath f={r},{g},{b} M 0 0 L {w} 0 L {w} {h} L 0 {h} Z");
 }
 
+/// a river: word spaces in consecutive lines that touch or overlap, a
+/// white channel down the paragraph; per line its space (x from the
+/// page's left, width) and the line's y and size
+struct River {
+    spaces: Vec<(i32, i32, i32, i32)>,
+}
+
+/// lines a river needs: over the bench and the diary 85 of three lines,
+/// 3 of four
+const RIVER_MIN: usize = 3;
+
+/// the rivers of a page's text lines, of `river_min()` lines or more
+fn rivers(page: &[Mark]) -> Vec<River> {
+    let min = RIVER_MIN;
+    let mut done = Vec::new();
+    // chains still open: their last space (x, w) and all their spaces
+    let mut open: Vec<River> = Vec::new();
+    let mut prev: Option<(i32, i32, i32)> = None; // the last line's y, x and size
+    for m in page {
+        let Mark::Line { y, x, line, .. } = m else { continue };
+        let Some(d) = line.dbg.as_deref() else { continue };
+        // justified lines only: code, tables and verse line up on purpose
+        if !d.justified {
+            done.extend(open.drain(..));
+            prev = None;
+            continue;
+        }
+        let size = line.glyphs.first().map_or(10 * PT, |(_, g)| g.size);
+        let next_to = prev.is_some_and(|(py, px, ps)| *x == px && ps == size && *y > py && *y - py <= size * 2);
+        if !next_to {
+            done.extend(open.drain(..));
+        }
+        prev = Some((*y, *x, size));
+        let base = x + line.x0;
+        let mut taken = vec![false; open.len()];
+        let mut next_open = Vec::new();
+        for &(sx, w, _) in &d.spaces {
+            let (a, b) = (base + sx, base + sx + w);
+            let hit = open.iter().enumerate().position(|(k, r)| {
+                // centres no further apart than half the narrower space:
+                // a channel straight enough to see, not one drifting
+                !taken[k] && r.spaces.last().is_some_and(|&(px, pw, _, _)| ((a + b) - (2 * px + pw)).abs() <= pw.min(w))
+            });
+            match hit {
+                Some(k) => {
+                    taken[k] = true;
+                    let mut r = std::mem::replace(&mut open[k], River { spaces: Vec::new() });
+                    r.spaces.push((a, w, *y, size));
+                    next_open.push(r);
+                }
+                None => next_open.push(River { spaces: vec![(a, w, *y, size)] }),
+            }
+        }
+        for (k, r) in open.into_iter().enumerate() {
+            if !taken[k] {
+                done.push(r);
+            }
+        }
+        open = next_open;
+    }
+    done.extend(open);
+    done.retain(|r| r.spaces.len() >= min);
+    done
+}
+
 fn line_stats(pages: &[Vec<Mark>]) -> TypoStats {
     let mut t = TypoStats::default();
     let mut para_lines = 0usize;
+    t.rivers = pages.iter().map(|p| rivers(p).len()).sum();
     for d in pages.iter().flatten().filter_map(|m| if let Mark::Line { line, .. } = m { line.dbg.as_deref() } else { None }) {
         if d.hyphen {
             t.hyphenated += 1;
@@ -2692,14 +2761,21 @@ impl TypoDebug {
         // widest space: `hyphen` for a hyphenated line, `run` for the
         // third or later in a row.
         let mut prev_hyphen = false;
-        for (pn, _, d, line) in pages.iter().enumerate().flat_map(|(pn, p)| {
+        // a river is reported with its middle line
+        let river_lines: std::collections::HashSet<(usize, i32)> = pages
+            .iter()
+            .enumerate()
+            .flat_map(|(pn, p)| rivers(p).into_iter().map(move |r| (pn + 1, r.spaces[r.spaces.len() / 2].2)))
+            .collect();
+        for (pn, y, d, line) in pages.iter().enumerate().flat_map(|(pn, p)| {
             p.iter().filter_map(move |m| match m {
                 Mark::Line { line, y, .. } => line.dbg.as_deref().map(|d| (pn + 1, *y, d, line)),
                 _ => None,
             })
         }) {
             let ratio = if d.justified { max_ratio(d) } else { 0.0 };
-            if ratio > 1.25 || d.hyphen {
+            let river = river_lines.contains(&(pn, y));
+            if ratio > 1.25 || d.hyphen || river {
                 let mut text = String::new();
                 for (gi, (_, g)) in line.glyphs.iter().enumerate() {
                     if d.space_at.contains(&gi) {
@@ -2723,6 +2799,9 @@ impl TypoDebug {
                 if d.hy_run >= 3 {
                     what.push_str(" run");
                 }
+                if river {
+                    what.push_str(" river");
+                }
                 if !words.is_empty() {
                     eprintln!("typography: spot: page {pn}, {what}: {}", words.join(" "));
                 }
@@ -2731,7 +2810,7 @@ impl TypoDebug {
         }
         eprintln!(
             "typography: spaces green <=1.25x, yellow <=1.6x, orange <=2x, red beyond, blue squeezed; \
-             hyphens orange (red: 3rd in a row); teal: margin kerning; strip left: grey value{}",
+             hyphens orange (red: 3rd in a row); purple bars: rivers; teal: margin kerning; strip left: grey value{}",
             if kern { "; magenta/cyan: negative/positive kerns" } else { "" }
         );
         Some(TypoDebug { kern, mean })
@@ -2777,6 +2856,14 @@ impl TypoDebug {
                         dbg_rect(o, base + gx - w, y + size / 4, w, size / 12, c);
                     }
                 }
+            }
+        }
+        // rivers, over the spaces: a bar down the middle of each, joined
+        // across the line gaps
+        for r in rivers(page) {
+            for (k, &(sx, w, y, size)) in r.spaces.iter().enumerate() {
+                let top = if k == 0 { y - size * 7 / 10 } else { r.spaces[k - 1].2 };
+                dbg_rect(o, sx + w / 2 - PT / 2, top, PT, y + size / 5 - top, DBG_PURPLE);
             }
         }
     }
