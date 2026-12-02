@@ -1859,7 +1859,7 @@ impl Renderer {
             }
         }
         let mut links_started = std::collections::HashSet::new();
-        let typo = TypoDebug::from_env(pages);
+        let typo = TypoDebug::from_env(pages, &self.fonts);
         if typo.is_some() {
             for n in self.typo_notes.borrow().iter() {
                 eprintln!("typography: {n}");
@@ -2449,7 +2449,7 @@ impl TypoDebug {
         }
     }
 
-    fn from_env(pages: &[Vec<Mark>]) -> Option<TypoDebug> {
+    fn from_env(pages: &[Vec<Mark>], fonts: &Fonts) -> Option<TypoDebug> {
         let kern = Self::level()?;
         let lines = || {
             pages.iter().enumerate().flat_map(|(pn, p)| {
@@ -2509,6 +2509,40 @@ impl TypoDebug {
         eprintln!("typography: font expansion in {expanded} lines, at most {:.1}%", f64::from(max_expand) / 1000.0);
         if let Some((r, pn, y)) = worst {
             eprintln!("typography: widest spaces {r:.2}x natural, page {pn}, {:.0} mm from the top", f64::from(y) / 72000.0 * 25.4);
+        }
+        // spots: the loose lines and the third hyphen in a row, with their
+        // text, for an editor to find them in the source (Miary)
+        let mut prev_hyphen = false;
+        for (pn, _, d, line) in pages.iter().enumerate().flat_map(|(pn, p)| {
+            p.iter().filter_map(move |m| match m {
+                Mark::Line { line, y, .. } => line.dbg.as_deref().map(|d| (pn + 1, *y, d, line)),
+                _ => None,
+            })
+        }) {
+            let ratio = if d.justified { max_ratio(d) } else { 0.0 };
+            if ratio > 1.6 || d.hy_run >= 3 {
+                let mut text = String::new();
+                for (gi, (_, g)) in line.glyphs.iter().enumerate() {
+                    if d.space_at.contains(&gi) {
+                        text.push(' ');
+                    }
+                    text.push_str(&fonts.get(g.font).text_of(g.glyph));
+                }
+                // only whole words: not the tail of a word hyphenated on the
+                // line before, nor the head of one hyphenated at its end
+                let mut words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+                if prev_hyphen && !words.is_empty() {
+                    words.remove(0);
+                }
+                if d.hyphen {
+                    words.pop();
+                }
+                let what = if ratio > 1.6 { format!("{ratio:.1}x") } else { "hyphens".to_string() };
+                if !words.is_empty() {
+                    eprintln!("typography: spot: page {pn}, {what}: {}", words.join(" "));
+                }
+            }
+            prev_hyphen = d.hyphen;
         }
         eprintln!(
             "typography: spaces green <=1.25x, yellow <=1.6x, orange <=2x, red beyond, blue squeezed; \

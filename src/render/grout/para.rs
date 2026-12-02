@@ -518,6 +518,8 @@ pub struct LineDebug {
     pub justified: bool,
     /// the font expansion used, in 1/100000
     pub expand: i32,
+    /// the glyph each word space comes before, for the line's text
+    pub space_at: Vec<usize>,
 }
 
 struct Bp {
@@ -1017,6 +1019,7 @@ impl Breaker {
                 ink,
                 justified,
                 expand,
+                space_at: spaces.iter().map(|s| s.0).collect(),
             };
             lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)), expand });
             prev_i = j;
