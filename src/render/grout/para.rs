@@ -578,6 +578,11 @@ const HYPHEN_PENALTY: i64 = 100;
 const DOUBLE_HYPHEN_DEMERITS: i64 = 10_000;
 const FINAL_HYPHEN_DEMERITS: i64 = 5_000;
 const ADJ_DEMERITS: i64 = 10_000;
+/// a paragraph of 2+ lines ending in a single word shorter than a sixth
+/// of the measure: looks like a gap before the next paragraph. Over the
+/// diary 20000 takes a third of them away (3.0% to 2.0%) for 0.4% more
+/// lines beyond 1.25x; 50000 halves them, but loosens lines beyond 1.6x.
+const SHORT_LAST_DEMERITS: i64 = 20_000;
 /// how far a word space may stretch and shrink, in parts of its natural
 /// width (Computer Modern's 1/2 and 1/3)
 const STRETCH_DIV: i32 = 2;
@@ -833,6 +838,7 @@ impl Breaker {
                         continue;
                     }
                     let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
+                    let short_last = if !self.troff && j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
                     let k1 = (k0 + 1).min(m.narrow);
                     for c0 in 0..4 {
                         if best[i][k0][c0] >= INF {
@@ -840,7 +846,7 @@ impl Breaker {
                         }
                         // a very loose line next to a tight one, or the like
                         let adj = if (c0 as i32 - class as i32).abs() > 1 { ADJ_DEMERITS } else { 0 };
-                        let d = best[i][k0][c0] + cost + extra + adj;
+                        let d = best[i][k0][c0] + cost + extra + adj + short_last;
                         if d <= best[j][k1][class] {
                             best[j][k1][class] = d;
                             prev[j][k1][class] = (i, k0, c0 as u8);

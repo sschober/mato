@@ -88,12 +88,13 @@ fn typography() {
 }
 
 // a little above the values of mato 0.2.60 (213 documents with the diary:
-// 27.2%, 1.98%, 0.49%, 11.7%, 3.0%)
+// 27.2%, 1.98%, 0.49%, 11.7%, 3.0%; 0.2.61 short last lines: 27.6%, 1.99%,
+// 0.49%, 12.1%, 2.0%)
 const LIMIT_125: f64 = 28.5;
 const LIMIT_16: f64 = 2.3;
 const LIMIT_2: f64 = 0.6;
 const LIMIT_HYPHEN: f64 = 12.5;
-const LIMIT_SHORT: f64 = 3.5;
+const LIMIT_SHORT: f64 = 2.3;
 
 #[test]
 fn line_breaking_stays_good() {
