@@ -275,7 +275,14 @@ fn reflow(s: &str, width: usize) -> String {
                 i += 1;
             }
             let bullet = format!("{}{}", " ".repeat(indent), &line[indent..start]);
-            fill(&words(&text), width, &bullet, &cont, &mut out);
+            let ws = words(&text);
+            if ws.iter().skip(1).any(|w| w.starts_with('#')) {
+                // a `#` inside the item starts a heading that runs to the
+                // line end: its lines stay as they are
+                out.push(format!("{bullet}{}", text.replace('\n', &format!("\n{cont}"))));
+            } else {
+                fill(&ws, width, &bullet, &cont, &mut out);
+            }
         } else if is_text(line) {
             let mut text = line.to_string();
             i += 1;
@@ -309,7 +316,9 @@ fn tidy(s: &str) -> String {
             continue;
         }
         code = fence;
-        let line = line.trim_end_matches(' ');
+        // an empty list item keeps the space after its `-`: without it
+        // the line is not a list item
+        let line = if line.trim_start() == "- " { line } else { line.trim_end_matches(' ') };
         if i > 0 {
             out.push('\n');
         }
@@ -326,6 +335,9 @@ impl Render for Renderer {
             Tree::LineBreak() => self.breaks = self.breaks.saturating_add(1),
             Tree::VSpace() => self.heading_took_line_end = false,
             Tree::Heading(..) | Tree::Empty() | Tree::Cat(..) | Tree::Document(..) => {}
+            // a line of nothing but spaces: tidy drops them, so it counts
+            // as the blank line it becomes
+            Tree::Literal(t) if t.trim().is_empty() => {}
             _ => {
                 self.after_heading = false;
                 self.breaks = 0;
@@ -385,6 +397,10 @@ impl Render for Renderer {
                 // a line end in text a blank line, which reads the same
                 let lead = if self.after_heading {
                     if self.heading_took_line_end || self.breaks == 0 { "\n" } else { "" }
+                } else if self.char_index > 0 && self.width == usize::MAX {
+                    // inside a part kept on its line (a list item): the
+                    // heading stays where the `#` was
+                    ""
                 } else if self.char_index > 0 {
                     // a `#` in the middle of a line: the heading gets a
                     // line of its own, after a blank line as below
