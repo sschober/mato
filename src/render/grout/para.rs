@@ -29,6 +29,9 @@ pub struct PGlyph {
     pub pre_kern: i32,
     /// letter spacing added before this glyph (0 at the start of a word)
     pub track: i32,
+    /// the font's kern against the glyph before (the typography debug
+    /// view shows it; the kern itself is an `Item::Kern`)
+    pub kern: i32,
     /// text color (links), 16 bit RGB; None is the line's color
     pub color: Option<Rgb>,
     /// the link this glyph belongs to: its annotation, as mom's pdfhref
@@ -130,6 +133,7 @@ impl Fonts {
             rise: 0,
             pre_kern: 0,
             track: 0,
+            kern: 0,
             color: None,
             link: None,
         })
@@ -392,7 +396,8 @@ impl<'a> ParaBuilder<'a> {
                         if p.font == g.font && p.size == g.size {
                             let k = self.fonts.get(g.font).kern(p.glyph, g.glyph);
                             if k != 0 {
-                                self.items.push(Item::Kern(scale(k, g.size)));
+                                g.kern = scale(k, g.size);
+                                self.items.push(Item::Kern(g.kern));
                             }
                         }
                     }
@@ -485,6 +490,29 @@ pub struct Line {
     /// the text the first n glyphs stand for, when it is not theirs
     /// (PDF /ActualText): a drop cap's first word with its letter
     pub actual: Option<(usize, String)>,
+    /// how the line was set, for the typography debug view
+    /// (`MATO_DEBUG_TYPO`); None for lines not set by the breaker
+    pub dbg: Option<Box<LineDebug>>,
+}
+
+/// how a line was set: what the typography debug view draws
+#[derive(Debug, Clone, Default)]
+pub struct LineDebug {
+    /// word spaces: x (like a glyph's), width as set, natural width
+    pub spaces: Vec<(i32, i32, i32)>,
+    /// broken with a hyphen; `hy_run` counts the hyphenated lines in a
+    /// row up to this one
+    pub hyphen: bool,
+    pub hy_run: u8,
+    /// how far the first / last glyph hangs into the margin
+    pub lp: i32,
+    pub rp: i32,
+    /// the measure the line was set to
+    pub measure: i32,
+    /// the glyphs' total advance width
+    pub ink: i32,
+    /// stretched to the measure (not a last line, not ragged)
+    pub justified: bool,
 }
 
 struct Bp {
@@ -538,6 +566,11 @@ impl Breaker {
             out.extend(lines);
             start = next;
             narrow = 0;
+        }
+        let mut run = 0u8;
+        for d in out.iter_mut().filter_map(|l| l.dbg.as_mut()) {
+            run = if d.hyphen { run.saturating_add(1) } else { 0 };
+            d.hy_run = run;
         }
         out
     }
@@ -734,6 +767,7 @@ impl Breaker {
             let to_item = if last { it.len() } else { bps[j - 1].p };
             let mut glyphs = Vec::new();
             let mut spaces = Vec::new();
+            let mut space_x = Vec::new();
             let mut marks = Vec::new();
             let mut x = 0;
             for item in &it[from_item..to_item] {
@@ -745,6 +779,7 @@ impl Breaker {
                     Item::Kern(k) => x += k,
                     Item::Space(sw) => {
                         spaces.push((glyphs.len(), *sw));
+                        space_x.push(x);
                         x += sw;
                     }
                     Item::Disc(_) => {}
@@ -752,6 +787,7 @@ impl Breaker {
                 }
             }
             let (rp, hy) = if last { (0, None) } else { (bps[j - 1].rp, bps[j - 1].hy.clone()) };
+            let hyphen = hy.is_some();
             if let Some(h) = hy {
                 x += h.pre_kern;
                 glyphs.push((x, h.clone()));
@@ -763,10 +799,13 @@ impl Breaker {
             // paragraph path, without protrusion
             let lp = if last || self.greedy { 0 } else { glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class))) };
             let mut width = pre_w;
-            if !last && nsp > 0 && !self.ragged {
+            let mut added = vec![0; nsp];
+            let justified = !last && nsp > 0 && !self.ragged;
+            if justified {
                 let extra = tlen - (pre_w - rp) + lp;
                 if extra > 0 {
                     let add = self.distribute(nsp, extra);
+                    added.clone_from(&add);
                     // shift glyphs after each space
                     let mut shift = 0;
                     let mut sp = 0;
@@ -780,7 +819,24 @@ impl Breaker {
                     width = pre_w + extra;
                 }
             }
-            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None });
+            let mut acc = 0;
+            let mut dspaces = Vec::with_capacity(nsp);
+            for k in 0..nsp {
+                dspaces.push((space_x[k] + acc, spaces[k].1 + added[k], spaces[k].1));
+                acc += added[k];
+            }
+            let ink = glyphs.iter().map(|(_, g)| g.w).sum();
+            let dbg = LineDebug {
+                spaces: dspaces,
+                hyphen,
+                hy_run: 0,
+                lp,
+                rp: if last { 0 } else { rp },
+                measure: tlen,
+                ink,
+                justified,
+            };
+            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)) });
             prev_i = j;
             from_item = if last { it.len() } else { bps[j - 1].p + 1 };
             if !last && !bps[j - 1].space && matches!(it.get(from_item), Some(Item::Kern(_))) {

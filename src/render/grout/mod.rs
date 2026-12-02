@@ -1498,6 +1498,7 @@ impl Renderer {
                             width: dc.glyph.w,
                             marks: Vec::new(),
                             actual: Some((1, String::new())),
+                            dbg: None,
                         };
                         p.page().push(Mark::Line { y, x: s.left, line, color: None });
                     }
@@ -1524,7 +1525,7 @@ impl Renderer {
                         }
                         let y = s.grid(p.n);
                         if let (0, Some(it)) = (i, item) {
-                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None };
+                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None, dbg: None };
                             p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: None });
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
@@ -1719,7 +1720,7 @@ impl Renderer {
         for (gx, _) in &mut glyphs {
             *gx -= x0;
         }
-        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None }
+        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None, dbg: None }
     }
 
     /// a single unbroken line of plain text
@@ -1748,7 +1749,7 @@ impl Renderer {
         if glyphs.is_empty() {
             None
         } else {
-            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None })
+            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None, dbg: None })
         }
     }
 
@@ -1764,7 +1765,7 @@ impl Renderer {
         let total = 2 * hy.w + 2 * gap + num.width;
         let x = s.left + (s.line_length() - total) / 2;
         let y = s.paper_height - s.bottom + 18 * PT;
-        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None };
+        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None, dbg: None };
         vec![
             Mark::Line { y: y - 462, x, line: hyl(x), color: None },
             Mark::Line { y, x: x + hy.w + gap, line: num.clone(), color: None },
@@ -1789,6 +1790,7 @@ impl Renderer {
             }
         }
         let mut links_started = std::collections::HashSet::new();
+        let typo = TypoDebug::from_env(pages);
         let _ = writeln!(o, "x T pdf\nx res 72000 1 1\nx init");
         for (pn, page) in pages.iter().enumerate() {
             let _ = writeln!(o, "p{}", pn + 1);
@@ -1817,6 +1819,9 @@ impl Renderer {
                 link_extents: &link_extents,
                 links_started: &mut links_started,
             };
+            if let Some(t) = &typo {
+                t.draw(&mut o, page, pn + 1);
+            }
             for m in page.iter().chain(self.folio(pn + 1).iter()) {
                 match m {
                     Mark::Line { y, x, line, color } => w.line(&mut o, *y, *x, line, *color),
@@ -2242,5 +2247,175 @@ mod tests {
         let s = PageStyle::diary();
         assert_eq!(s.color("mdr"), Some((42662, 11822, 17476)));
         assert_eq!(s.color("lightgrey"), Some((61166, 61166, 61166)));
+    }
+}
+
+/// The typography debug view (`MATO_DEBUG_TYPO=1`, or `=kern` with the
+/// kerning too; matogrout `--debug-typo[=kern]`): colored marks under
+/// the text, and a summary on stderr.
+///
+/// - word spaces, by how far they are stretched against their natural
+///   width: green up to 1.25, yellow up to 1.6, orange up to 2, red
+///   beyond; blue where they are squeezed
+/// - hyphens underlined: orange, red from the third hyphenated line in
+///   a row on
+/// - margin kerning: teal bars where the first / last glyph hangs into
+///   the margin
+/// - grey value: a strip left of each justified line, darker where it is
+///   denser than the document's average (glyph advance widths against
+///   glyphs plus spaces), lighter where it is looser
+/// - kerning (`kern`): magenta ticks under negative pair kerns, cyan under
+///   positive ones
+struct TypoDebug {
+    kern: bool,
+    /// the document's mean density, see `density`
+    mean: f64,
+}
+
+const DBG_GREEN: (u16, u16, u16) = (40000, 60000, 40000);
+const DBG_YELLOW: (u16, u16, u16) = (65535, 60000, 20000);
+const DBG_ORANGE: (u16, u16, u16) = (65535, 42000, 10000);
+const DBG_RED: (u16, u16, u16) = (65535, 15000, 15000);
+const DBG_BLUE: (u16, u16, u16) = (25000, 40000, 65535);
+const DBG_TEAL: (u16, u16, u16) = (0, 45000, 45000);
+const DBG_MAGENTA: (u16, u16, u16) = (55000, 0, 55000);
+const DBG_CYAN: (u16, u16, u16) = (0, 50000, 60000);
+
+/// glyphs against glyphs plus spaces: how dark a justified line reads
+fn density(d: &para::LineDebug) -> Option<f64> {
+    let sp: i32 = d.spaces.iter().map(|s| s.1).sum();
+    (d.justified && d.ink + sp > 0 && !d.spaces.is_empty()).then(|| f64::from(d.ink) / f64::from(d.ink + sp))
+}
+
+fn space_color(ratio: f64) -> (u16, u16, u16) {
+    if ratio < 0.98 {
+        DBG_BLUE
+    } else if ratio <= 1.25 {
+        DBG_GREEN
+    } else if ratio <= 1.6 {
+        DBG_YELLOW
+    } else if ratio <= 2.0 {
+        DBG_ORANGE
+    } else {
+        DBG_RED
+    }
+}
+
+/// a filled rectangle, top left (x, y), w wide, h high
+fn dbg_rect(o: &mut String, x: i32, y: i32, w: i32, h: i32, (r, g, b): (u16, u16, u16)) {
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    // mato's `pdf: path` (gropdf's `D` takes no negative moves); its
+    // own q/Q keeps the color off the text
+    let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: path f={r},{g},{b} M 0 0 L {w} 0 L {w} {h} L 0 {h} Z");
+}
+
+impl TypoDebug {
+    fn from_env(pages: &[Vec<Mark>]) -> Option<TypoDebug> {
+        let v = std::env::var("MATO_DEBUG_TYPO").ok()?;
+        let kern = match v.as_str() {
+            "" | "0" | "off" => return None,
+            "kern" | "all" | "2" => true,
+            _ => false,
+        };
+        let lines = || {
+            pages.iter().enumerate().flat_map(|(pn, p)| {
+                p.iter().filter_map(move |m| match m {
+                    Mark::Line { line, y, .. } => line.dbg.as_deref().map(|d| (pn + 1, *y, d)),
+                    _ => None,
+                })
+            })
+        };
+        let ds: Vec<f64> = lines().filter_map(|(_, _, d)| density(d)).collect();
+        let mean = if ds.is_empty() { 0.0 } else { ds.iter().sum::<f64>() / ds.len() as f64 };
+        // the summary
+        let (mut just, mut wide, mut very, mut squeezed, mut hyph, mut runs, mut hang) = (0, 0, 0, 0, 0, 0, 0);
+        let mut worst: Option<(f64, usize, i32)> = None;
+        for (pn, y, d) in lines() {
+            if d.hyphen {
+                hyph += 1;
+            }
+            if d.hy_run == 3 {
+                runs += 1;
+            }
+            if d.lp > 0 || d.rp > 0 {
+                hang += 1;
+            }
+            if !d.justified {
+                continue;
+            }
+            just += 1;
+            let max = d.spaces.iter().map(|s| f64::from(s.1) / f64::from(s.2.max(1))).fold(0.0, f64::max);
+            let min = d.spaces.iter().map(|s| f64::from(s.1) / f64::from(s.2.max(1))).fold(f64::MAX, f64::min);
+            if max > 2.0 {
+                very += 1;
+            } else if max > 1.6 {
+                wide += 1;
+            }
+            if min < 0.98 {
+                squeezed += 1;
+            }
+            if worst.is_none_or(|w| max > w.0) {
+                worst = Some((max, pn, y));
+            }
+        }
+        eprintln!(
+            "typography: {just} justified lines; spaces wider than 1.6x in {wide}, wider than 2x in {very}, squeezed in {squeezed}; \
+             {hyph} hyphenated lines, {runs} runs of 3+; {hang} lines hang into the margin; mean density {mean:.3}"
+        );
+        if let Some((r, pn, y)) = worst {
+            eprintln!("typography: widest spaces {r:.2}x natural, page {pn}, {:.0} mm from the top", f64::from(y) / 72000.0 * 25.4);
+        }
+        eprintln!(
+            "typography: spaces green <=1.25x, yellow <=1.6x, orange <=2x, red beyond, blue squeezed; \
+             hyphens orange (red: 3rd in a row); teal: margin kerning; strip left: grey value{}",
+            if kern { "; magenta/cyan: negative/positive kerns" } else { "" }
+        );
+        Some(TypoDebug { kern, mean })
+    }
+
+    fn draw(&self, o: &mut String, page: &[Mark], _pn: usize) {
+        for m in page {
+            let Mark::Line { y, x, line, .. } = m else { continue };
+            let Some(d) = line.dbg.as_deref() else { continue };
+            let size = line.glyphs.first().map_or(10 * PT, |(_, g)| g.size);
+            let base = x + line.x0;
+            let (y, top, h) = (*y, *y - size * 7 / 10, size * 9 / 10);
+            if d.justified {
+                for &(sx, w, nat) in &d.spaces {
+                    let ratio = f64::from(w) / f64::from(nat.max(1));
+                    dbg_rect(o, base + sx, top, w, h, space_color(ratio));
+                }
+            }
+            if d.hyphen {
+                if let Some((gx, g)) = line.glyphs.last() {
+                    let c = if d.hy_run >= 3 { DBG_RED } else { DBG_ORANGE };
+                    dbg_rect(o, base + gx, y + size / 8, g.w, size / 10, c);
+                }
+            }
+            let margin = base + d.lp;
+            if d.lp > 0 {
+                dbg_rect(o, base, y + size / 8, d.lp, size / 10, DBG_TEAL);
+            }
+            if d.rp > 0 {
+                dbg_rect(o, margin + d.measure, y + size / 8, d.rp, size / 10, DBG_TEAL);
+            }
+            if let Some(dn) = density(d) {
+                // 1% denser than the mean is 10% darker
+                let level = (0.5 - (dn - self.mean) / self.mean * 10.0).clamp(0.0, 1.0);
+                let v = (level * 65535.0) as u16;
+                dbg_rect(o, x - 5 * PT, top, 2 * PT, h, (v, v, v));
+            }
+            if self.kern {
+                for (gx, g) in &line.glyphs {
+                    if g.kern != 0 {
+                        let c = if g.kern < 0 { DBG_MAGENTA } else { DBG_CYAN };
+                        let w = g.kern.abs().max(PT / 2);
+                        dbg_rect(o, base + gx - w, y + size / 4, w, size / 12, c);
+                    }
+                }
+            }
+        }
     }
 }
