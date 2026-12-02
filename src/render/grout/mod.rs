@@ -1388,17 +1388,19 @@ impl Renderer {
                         // set where it stands, no blank line
                     } else if p.at_top() && p.pages.len() > 1 {
                         // the page broke right before: the paragraph starts
-                        // at the top, the note one line lower
-                        note_n += 1;
+                        // at the top and the note beside it (troff set the
+                        // note one line lower; grout did too until 0.2.48)
                     } else if last_para_special {
                         p.n += 1;
                         note_n += 1;
                     }
                     if !p.fits(p.n, 0) {
-                        // the note spills over: it lands one line below the
-                        // top of the next page, where the paragraph starts
+                        // the note spills over: it lands at the top of the
+                        // next page, beside the paragraph's first line
+                        // (troff set it one line lower, as did grout until
+                        // 0.2.48)
                         p.new_page();
-                        note_n = p.n + i32::from(!last_para_dropcap);
+                        note_n = p.n;
                     }
                     for (i, l) in breaker.break_ragged(items, s.note_width).into_iter().enumerate() {
                         let n = note_n + i as i32;
