@@ -284,6 +284,9 @@ struct ListItem {
 const LIST_SHIFT: i32 = 18 * PT;
 
 pub struct Renderer {
+    /// the typography debug view's notes from setting the pages (levers),
+    /// printed with its summary
+    typo_notes: std::cell::RefCell<Vec<String>>,
     style: PageStyle,
     fonts: Fonts,
     font_names: Vec<String>,
@@ -301,7 +304,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::load(f)?),
         None => None,
     };
-    Ok(Renderer { style, fonts, font_names, hyph, warnings: Vec::new() })
+    Ok(Renderer { typo_notes: Default::default(), style, fonts, font_names, hyph, warnings: Vec::new() })
 }
 
 /// split a literal into characters, resolving the groff escapes mato's
@@ -1298,6 +1301,7 @@ impl Renderer {
         let lpp = s.lines_per_page();
         let mut breaker = Breaker::default();
         breaker.troff = s.troff_breaking;
+        let typo_on = TypoDebug::level().is_some();
         let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
@@ -1458,6 +1462,9 @@ impl Renderer {
                         .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
                         .unwrap_or(0);
                     let mut lines = breaker.break_paragraph(items, ll, shift, first);
+                    if typo_on {
+                        self.levers(items, &lines, ll, shift, first, breaker.trailing, p.pages.len());
+                    }
                     breaker.trailing = 0;
                     // the drop cap's letter belongs to the first word: its
                     // glyphs stand for the letter and themselves in the
@@ -1781,6 +1788,60 @@ impl Renderer {
         ]
     }
 
+    /// the typography debug view's levers: for a paragraph with a line
+    /// whose spaces stretch beyond 1.6x, the words whose leaving out helps
+    /// most, set again without each in turn. A hint where to shorten or
+    /// rephrase, nothing more.
+    #[allow(clippy::too_many_arguments)]
+    fn levers(&self, items: &[Item], lines: &[Line], ll: i32, shift: i32, first: (usize, i32), trailing: i32, page: usize) {
+        let worst = |ls: &[Line]| ls.iter().filter_map(|l| l.dbg.as_deref()).filter(|d| d.justified).map(max_ratio).fold(0.0, f64::max);
+        let faults = |ls: &[Line]| ls.iter().filter_map(|l| l.dbg.as_deref()).map(line_faults).sum::<f64>();
+        let w0 = worst(lines);
+        if w0 <= 1.6 {
+            return;
+        }
+        let f0 = faults(lines);
+        // words: item ranges between spaces, with their text
+        let mut words: Vec<(usize, usize, String)> = Vec::new();
+        let mut start = 0;
+        for (k, it) in items.iter().enumerate().chain(std::iter::once((items.len(), &Item::Space(0)))) {
+            if matches!(it, Item::Space(_)) {
+                if k > start {
+                    let text: String = items[start..k]
+                        .iter()
+                        .filter_map(|i| if let Item::G(g) = i { Some(self.fonts.get(g.font).text_of(g.glyph)) } else { None })
+                        .collect();
+                    words.push((start, k, text));
+                }
+                start = k + 1;
+            }
+        }
+        let label: String = words.iter().take(4).map(|w| w.2.as_str()).collect::<Vec<_>>().join(" ");
+        let mut tries: Vec<(f64, f64, String)> = Vec::new();
+        for (wi, (a, b, text)) in words.iter().enumerate() {
+            if text.chars().all(|c| !c.is_alphanumeric()) {
+                continue;
+            }
+            // the word and the space after it (before it, for the last)
+            let (a, b) = if wi + 1 < words.len() { (*a, words[wi + 1].0) } else if *a > 0 { (a - 1, *b) } else { (*a, *b) };
+            let mut rest: Vec<Item> = items[..a].to_vec();
+            rest.extend_from_slice(&items[b..]);
+            let mut br = Breaker::default();
+            br.trailing = trailing;
+            let ls = br.break_paragraph(&rest, ll, shift, first);
+            tries.push((faults(&ls), worst(&ls), text.clone()));
+        }
+        tries.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
+        let good: Vec<String> = tries
+            .iter()
+            .filter(|t| t.0 < f0 - 0.2 || t.1 < w0 - 0.3)
+            .take(3)
+            .map(|t| format!("without \u{201e}{}\u{201c} {:.1}x", t.2, t.1))
+            .collect();
+        let hint = if good.is_empty() { "no single word helps; rephrase".to_string() } else { good.join(", ") };
+        self.typo_notes.borrow_mut().push(format!("lever: page {page}, \u{201e}{label} \u{2026}\u{201c} (widest {w0:.1}x): {hint}"));
+    }
+
     fn write_grout(&self, pages: &[Vec<Mark>], meta: &[(String, String)]) -> String {
         let s = &self.style;
         let mut o = String::new();
@@ -1799,6 +1860,11 @@ impl Renderer {
         }
         let mut links_started = std::collections::HashSet::new();
         let typo = TypoDebug::from_env(pages);
+        if typo.is_some() {
+            for n in self.typo_notes.borrow().iter() {
+                eprintln!("typography: {n}");
+            }
+        }
         let _ = writeln!(o, "x T pdf\nx res 72000 1 1\nx init");
         for (pn, page) in pages.iter().enumerate() {
             let _ = writeln!(o, "p{}", pn + 1);
@@ -2338,14 +2404,53 @@ fn dbg_rect(o: &mut String, x: i32, y: i32, w: i32, h: i32, (r, g, b): (u16, u16
     let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: overpath f={r},{g},{b} M 0 0 L {w} 0 L {w} {h} L 0 {h} Z");
 }
 
-impl TypoDebug {
-    fn from_env(pages: &[Vec<Mark>]) -> Option<TypoDebug> {
-        let v = std::env::var("MATO_DEBUG_TYPO").ok()?;
-        let kern = match v.as_str() {
-            "" | "0" | "off" => return None,
-            "kern" | "all" | "2" => true,
-            _ => false,
+/// the widest space of a line against its natural width
+fn max_ratio(d: &para::LineDebug) -> f64 {
+    d.spaces.iter().map(|s| f64::from(s.1) / f64::from(s.2.max(1))).fold(0.0, f64::max)
+}
+
+/// what a line costs the score: loose spaces (over 1.25x a little, over
+/// 1.6x half a line, over 2x a whole one), spaces squeezed below 0.85x,
+/// a hyphen, a third hyphen in a row
+fn line_faults(d: &para::LineDebug) -> f64 {
+    let mut f = 0.0;
+    if d.justified {
+        let max = max_ratio(d);
+        let min = d.spaces.iter().map(|s| f64::from(s.1) / f64::from(s.2.max(1))).fold(f64::MAX, f64::min);
+        f += if max > 2.0 {
+            1.0
+        } else if max > 1.6 {
+            0.5
+        } else if max > 1.25 {
+            0.15
+        } else {
+            0.0
         };
+        if min < 0.85 {
+            f += 0.15;
+        }
+    }
+    if d.hyphen {
+        f += 0.1;
+    }
+    if d.hy_run >= 3 {
+        f += 0.5;
+    }
+    f
+}
+
+impl TypoDebug {
+    /// MATO_DEBUG_TYPO: None off, Some(false) on, Some(true) with kerns
+    fn level() -> Option<bool> {
+        match std::env::var("MATO_DEBUG_TYPO").ok()?.as_str() {
+            "" | "0" | "off" => None,
+            "kern" | "all" | "2" => Some(true),
+            _ => Some(false),
+        }
+    }
+
+    fn from_env(pages: &[Vec<Mark>]) -> Option<TypoDebug> {
+        let kern = Self::level()?;
         let lines = || {
             pages.iter().enumerate().flat_map(|(pn, p)| {
                 p.iter().filter_map(move |m| match m {
@@ -2360,7 +2465,10 @@ impl TypoDebug {
         let (mut just, mut wide, mut very, mut squeezed, mut hyph, mut runs, mut hang) = (0, 0, 0, 0, 0, 0, 0);
         let (mut expanded, mut max_expand) = (0, 0);
         let mut worst: Option<(f64, usize, i32)> = None;
+        let (mut fault_sum, mut counted) = (0.0, 0);
         for (pn, y, d) in lines() {
+            fault_sum += line_faults(d);
+            counted += 1;
             if d.hyphen {
                 hyph += 1;
             }
@@ -2392,8 +2500,10 @@ impl TypoDebug {
                 worst = Some((max, pn, y));
             }
         }
+        // 100 for a text without a loose, squeezed or hyphenated line
+        let score = if counted == 0 { 100.0 } else { (100.0 * (1.0 - fault_sum / f64::from(counted))).max(0.0) };
         eprintln!(
-            "typography: {just} justified lines; spaces wider than 1.6x in {wide}, wider than 2x in {very}, squeezed in {squeezed}; \
+            "typography: score {score:.0}; {just} justified lines; spaces wider than 1.6x in {wide}, wider than 2x in {very}, squeezed in {squeezed}; \
              {hyph} hyphenated lines, {runs} runs of 3+; {hang} lines hang into the margin; mean density {mean:.3}"
         );
         eprintln!("typography: font expansion in {expanded} lines, at most {:.1}%", f64::from(max_expand) / 1000.0);
