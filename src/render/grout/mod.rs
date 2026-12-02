@@ -283,7 +283,28 @@ struct ListItem {
 /// mato's mom output shifts every list level by 18p (`.SHIFT_LIST 18p`)
 const LIST_SHIFT: i32 = 18 * PT;
 
+/// how a document's lines came out: what tests/typography.rs holds the
+/// line breaking to
+#[derive(Debug, Clone, Default)]
+pub struct TypoStats {
+    pub justified: usize,
+    /// lines whose widest space is beyond 1.25x, 1.6x, 2x its natural width
+    pub over_125: usize,
+    pub over_16: usize,
+    pub over_2: usize,
+    /// lines ending with a hyphen, and the third or later of them in a row
+    pub hyphenated: usize,
+    pub hyphen_runs: usize,
+    /// paragraphs of 2+ lines whose last line is a single word shorter
+    /// than a sixth of the measure
+    pub short_last: usize,
+    pub paragraphs: usize,
+}
+
 pub struct Renderer {
+    /// the last document's line statistics (shared, so a caller can keep
+    /// a handle while the renderer is boxed)
+    pub stats: std::rc::Rc<std::cell::RefCell<TypoStats>>,
     /// the typography debug view's notes from setting the pages (levers),
     /// printed with its summary
     typo_notes: std::cell::RefCell<Vec<String>>,
@@ -304,7 +325,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::load(f)?),
         None => None,
     };
-    Ok(Renderer { typo_notes: Default::default(), style, fonts, font_names, hyph, warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), style, fonts, font_names, hyph, warnings: Vec::new() })
 }
 
 /// split a literal into characters, resolving the groff escapes mato's
@@ -1957,6 +1978,7 @@ impl Renderer {
         }
         let meta = std::mem::take(&mut c.meta);
         let pages = self.set_pages(&blocks, &footnotes);
+        *self.stats.borrow_mut() = line_stats(&pages);
         let out = self.write_grout(&pages, &meta);
         warnings.sort();
         warnings.dedup();
@@ -2402,6 +2424,36 @@ fn dbg_rect(o: &mut String, x: i32, y: i32, w: i32, h: i32, (r, g, b): (u16, u16
     // path drawn after the page's text, or a chapter letter behind the
     // text would cover it; its own q/Q keeps the color off the text
     let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: overpath f={r},{g},{b} M 0 0 L {w} 0 L {w} {h} L 0 {h} Z");
+}
+
+fn line_stats(pages: &[Vec<Mark>]) -> TypoStats {
+    let mut t = TypoStats::default();
+    let mut para_lines = 0usize;
+    for d in pages.iter().flatten().filter_map(|m| if let Mark::Line { line, .. } = m { line.dbg.as_deref() } else { None }) {
+        if d.hyphen {
+            t.hyphenated += 1;
+        }
+        if d.hy_run >= 3 {
+            t.hyphen_runs += 1;
+        }
+        para_lines += 1;
+        if d.justified {
+            t.justified += 1;
+            let r = max_ratio(d);
+            t.over_125 += usize::from(r > 1.25);
+            t.over_16 += usize::from(r > 1.6);
+            t.over_2 += usize::from(r > 2.0);
+        } else {
+            // a paragraph's last line (not justified): its end
+            t.paragraphs += 1;
+            let last_short = d.spaces.is_empty() && d.ink < d.measure / 6;
+            if para_lines >= 2 && last_short {
+                t.short_last += 1;
+            }
+            para_lines = 0;
+        }
+    }
+    t
 }
 
 /// the widest space of a line against its natural width
