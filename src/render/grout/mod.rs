@@ -1376,7 +1376,10 @@ impl Renderer {
                     // page break or one that started at the top of a page.
                     // After a drop cap that blank line was a fault: mom.rs
                     // now writes the note so that troff leaves none either
-                    // (see margin_headings_after_drop_caps there)
+                    // (see margin_headings_after_drop_caps there). After a
+                    // page break grout leaves none since 0.2.47, which troff
+                    // cannot be made to do; only a right margin note reaching
+                    // below the paragraph still gets the line, to clear it
                     let mut note_n = p.n;
                     // between two drop caps mom.rs leaves the note as it was
                     let next_dropcap = matches!(blocks.get(bi + 1), Some(Block::Para { dropcap: Some(_), .. }));
@@ -1459,8 +1462,11 @@ impl Renderer {
                         }
                         l.actual = Some((n, text));
                     }
-                    let start_page = p.pages.len();
-                    last_para_special = p.at_top() && p.pages.len() > 1;
+                    // (troff also left a blank line after a paragraph that
+                    // started at the top of a page or crossed a page break;
+                    // grout copied that until 0.2.47, but a `####` note
+                    // belongs beside its paragraph without a gap)
+                    last_para_special = false;
                     last_para_dropcap = dropcap.is_some();
                     // a drop cap needs all its lines on one page
                     if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
@@ -1525,7 +1531,7 @@ impl Renderer {
                     // ... and so does a margin note reaching below the
                     // paragraph's last line
                     let below = notes_end.is_some_and(|(page, end)| page == p.pages.len() && end > s.grid(p.n - 1));
-                    if p.pages.len() != start_page || below {
+                    if below {
                         last_para_special = true;
                     }
 
