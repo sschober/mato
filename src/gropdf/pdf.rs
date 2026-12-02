@@ -745,6 +745,26 @@ impl Document {
         }
     }
 
+    /// what PDF/A-2b asks beyond the fonts: an XMP metadata stream that
+    /// names the conformance and repeats the document info (`info`: key
+    /// and plain text, as in the info dictionary), and an sRGB output
+    /// intent that the device colours of the pages refer to
+    pub fn add_pdfa(&mut self, info: &[(String, String)]) {
+        let xmp = xmp_packet(info);
+        let meta = self.add_raw(format!("/Type /Metadata /Subtype /XML /Length {}", xmp.len()).into_bytes(), Some(xmp));
+        let icc = SRGB_ICC.to_vec();
+        let profile = self.add_raw(format!("/N 3 /Length {}", icc.len()).into_bytes(), Some(icc));
+        let intent = self.add_raw(
+            format!(
+                "/Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) \
+                 /Info (sRGB IEC61966-2.1) /DestOutputProfile {profile} 0 R"
+            )
+            .into_bytes(),
+            None,
+        );
+        self.add_catalog_entries(&format!("/Metadata {meta} 0 R\n/OutputIntents [{intent} 0 R]\n"));
+    }
+
     /// the whole file
     #[must_use]
     pub fn write(&self) -> Vec<u8> {
@@ -769,15 +789,103 @@ impl Document {
         if let Some(i) = self.info_obj {
             let _ = writeln!(x, "/Info {i} 0 R");
         }
-        let _ = write!(x, ">>\nstartxref\n{start}\n");
+        // the file identifier, from the content rather than the clock, so
+        // that a document gives the same file every time
+        let id = file_id(&out);
+        let _ = writeln!(x, "/ID [<{id}> <{id}>]");
+        let _ = write!(x, ">>\nstartxref\n{start}\n%%EOF\n");
         out.extend_from_slice(x.as_bytes());
         out
     }
 }
 
+/// sRGB, from Compact-ICC-Profiles (CC0, see data/icc)
+const SRGB_ICC: &[u8] = include_bytes!("../../data/icc/sRGB-v2-micro.icc");
+
+/// 16 bytes in hex from two 64-bit FNV-1a hashes of `data`: an
+/// identifier, not a checksum anyone verifies
+fn file_id(data: &[u8]) -> String {
+    let fnv = |basis: u64| data.iter().fold(basis, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{:016X}{:016X}", fnv(0xcbf2_9ce4_8422_2325), fnv(0x6c62_272e_07bb_0142))
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// the XMP packet of a PDF/A-2b file: the conformance and, for each
+/// entry of the info dictionary that XMP has a property for, the same
+/// value (PDF/A wants the two to agree)
+fn xmp_packet(info: &[(String, String)]) -> Vec<u8> {
+    let mut dc = String::new();
+    let mut pdf = String::new();
+    let mut xmp = String::new();
+    for (key, value) in info {
+        let v = xml_escape(value);
+        match key.as_str() {
+            "Title" => {
+                let _ = write!(dc, "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">{v}</rdf:li></rdf:Alt></dc:title>\n");
+            }
+            "Author" => {
+                let _ = write!(dc, "<dc:creator><rdf:Seq><rdf:li>{v}</rdf:li></rdf:Seq></dc:creator>\n");
+            }
+            "Subject" => {
+                let _ = write!(
+                    dc,
+                    "<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">{v}</rdf:li></rdf:Alt></dc:description>\n"
+                );
+            }
+            "Keywords" => {
+                let _ = writeln!(pdf, "<pdf:Keywords>{v}</pdf:Keywords>");
+            }
+            "Producer" => {
+                let _ = writeln!(pdf, "<pdf:Producer>{v}</pdf:Producer>");
+            }
+            "Creator" => {
+                let _ = writeln!(xmp, "<xmp:CreatorTool>{v}</xmp:CreatorTool>");
+            }
+            _ => {}
+        }
+    }
+    format!(
+        "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n\
+         <x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n\
+         <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
+         <rdf:Description rdf:about=\"\" \
+         xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" \
+         xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \
+         xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\" \
+         xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
+         <pdfaid:part>2</pdfaid:part>\n<pdfaid:conformance>B</pdfaid:conformance>\n\
+         {dc}{pdf}{xmp}\
+         </rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>"
+    )
+    .into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdfa_parts_are_there() {
+        let mut d = Document::default();
+        d.add_page(612_000, 792_000);
+        d.add_pdfa(&[("Title".into(), "Tag & Nacht <1>".into()), ("Producer".into(), "mato".into())]);
+        let f = d.write();
+        let text = String::from_utf8_lossy(&f);
+        assert!(text.ends_with("%%EOF\n"));
+        assert!(text.contains("/OutputIntents ["));
+        assert!(text.contains("/S /GTS_PDFA1"));
+        assert!(text.contains("<pdfaid:part>2</pdfaid:part>"));
+        assert!(text.contains("<pdfaid:conformance>B</pdfaid:conformance>"));
+        assert!(text.contains("<rdf:li xml:lang=\"x-default\">Tag &amp; Nacht &lt;1&gt;</rdf:li>"));
+        assert!(text.contains("<pdf:Producer>mato</pdf:Producer>"));
+        // the same document, the same identifier
+        let id = |t: &str| t[t.find("/ID [<").unwrap()..].split('>').next().unwrap().to_string();
+        assert_eq!(id(&text), id(&String::from_utf8_lossy(&d.write())));
+        assert_eq!(id(&text).len(), "/ID [<".len() + 32);
+    }
 
     #[test]
     fn xref_offsets_point_at_their_objects() {

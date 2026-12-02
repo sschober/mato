@@ -112,6 +112,24 @@ pub fn parse_pdfmark(body: &str) -> Pdfmark<'_> {
 /// takes other bytes as UTF-8.
 #[must_use]
 pub fn text_string(raw: &[u8]) -> String {
+    let cps = text_chars(raw);
+    let mut out = String::new();
+    text_string_of(&cps, &mut out);
+    out
+}
+
+/// a groff string as plain text, as `text_string` reads it, for XMP;
+/// without the control characters XML cannot hold
+#[must_use]
+pub fn text_plain(raw: &[u8]) -> String {
+    text_chars(raw)
+        .into_iter()
+        .filter_map(char::from_u32)
+        .filter(|&c| !c.is_control() || c == '\t' || c == '\n')
+        .collect()
+}
+
+fn text_chars(raw: &[u8]) -> Vec<u32> {
     let mut cps: Vec<u32> = Vec::new();
     let mut i = 0;
     while i < raw.len() {
@@ -155,10 +173,13 @@ pub fn text_string(raw: &[u8]) -> String {
         cps.push(u32::from(c));
         i += 1;
     }
-    let mut out = String::new();
+    cps
+}
+
+fn text_string_of(cps: &[u32], out: &mut String) {
     if cps.iter().all(|&cp| cp <= 126) {
         out.push('(');
-        for &cp in &cps {
+        for &cp in cps {
             let ch = cp as u8 as char;
             if matches!(ch, '(' | ')' | '\\') {
                 out.push('\\');
@@ -168,7 +189,7 @@ pub fn text_string(raw: &[u8]) -> String {
         out.push(')');
     } else {
         out.push_str("<FEFF");
-        for &cp in &cps {
+        for &cp in cps {
             if cp >= 0x10000 {
                 let v = cp - 0x10000;
                 let _ = write!(out, "{:04X}{:04X}", 0xD800 + (v >> 10), 0xDC00 + (v & 0x3FF));
@@ -178,7 +199,6 @@ pub fn text_string(raw: &[u8]) -> String {
         }
         out.push('>');
     }
-    out
 }
 
 /// Zig's `parseInt(u21, s, 16)`: an optional `+`, hex digits, `_` between

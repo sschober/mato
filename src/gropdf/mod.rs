@@ -186,6 +186,8 @@ struct Transpiler {
     dests: Vec<marks::Dest>,
     outlines: Vec<marks::Outline>,
     info: String,
+    /// the info dictionary's entries as plain text, for the XMP metadata
+    info_text: Vec<(String, String)>,
     docview: String,
 }
 
@@ -227,6 +229,7 @@ impl Transpiler {
             dests: Vec::new(),
             outlines: Vec::new(),
             info: String::new(),
+            info_text: Vec::new(),
             docview: String::new(),
         }
     }
@@ -272,7 +275,8 @@ impl Transpiler {
         let (Some(p), Some(doc)) = (self.cur_page, self.doc.as_mut()) else { return };
         let e = doc.pages[p].text.e.milli();
         let content = format!(
-            "/Type /Annot {} /Rect [{} {} {} {}]",
+            // /F 4: printed with the page, as PDF/A wants of every annotation
+            "/Type /Annot {} /F 4 /Rect [{} {} {} {}]",
             marks::link_dict(&m.dict),
             marks::fmt_milli(m.x),
             marks::fmt_milli(m.y + m.rsb),
@@ -358,7 +362,13 @@ impl Transpiler {
                 // mom's AUTHOR joins the names with ", " and cuts one
                 // character too few: "Some One,"
                 let value = if key == "Author" { value.trim_end_matches([',', ' ']) } else { value };
+                // PDF/A wants a date here in XMP as well; mato writes none,
+                // so that a document gives the same file every time
+                if key == "CreationDate" || key == "ModDate" {
+                    return;
+                }
                 self.info.push_str(&format!("/{key} {}\n", marks::text_string(value.as_bytes())));
+                self.info_text.push((key.to_string(), marks::text_plain(value.as_bytes())));
             }
             marks::Pdfmark::DocView(v) => {
                 self.docview.push_str(v);
@@ -424,8 +434,10 @@ impl Transpiler {
         // what made the file; no date, so that a document gives the same
         // file every time
         self.info.push_str(concat!("/Producer (mato ", env!("CARGO_PKG_VERSION"), ")"));
+        self.info_text.push(("Producer".into(), concat!("mato ", env!("CARGO_PKG_VERSION")).into()));
         let info = self.info.as_bytes().to_vec();
         doc.info_obj = Some(doc.add_raw(info, None));
+        doc.add_pdfa(&self.info_text);
     }
 
     /// `x font N NAME`
