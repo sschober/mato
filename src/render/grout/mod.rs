@@ -2510,8 +2510,12 @@ impl TypoDebug {
         if let Some((r, pn, y)) = worst {
             eprintln!("typography: widest spaces {r:.2}x natural, page {pn}, {:.0} mm from the top", f64::from(y) / 72000.0 * 25.4);
         }
-        // spots: the loose lines and the third hyphen in a row, with their
-        // text, for an editor to find them in the source (Miary)
+        // spots: lines with spaces beyond 1.25x or a hyphen, with their
+        // text, for an editor to find them in the source (Miary, which
+        // picks by difficulty: easy beyond 1.6x and a third hyphen in a
+        // row, medium beyond 1.25x, hard every hyphen too). After the
+        // widest space: `hyphen` for a hyphenated line, `run` for the
+        // third or later in a row.
         let mut prev_hyphen = false;
         for (pn, _, d, line) in pages.iter().enumerate().flat_map(|(pn, p)| {
             p.iter().filter_map(move |m| match m {
@@ -2520,7 +2524,7 @@ impl TypoDebug {
             })
         }) {
             let ratio = if d.justified { max_ratio(d) } else { 0.0 };
-            if ratio > 1.6 || d.hy_run >= 3 {
+            if ratio > 1.25 || d.hyphen {
                 let mut text = String::new();
                 for (gi, (_, g)) in line.glyphs.iter().enumerate() {
                     if d.space_at.contains(&gi) {
@@ -2537,7 +2541,13 @@ impl TypoDebug {
                 if d.hyphen {
                     words.pop();
                 }
-                let what = if ratio > 1.6 { format!("{ratio:.1}x") } else { "hyphens".to_string() };
+                let mut what = format!("{ratio:.2}x");
+                if d.hyphen {
+                    what.push_str(" hyphen");
+                }
+                if d.hy_run >= 3 {
+                    what.push_str(" run");
+                }
                 if !words.is_empty() {
                     eprintln!("typography: spot: page {pn}, {what}: {}", words.join(" "));
                 }
