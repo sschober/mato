@@ -37,6 +37,9 @@ pub struct PGlyph {
     /// the link this glyph belongs to: its annotation, as mom's pdfhref
     /// passes it to `markstart`
     pub link: Option<Rc<str>>,
+    /// a hyphen at a point inside a compound's part, where the compound
+    /// has a joint to break at instead ("Skifah-ren" for "Ski-fahren")
+    pub weak: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +139,7 @@ impl Fonts {
             kern: 0,
             color: None,
             link: None,
+            weak: false,
         })
     }
 
@@ -163,6 +167,13 @@ pub struct ParaBuilder<'a> {
     pub link: Option<Rc<str>>,
     /// explicit hyphenation points of the current word (char indices)
     explicit: Vec<usize>,
+    /// mato's own hyphenation, beyond troff's: no hyphens in a word with
+    /// a capital inside ("NASA", "OpenAir"), and a compound's joints
+    /// before the points inside its parts (from `lexicon`)
+    pub smart: bool,
+    /// words known to be words (lower case): the document's and a word
+    /// list's, for finding a compound's joints
+    pub lexicon: Option<&'a std::collections::HashSet<String>>,
     pub warnings: Vec<String>,
     /// extra space between the letters of a word (mom's letter spacing
     /// in heading styles; troff's `u` output command)
@@ -191,7 +202,7 @@ const LIGATURES: [&str; 5] = ["ffi", "ffl", "ff", "fi", "fl"];
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, explicit: Vec::new(), warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, explicit: Vec::new(), smart: false, lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -238,7 +249,7 @@ impl<'a> ParaBuilder<'a> {
     /// hyphenation points of the current word, as char indices. Like
     /// troff, parts separated by break-after characters (`-`, em dash)
     /// are hyphenated on their own.
-    fn hyphen_points(&self) -> Vec<usize> {
+    fn hyphen_points(&self) -> Vec<(usize, bool)> {
         let Some(h) = self.hyph else { return Vec::new() };
         let w = &self.word;
         let mut out = Vec::new();
@@ -254,7 +265,7 @@ impl<'a> ParaBuilder<'a> {
 
     /// hyphenation points of word[from..to], which must be of the form
     /// punct* letters punct*
-    fn segment_points(&self, h: &Hyphenator, from: usize, to: usize) -> Vec<usize> {
+    fn segment_points(&self, h: &Hyphenator, from: usize, to: usize) -> Vec<(usize, bool)> {
         let w = &self.word[from..to];
         let first = w.iter().position(|(c, _)| is_letter(c));
         let last = w.iter().rposition(|(c, _)| is_letter(c));
@@ -266,8 +277,22 @@ impl<'a> ParaBuilder<'a> {
             .iter()
             .map(|(c, _)| if let InChar::Char(ch) = c { *ch } else { ' ' })
             .collect();
+        if self.smart && core.chars().skip(1).any(char::is_uppercase) {
+            return Vec::new();
+        }
         let (l, r) = self.hyph_min;
-        h.hyphenate_min(&core, l, r).into_iter().map(|k| from + a + k).collect()
+        let points = h.hyphenate_min(&core, l, r);
+        // a compound's joints: a point with a known word on either side;
+        // where there is one, the others are weak
+        let joints: Vec<bool> = match self.lexicon {
+            Some(lex) if self.smart => {
+                let lower: Vec<char> = core.to_lowercase().chars().collect();
+                points.iter().map(|&k| is_joint(&lower, k, lex)).collect()
+            }
+            _ => vec![false; points.len()],
+        };
+        let any = joints.iter().any(|&j| j);
+        points.into_iter().zip(joints).map(|(k, j)| (from + a + k, any && !j)).collect()
     }
 
     /// hyphenation points that fall inside a ligature (troff forms
@@ -296,6 +321,7 @@ impl<'a> ParaBuilder<'a> {
     }
 
     fn flush_word(&mut self) {
+        let mut weak_at = Vec::new();
         if self.word.is_empty() {
             return;
         }
@@ -303,7 +329,9 @@ impl<'a> ParaBuilder<'a> {
         // hyphenating a word, i.e. not in words with explicit \% points
         let auto_hyph = self.explicit.is_empty() && self.hyph.is_some();
         let list: Vec<usize> = if self.explicit.is_empty() {
-            self.hyphen_points()
+            let pts = self.hyphen_points();
+            weak_at = pts.iter().filter(|p| p.1).map(|p| p.0).collect();
+            pts.into_iter().map(|p| p.0).collect()
         } else {
             std::mem::take(&mut self.explicit).into_iter().filter(|&p| p > 0 && p < self.word.len()).collect()
         };
@@ -327,6 +355,7 @@ impl<'a> ParaBuilder<'a> {
                 let hy_style = word[i - 1].1;
                 let hy = self.fonts.hyphen(hy_style).map(|mut h| {
                     (h.color, h.link) = colors[i - 1].clone();
+                    h.weak = weak_at.contains(&i);
                     if let Some(p) = &prev {
                         if p.font == h.font && p.size == h.size {
                             h.pre_kern = scale(self.fonts.get(h.font).kern(p.glyph, h.glyph), h.size);
@@ -522,6 +551,8 @@ pub struct LineDebug {
     pub space_at: Vec<usize>,
     /// ends hyphenated with fewer than three letters on a side
     pub edge_hyphen: bool,
+    /// ... inside a compound's part, where it had a joint
+    pub weak_hyphen: bool,
 }
 
 struct Bp {
@@ -534,6 +565,23 @@ struct Bp {
     /// a hyphenation point with fewer than three letters on one side
     /// ("Ta-ge", "ge-hen", "Kinderga-be"): allowed, but costs more
     edge: bool,
+    /// inside a compound's part (see PGlyph::weak)
+    weak: bool,
+}
+
+/// a compound's joint at `k` of the lower case word `w`: the part after
+/// it a known word of four letters or more, the part before one of three
+/// or more, maybe with a joining s ("Arbeits-zeit")
+fn is_joint(w: &[char], k: usize, lex: &std::collections::HashSet<String>) -> bool {
+    if k < 3 || w.len() - k < 4 {
+        return false;
+    }
+    let right: String = w[k..].iter().collect();
+    if !lex.contains(&right) {
+        return false;
+    }
+    let left: String = w[..k].iter().collect();
+    lex.contains(&left) || (k > 3 && left.ends_with('s') && lex.contains(&left[..left.len() - 1]))
 }
 
 /// letters, not punctuation (a ligature counts as one)
@@ -560,6 +608,11 @@ fn letters_around(it: &[Item], k: usize) -> (usize, usize) {
 /// and fewer lines end hyphenated (12.1% to 11.6%, runs of 3+ 20 to 16),
 /// for slightly looser lines (beyond 1.6x 1.99% to 2.16%)
 const EDGE_HYPHEN_DEMERITS: i64 = 10_000;
+/// a hyphen inside a compound's part where it has a joint to break at
+/// ("Skifah-ren" for "Ski-fahren"): over the bench and the diary (with
+/// its word list) 30000 takes such hyphens from 77 to 41, lines beyond
+/// 1.6x from 2.19% to 2.27%
+const WEAK_HYPHEN_DEMERITS: i64 = 30_000;
 
 pub struct Breaker {
     /// alternates the end from which spare space is handed out, like
@@ -767,7 +820,7 @@ impl Breaker {
                 Item::Space(sw) => {
                     let last = it[..k].iter().rev().find_map(|x| if let Item::G(g) = x { Some(g) } else { None });
                     let rp = last.map_or(0, |g| permille(g.w, right_protrusion_permille(g.class)));
-                    bps.push(Bp { p: k, space: true, sw: *sw, hy: None, rp, edge: false });
+                    bps.push(Bp { p: k, space: true, sw: *sw, hy: None, rp, edge: false, weak: false });
                 }
                 Item::Disc(hy) => {
                     let rp = hy.as_ref().map_or_else(
@@ -781,7 +834,8 @@ impl Breaker {
                         let (a, b) = letters_around(it, k);
                         a < 3 || b < 3
                     };
-                    bps.push(Bp { p: k, space: false, sw: 0, hy: hy.clone(), rp, edge });
+                    let weak = hy.as_ref().is_some_and(|g| g.weak);
+                    bps.push(Bp { p: k, space: false, sw: 0, hy: hy.clone(), rp, edge, weak });
                 }
                 _ => {}
             }
@@ -862,6 +916,9 @@ impl Breaker {
                     extra += HYPHEN_PENALTY * HYPHEN_PENALTY;
                     if bps[j - 1].edge {
                         extra += EDGE_HYPHEN_DEMERITS;
+                    }
+                    if bps[j - 1].weak {
+                        extra += WEAK_HYPHEN_DEMERITS;
                     }
                     if hyphen_at(i) {
                         extra += DOUBLE_HYPHEN_DEMERITS;
@@ -981,6 +1038,7 @@ impl Breaker {
             }
             let (rp, hy) = if last { (0, None) } else { (bps[j - 1].rp, bps[j - 1].hy.clone()) };
             let edge = !last && bps[j - 1].edge;
+            let weak = !last && bps[j - 1].weak;
             let hyphen = hy.is_some();
             if let Some(h) = hy {
                 x += h.pre_kern;
@@ -1065,6 +1123,7 @@ impl Breaker {
                 expand,
                 space_at: spaces.iter().map(|s| s.0).collect(),
                 edge_hyphen: edge,
+                weak_hyphen: weak,
             };
             lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)), expand });
             prev_i = j;
@@ -1099,5 +1158,21 @@ impl Breaker {
         }
         self.reverse = !self.reverse;
         add
+    }
+}
+
+#[cfg(test)]
+mod joint_tests {
+    use super::is_joint;
+
+    #[test]
+    fn joints() {
+        let lex: std::collections::HashSet<String> = ["ski", "fahren", "arbeit", "zeit", "sonnen", "schein"].iter().map(|s| s.to_string()).collect();
+        let w = |s: &str| s.chars().collect::<Vec<_>>();
+        assert!(is_joint(&w("skifahren"), 3, &lex));
+        assert!(!is_joint(&w("skifahren"), 6, &lex), "inside a part");
+        assert!(is_joint(&w("arbeitszeit"), 7, &lex), "joining s");
+        assert!(is_joint(&w("sonnenschein"), 6, &lex));
+        assert!(!is_joint(&w("sonnenschein"), 3, &lex));
     }
 }

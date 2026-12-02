@@ -297,6 +297,8 @@ pub struct TypoStats {
     pub hyphen_runs: usize,
     /// hyphenated with fewer than three letters on a side
     pub edge_hyphens: usize,
+    /// hyphenated inside a compound's part, where it had a joint
+    pub weak_hyphens: usize,
     /// paragraphs of 2+ lines whose last line is a single word shorter
     /// than a sixth of the measure
     pub short_last: usize,
@@ -314,6 +316,9 @@ pub struct Renderer {
     fonts: Fonts,
     font_names: Vec<String>,
     hyph: Option<Hyphenator>,
+    /// the words of the document and of the word list (`MATO_WORDS`, or
+    /// ~/.local/share/mato/words.txt), lower case: a compound's joints
+    lexicon: std::collections::HashSet<String>,
     pub warnings: Vec<String>,
 }
 
@@ -327,7 +332,90 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::load(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), style, fonts, font_names, hyph, warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), style, fonts, font_names, hyph, lexicon: Default::default(), warnings: Vec::new() })
+}
+
+/// the word list for a compound's joints, read once
+fn word_list() -> &'static std::collections::HashSet<String> {
+    static WORDS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+    WORDS.get_or_init(|| {
+        let path = std::env::var_os("MATO_WORDS")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share/mato/words.txt")));
+        path.and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| t.split_whitespace().filter(|w| !w.starts_with('#')).map(str::to_lowercase).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// the document's words of three letters or more, lower case (a loop,
+/// not recursion: a long document's `Cat`s nest thousands deep)
+fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
+        match t {
+            Tree::Literal(s) => {
+                for w in s.split(|c: char| !c.is_alphabetic()).filter(|w| w.chars().count() >= 3) {
+                    out.insert(w.to_lowercase());
+                }
+            }
+            Tree::Document(_, b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
+            | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b)
+            | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) => stack.push(b),
+            Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
+                stack.push(b);
+                stack.push(a);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// no-break spaces where a line should not break (mato's own breaking):
+/// "z. B.", "S. 12", "Dr. Müller", "5 km", "189 €", "2. Dezember"
+fn tie_spaces(s: &str) -> String {
+    const NUMBERED: [&str; 10] = ["S.", "Nr.", "Abb.", "Kap.", "Bd.", "Tab.", "Fn.", "ca.", "Nr", "No."];
+    const TITLES: [&str; 6] = ["Dr.", "Prof.", "Hr.", "Fr.", "St.", "Mr."];
+    const UNITS: [&str; 36] = [
+        "km", "m", "cm", "mm", "kg", "g", "mg", "t", "l", "ml", "h", "min", "s", "Uhr", "km/h", "m²", "m³", "°C", "°", "%",
+        "€", "$", "EUR", "Euro", "Std.", "Min.", "Sek.", "Mio.", "Mrd.", "Tsd.", "Prozent", "Grad", "Meter", "Kilometer",
+        "Stunden", "Minuten",
+    ];
+    const MONTHS: [&str; 24] = [
+        "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
+        "Dezember", "Jan.", "Feb.", "Mär.", "Apr.", "Jun.", "Jul.", "Aug.", "Sep.", "Sept.", "Okt.", "Nov.", "Dez.",
+    ];
+    let chars: Vec<char> = s.chars().collect();
+    let mut out: Vec<char> = chars.clone();
+    for i in 0..chars.len() {
+        if chars[i] != ' ' {
+            continue;
+        }
+        let a = chars[..i].iter().rposition(|c| c.is_whitespace()).map_or(0, |p| p + 1);
+        let b = chars[i + 1..].iter().position(|c| c.is_whitespace()).map_or(chars.len(), |p| i + 1 + p);
+        let prev: String = chars[a..i].iter().collect();
+        let next: String = chars[i + 1..b].iter().collect();
+        if prev.is_empty() || next.is_empty() {
+            continue;
+        }
+        // the next word without trailing punctuation ("km," "€.")
+        let bare = next.trim_end_matches([',', ';', ':', '!', '?', ')']);
+        let bare = if bare.ends_with('.') && !UNITS.contains(&bare) && !MONTHS.contains(&bare) { &bare[..bare.len() - 1] } else { bare };
+        let pc: Vec<char> = prev.chars().collect();
+        let nc: Vec<char> = next.chars().collect();
+        let initial = |c: &[char]| c.len() == 2 && c[0].is_alphabetic() && c[1] == '.';
+        let number = pc.iter().all(|c| c.is_ascii_digit() || *c == ',' || *c == '.') && pc.iter().any(char::is_ascii_digit);
+        let day = pc.len() <= 3 && pc.last() == Some(&'.') && pc[..pc.len() - 1].iter().all(char::is_ascii_digit) && pc.len() >= 2;
+        let tie = (initial(&pc) && nc.len() >= 2 && nc[0].is_alphabetic() && nc[1] == '.')
+            || (NUMBERED.contains(&prev.as_str()) && nc[0].is_ascii_digit())
+            || (TITLES.contains(&prev.as_str()) && nc[0].is_uppercase())
+            || (number && !day && UNITS.contains(&bare))
+            || (day && MONTHS.contains(&bare));
+        if tie {
+            out[i] = '\u{a0}';
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// split a literal into characters, resolving the groff escapes mato's
@@ -526,7 +614,7 @@ impl<'a> Collector<'a> {
     /// set `t` as a separate run of items (footnotes, margin notes)
     fn sub_items(&mut self, t: &Tree, face: Face, size: i32, prefix: Vec<Item>, hyph_min: (usize, usize)) -> Vec<Item> {
         let mut sub = Collector::new(self.r);
-        let mut pb = ParaBuilder::new(&self.r.fonts, self.r.hyph.as_ref());
+        let mut pb = self.r.para_builder();
         pb.hyph_min = hyph_min;
         pb.push_items(prefix);
         sub.cur = Some(pb);
@@ -736,7 +824,7 @@ impl<'a> Collector<'a> {
         let r = self.r;
         let color = self.color;
         let link = self.link.clone();
-        let b = self.cur.get_or_insert_with(|| ParaBuilder::new(&r.fonts, r.hyph.as_ref()));
+        let b = self.cur.get_or_insert_with(|| r.para_builder());
         b.color = color;
         b.link = link;
         b
@@ -778,6 +866,13 @@ impl<'a> Collector<'a> {
             self.after_block = false;
         }
         let st = self.style(face, size);
+        let tied;
+        let s = if self.r.style.troff_breaking {
+            s
+        } else {
+            tied = tie_spaces(s);
+            tied.as_str()
+        };
         let mut chars = literal_chars(s);
         if self.caps {
             chars = chars
@@ -1965,6 +2060,10 @@ impl Renderer {
         if std::env::var_os("MATOGROUT_TREE").is_some() {
             eprintln!("{tree:?}");
         }
+        if !self.style.troff_breaking {
+            self.lexicon = word_list().clone();
+            vocabulary(tree, &mut self.lexicon);
+        }
         let mut c = Collector::new(self);
         c.walk(tree, Face::R, self.style.size);
         c.end_para();
@@ -2178,6 +2277,16 @@ impl GroutWriter<'_> {
     }
 }
 
+impl Renderer {
+    /// a paragraph builder with the document's hyphenation
+    fn para_builder(&self) -> ParaBuilder<'_> {
+        let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_ref());
+        pb.smart = !self.style.troff_breaking;
+        pb.lexicon = pb.smart.then_some(&self.lexicon);
+        pb
+    }
+}
+
 impl Render for Renderer {
     fn render(&mut self, tree: Tree) -> String {
         let out = self.typeset(&tree);
@@ -2189,6 +2298,16 @@ impl Render for Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ties() {
+        let t = |s: &str| tie_spaces(s).replace('\u{a0}', "~");
+        assert_eq!(t("z. B. so, d. h. nicht"), "z.~B. so, d.~h. nicht");
+        assert_eq!(t("auf S. 12 bei Dr. Müller"), "auf S.~12 bei Dr.~Müller");
+        assert_eq!(t("für 189 € und 5,5 km, um 7 Uhr."), "für 189~€ und 5,5~km, um 7~Uhr.");
+        assert_eq!(t("am 2. Dezember, am 3. Okt. und 2. Mal"), "am 2.~Dezember, am 3.~Okt. und 2. Mal");
+        assert_eq!(t("Es waren 3 Leute"), "Es waren 3 Leute");
+    }
 
     #[test]
     fn literal_escapes() {
@@ -2439,6 +2558,7 @@ fn line_stats(pages: &[Vec<Mark>]) -> TypoStats {
             t.hyphen_runs += 1;
         }
         t.edge_hyphens += usize::from(d.edge_hyphen);
+        t.weak_hyphens += usize::from(d.weak_hyphen);
         para_lines += 1;
         if d.justified {
             t.justified += 1;

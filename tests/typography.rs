@@ -63,6 +63,7 @@ fn typography() {
             t.hyphenated += s.hyphenated;
             t.hyphen_runs += s.hyphen_runs;
             t.edge_hyphens += s.edge_hyphens;
+            t.weak_hyphens += s.weak_hyphens;
             t.short_last += s.short_last;
             t.paragraphs += s.paragraphs;
         }
@@ -75,8 +76,8 @@ fn typography() {
     let edge = pct(t.edge_hyphens, t.hyphenated);
     eprintln!(
         "typography: {docs} documents, {} justified lines: beyond 1.25x {o125:.1}%, 1.6x {o16:.2}%, 2x {o2:.2}%; \
-         hyphenated {hy:.1}%, runs of 3+ {}, near a word's edge {edge:.1}% of them; short last lines {short:.1}% of {} paragraphs",
-        t.justified, t.hyphen_runs, t.paragraphs
+         hyphenated {hy:.1}%, runs of 3+ {}, near a word's edge {edge:.1}% of them, inside a compound's part {}; short last lines {short:.1}% of {} paragraphs",
+        t.justified, t.hyphen_runs, t.weak_hyphens, t.paragraphs
     );
     let limits = [
         ("lines beyond 1.25x (%)", o125, LIMIT_125),
