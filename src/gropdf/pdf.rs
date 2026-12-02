@@ -745,7 +745,9 @@ impl Document {
         }
     }
 
-    /// what PDF/A-2b asks beyond the fonts: an XMP metadata stream that
+    /// what PDF/A-2u asks beyond the fonts and their ToUnicode maps (with
+    /// those every glyph has its Unicode text, which is what `u` adds to
+    /// `b`): an XMP metadata stream that
     /// names the conformance and repeats the document info (`info`: key
     /// and plain text, as in the info dictionary), and an sRGB output
     /// intent that the device colours of the pages refer to
@@ -813,7 +815,7 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// the XMP packet of a PDF/A-2b file: the conformance and, for each
+/// the XMP packet of a PDF/A-2u file: the conformance and, for each
 /// entry of the info dictionary that XMP has a property for, the same
 /// value (PDF/A wants the two to agree)
 fn xmp_packet(info: &[(String, String)]) -> Vec<u8> {
@@ -856,7 +858,7 @@ fn xmp_packet(info: &[(String, String)]) -> Vec<u8> {
          xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \
          xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\" \
          xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
-         <pdfaid:part>2</pdfaid:part>\n<pdfaid:conformance>B</pdfaid:conformance>\n\
+         <pdfaid:part>2</pdfaid:part>\n<pdfaid:conformance>U</pdfaid:conformance>\n\
          {dc}{pdf}{xmp}\
          </rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>"
     )
@@ -878,7 +880,7 @@ mod tests {
         assert!(text.contains("/OutputIntents ["));
         assert!(text.contains("/S /GTS_PDFA1"));
         assert!(text.contains("<pdfaid:part>2</pdfaid:part>"));
-        assert!(text.contains("<pdfaid:conformance>B</pdfaid:conformance>"));
+        assert!(text.contains("<pdfaid:conformance>U</pdfaid:conformance>"));
         assert!(text.contains("<rdf:li xml:lang=\"x-default\">Tag &amp; Nacht &lt;1&gt;</rdf:li>"));
         assert!(text.contains("<pdf:Producer>mato</pdf:Producer>"));
         // the same document, the same identifier
