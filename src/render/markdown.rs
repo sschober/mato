@@ -14,6 +14,8 @@ pub struct Renderer {
     /// the column to wrap text at; `usize::MAX` for none (link targets,
     /// headings, list items rendered on their own)
     col: usize,
+    /// the width the finished document's paragraphs are filled to
+    width: usize,
 }
 
 impl Default for Renderer {
@@ -30,13 +32,21 @@ fn starts_a_construct(word: &str) -> bool {
 }
 
 impl Renderer {
+    /// the diary's width, the one Miary wraps at as you type
+    pub const DEFAULT_WIDTH: usize = 42;
+
     pub fn new() -> Self {
-        Self { char_index: 0, col: 68, after_heading: false, heading_took_line_end: false, breaks: 0 }
+        Self::with_width(Self::DEFAULT_WIDTH)
+    }
+
+    /// paragraphs filled to `width` columns
+    pub fn with_width(width: usize) -> Self {
+        Self { char_index: 0, col: usize::MAX, width, after_heading: false, heading_took_line_end: false, breaks: 0 }
     }
 
     /// a part rendered without wrapping, e.g. a link's text
     fn unwrapped(tree: Tree) -> String {
-        Renderer { char_index: 0, col: usize::MAX, after_heading: false, heading_took_line_end: false, breaks: 0 }.render(tree)
+        Renderer { char_index: 0, col: usize::MAX, width: usize::MAX, after_heading: false, heading_took_line_end: false, breaks: 0 }.render(tree)
     }
 
     /// `s` with its lines broken at spaces before column `col`. The
@@ -94,6 +104,193 @@ impl Renderer {
         }
         s
     }
+}
+
+/// a list item's first line: its indent (an even number of spaces) and
+/// where its text starts
+fn list_item(line: &str) -> Option<(usize, usize)> {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    let rest = &line[indent..];
+    (indent % 2 == 0 && (rest.starts_with("- ") || rest.starts_with("* "))).then_some((indent, indent + 2))
+}
+
+/// where a `//` pass-through starts (the rest of the line goes to groff
+/// as it is), not counting the `//` of a link's or image's target
+fn pass_through(line: &str) -> Option<usize> {
+    let b = line.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if b[i] == b']' && b[i + 1] == b'(' {
+            depth += 1;
+            i += 2;
+            continue;
+        }
+        if depth > 0 {
+            match b[i] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+        } else if b[i] == b'/' && b[i + 1] == b'/' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// a line of running text, one that may be joined to the text around it
+fn is_text(line: &str) -> bool {
+    !line.is_empty()
+        && !line.starts_with([' ', '\t', '#', '|'])
+        && !line.starts_with(">>(")
+        && !line.starts_with("```")
+        && !line.starts_with("---")
+        && !line.starts_with("![")
+        && list_item(line).is_none()
+        && pass_through(line).is_none()
+}
+
+/// the words of a paragraph: split at spaces, but not inside inline code
+/// or a link's target, nor at the space after a margin note: the parser
+/// takes that space with the note, but a line end there would be text
+fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut code = false;
+    let mut target = 0usize;
+    // open parentheses, true for a margin note's
+    let mut parens: Vec<bool> = Vec::new();
+    let mut glue = false;
+    let mut prev = ' ';
+    for c in text.chars() {
+        match c {
+            '`' => code = !code,
+            '(' if target > 0 || prev == ']' => target += 1,
+            ')' if target > 0 => target -= 1,
+            '(' if !code => parens.push(prev == '>'),
+            ')' if !code => glue = parens.pop().unwrap_or(false),
+            _ => {}
+        }
+        // lines are joined with '\n': a space like any other, but after a
+        // margin note it is text the parser keeps, so the note gets the
+        // space it takes and the words a space between them
+        if (c == ' ' || c == '\n') && std::mem::take(&mut glue) {
+            word.push(' ');
+            if c == ' ' {
+                prev = c;
+                continue;
+            }
+        }
+        if c != ')' {
+            glue = false;
+        }
+        let c = if c == '\n' { ' ' } else { c };
+        if c == ' ' && !code && target == 0 {
+            if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+        } else {
+            word.push(c);
+        }
+        prev = c;
+    }
+    if !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+/// `words` filled into lines of at most `width` columns (a longer word
+/// gets a line of its own), the first line after `first`, the others
+/// after `rest`. Never breaks before a word that means something else at
+/// a line start, nor after a chapter mark, which would take the line end.
+fn fill(words: &[String], width: usize, first: &str, rest: &str, out: &mut Vec<String>) {
+    let mut line = first.to_string();
+    let mut len = first.chars().count();
+    let mut empty = true;
+    for (i, w) in words.iter().enumerate() {
+        let wl = w.chars().count();
+        let after_mark = i > 0 && words[i - 1].starts_with(">>(");
+        if !empty && len + 1 + wl > width && !starts_a_construct(w) && !after_mark {
+            out.push(std::mem::take(&mut line));
+            line = rest.to_string();
+            len = rest.chars().count();
+            empty = true;
+        }
+        if !empty {
+            line.push(' ');
+            len += 1;
+        }
+        line.push_str(w);
+        len += wl;
+        empty = false;
+    }
+    out.push(line);
+}
+
+/// the canonical layout: the lines of each paragraph and list item
+/// joined and filled to `width`; headings, code, meta data, chapter
+/// marks, pass-throughs, tables and images stay as they are. A drop cap
+/// begins a paragraph of its own (it must stay at a line start).
+fn reflow(s: &str, width: usize) -> String {
+    let lines: Vec<&str> = s.split('\n').collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    let mut code = false;
+    // meta data: a `---` block at the very top
+    if lines.first() == Some(&"---") {
+        out.push(lines[0].to_string());
+        i = 1;
+        while i < lines.len() {
+            out.push(lines[i].to_string());
+            i += 1;
+            if lines[i - 1] == "---" {
+                break;
+            }
+        }
+    }
+    while i < lines.len() {
+        let line = lines[i];
+        if code {
+            out.push(line.to_string());
+            code = !(line.starts_with("```") || line.ends_with("```"));
+            i += 1;
+        } else if line.starts_with("```") {
+            out.push(line.to_string());
+            code = !(line.len() > 3 && line.ends_with("```"));
+            i += 1;
+        } else if let Some((indent, start)) = list_item(line) {
+            let mut text = line[start..].to_string();
+            i += 1;
+            let cont = " ".repeat(indent + 2);
+            while i < lines.len() && lines[i].starts_with(&cont) && list_item(lines[i]).is_none() {
+                let l = lines[i].trim_start();
+                if l.is_empty() || pass_through(l).is_some() {
+                    break;
+                }
+                text.push('\n');
+                text.push_str(l);
+                i += 1;
+            }
+            let bullet = format!("{}{}", " ".repeat(indent), &line[indent..start]);
+            fill(&words(&text), width, &bullet, &cont, &mut out);
+        } else if is_text(line) {
+            let mut text = line.to_string();
+            i += 1;
+            while i < lines.len() && is_text(lines[i]) && !lines[i].starts_with('%') {
+                text.push('\n');
+                text.push_str(lines[i]);
+                i += 1;
+            }
+            fill(&words(&text), width, "", "", &mut out);
+        } else {
+            out.push(line.to_string());
+            i += 1;
+        }
+    }
+    out.join("\n")
 }
 
 /// the finished file: no spaces at the ends of lines (but in code)
@@ -243,7 +440,7 @@ impl Render for Renderer {
             }
             Tree::Document(_, be) => {
                 let out = self.render(*be);
-                tidy(&out)
+                reflow(&tidy(&out), self.width)
             }
             // each item on its line(s): `- `, the text, further lines
             // indented under it; the parser takes the line ends
@@ -303,10 +500,32 @@ mod tests {
     }
 
     /// the parse tree of `src` without the line ends and spaces a
-    /// formatter may move: what must survive formatting
-    fn content(src: &str) -> String {
+    /// formatter may move: its node names and words in order (no Cat,
+    /// Empty or LineBreak), what must survive formatting
+    fn content(src: &str) -> Vec<String> {
         let t = format!("{:?}", crate::parser::Parser::parse(src));
-        t.replace("LineBreak, ", "").replace(", LineBreak", "").split_whitespace().collect()
+        let mut out = Vec::new();
+        let mut rest = t.as_str();
+        while !rest.is_empty() {
+            if let Some(r) = rest.strip_prefix("Literal(\"").or_else(|| rest.strip_prefix("PreformattedLiteral(\"")) {
+                let mut end = 0;
+                let b = r.as_bytes();
+                while end < b.len() && b[end] != b'"' {
+                    end += if b[end] == b'\\' { 2 } else { 1 };
+                }
+                out.extend(r[..end].replace("\\n", " ").split_whitespace().map(str::to_string));
+                rest = &r[end..];
+            } else if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                let n = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
+                if !matches!(&rest[..n], "Cat" | "Empty" | "LineBreak") {
+                    out.push(rest[..n].to_string());
+                }
+                rest = &rest[n..];
+            } else {
+                rest = &rest[rest.chars().next().unwrap().len_utf8()..];
+            }
+        }
+        out
     }
 
     #[test]
@@ -323,6 +542,22 @@ mod tests {
             assert_eq!(content(&once), content(src), "{src:?} became {once:?}");
             assert_eq!(fmt(&once), once, "a second run changes {once:?}");
         }
+    }
+
+    #[test]
+    fn layout_does_not_matter() {
+        // one paragraph, three layouts: one result
+        let a = "%Sie kam gestern sehr früh mit Brot, so gegen 10 Uhr schon. Sie ist aber erst so gegen 12 Uhr weitergereist.\n";
+        let b = "%Sie kam gestern sehr früh mit Brot,\nso gegen 10 Uhr schon.\nSie ist aber erst so gegen 12 Uhr weitergereist.\n";
+        let c = "%Sie kam gestern sehr\nfrüh mit Brot, so gegen 10 Uhr schon. Sie ist aber erst so\ngegen 12 Uhr weitergereist.\n";
+        assert_eq!(fmt(a), fmt(b));
+        assert_eq!(fmt(a), fmt(c));
+        assert!(fmt(a).lines().all(|l| l.chars().count() <= Renderer::DEFAULT_WIDTH), "{}", fmt(a));
+        // a list item the same
+        assert_eq!(fmt("- one two three four five six seven eight nine ten eleven\n"), "- one two three four five six seven eight\n  nine ten eleven\n");
+        // a line end after a margin note is text, the space after one is not
+        assert_eq!(content(&fmt("a >(n)\nb\n")), content("a >(n)\nb\n"));
+        assert_eq!(content(&fmt("a >(n) b\n")), content("a >(n) b\n"));
     }
 
     #[test]
@@ -559,9 +794,11 @@ mod tests {
 
     #[test]
     fn long_line_is_wrapped() {
-        let long_word = "word ".repeat(20); // 100 chars, well over wrap column 68
-        let output = render(lit(long_word.trim()));
-        assert!(output.contains('\n'), "expected a newline from word-wrap");
+        // filled when the document is: a lone literal is not one
+        let long_word = "word ".repeat(20); // 100 chars, over the width
+        let output = render(Tree::Document(DocType::DEFAULT, Box::new(lit(long_word.trim()))));
+        assert!(output.contains('\n'), "expected a newline from filling");
+        assert!(output.lines().all(|l| l.len() <= Renderer::DEFAULT_WIDTH));
     }
 
     #[test]
