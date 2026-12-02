@@ -25,6 +25,11 @@ pub const PT: i32 = 1000;
 
 #[derive(Debug, Clone)]
 pub struct PageStyle {
+    /// break paragraphs exactly as troff's `.kp` does (groff's cost
+    /// model, no shrinking, the lines beside a drop cap on their own); the
+    /// bench sets it to compare everything else with troff. Otherwise
+    /// TeX's model: see `para::Breaker::line_cost`
+    pub troff_breaking: bool,
     pub paper_width: i32,
     pub paper_height: i32,
     pub left: i32,
@@ -67,6 +72,7 @@ impl PageStyle {
     /// what preamble.mom of the diary sets up
     pub fn diary() -> PageStyle {
         PageStyle {
+            troff_breaking: false,
             paper_width: 421_000,
             paper_height: 595_000,
             // .PAGE 5.8i ... 1i 1i sets a 3.8i line; .PAPER A5 afterwards
@@ -1291,6 +1297,7 @@ impl Renderer {
         let ll = s.line_length();
         let lpp = s.lines_per_page();
         let mut breaker = Breaker::default();
+        breaker.troff = s.troff_breaking;
         let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;

@@ -59,7 +59,10 @@ fn typeset(md: &Path, lang: &str) -> String {
         config.lang = l;
     }
     let mut chain = create_default_chain(&config, true);
-    let renderer = grout::new(setup.style).unwrap();
+    // troff's own line breaking: the bench measures everything else
+    let mut style = setup.style;
+    style.troff_breaking = true;
+    let renderer = grout::new(style).unwrap();
     let mut render: Box<dyn Render + '_> = Box::new(renderer);
     transform(&mut render, &mut chain, &config, &std::fs::read_to_string(md).unwrap())
 }

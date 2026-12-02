@@ -537,15 +537,105 @@ pub struct Breaker {
     /// width of the space troff keeps at the end of a paragraph (the
     /// newline after its last word); counts against the last line
     pub trailing: i32,
+    /// troff's `.kp` exactly (see `PageStyle::troff_breaking`)
+    pub troff: bool,
 }
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0 }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, troff: false }
     }
 }
 
+/// the measure of a paragraph's lines: the first `narrow` ones (beside a
+/// drop cap) `first`, the others `rest`, each (width, indent)
+#[derive(Clone, Copy)]
+struct Measure {
+    narrow: usize,
+    first: (i32, i32),
+    rest: (i32, i32),
+}
+
+impl Measure {
+    /// line `k` (from 0)
+    fn of(&self, k: usize) -> (i32, i32) {
+        if k < self.narrow { self.first } else { self.rest }
+    }
+}
+
+/// TeX's (plain.tex): a hyphen costs this penalty (squared into the
+/// demerits), two hyphenated lines in a row and a hyphen in the last line
+/// but one these demerits, and lines of fitness classes further than one
+/// apart these
+const HYPHEN_PENALTY: i64 = 100;
+const DOUBLE_HYPHEN_DEMERITS: i64 = 10_000;
+const FINAL_HYPHEN_DEMERITS: i64 = 5_000;
+const ADJ_DEMERITS: i64 = 10_000;
+/// how far a word space may stretch and shrink, in parts of its natural
+/// width (Computer Modern's 1/2 and 1/3)
+const STRETCH_DIV: i32 = 2;
+const SHRINK_DIV: i32 = 3;
+
 impl Breaker {
+    /// a line's demerits without penalties, and its fitness class; None
+    /// when it cannot be set (its spaces would shrink beyond their limit).
+    /// `nat` natural width, `nsp` spaces of natural width `stw`, `tlen` the
+    /// measure; the last line is set at its natural width unless it has to
+    /// shrink. Overfull lines without spaces cost as before (a word too
+    /// long for the measure has to go somewhere).
+    fn line_cost(&self, nat: i32, nsp: i64, stw: i32, tlen: i32, last: bool) -> Option<(i64, usize)> {
+        let pen = self.line_penalty;
+        if self.troff {
+            // groff's: the space left over against the measure
+            return if nat > tlen {
+                (nsp == 0).then(|| {
+                    let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
+                    (f * f + pen * pen + 100_000_000, 2)
+                })
+            } else if last {
+                Some((0, 2))
+            } else {
+                let f = if tlen > 0 { i64::from(tlen - nat) * 10000 / i64::from(tlen) } else { 10000 };
+                Some((if nsp == 0 { f * f + pen * pen } else { f * f / nsp + pen * pen }, 2))
+            };
+        }
+        let badness = |r: f64| -> i64 { (100.0 * r.abs().powi(3)).min(10_000.0) as i64 };
+        let short = tlen - nat;
+        if nsp == 0 || stw == 0 {
+            if nat > tlen {
+                let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
+                return Some((f * f + pen * pen + 100_000_000, 2));
+            }
+            if last {
+                return Some((pen * pen, 2));
+            }
+            // nothing to stretch: as bad as it gets, unless it fits exactly
+            let b = if short == 0 { 0 } else { 10_000 };
+            return Some(((pen + b) * (pen + b), 0));
+        }
+        if short >= 0 {
+            if last {
+                return Some((pen * pen, 2));
+            }
+            let r = f64::from(short) / f64::from((stw / STRETCH_DIV).max(1));
+            let b = badness(r);
+            let class = if b > 99 {
+                0
+            } else if b > 12 {
+                1
+            } else {
+                2
+            };
+            return Some(((pen + b) * (pen + b), class));
+        }
+        let shrink = stw / SHRINK_DIV;
+        if -short > shrink {
+            return None;
+        }
+        let b = badness(f64::from(-short) / f64::from(shrink.max(1)));
+        Some(((pen + b) * (pen + b), if b > 12 { 3 } else { 2 }))
+    }
+
     /// break `items` into lines. `first` = (number of lines, their indent)
     /// set at a narrower width; the rest is set at `line_length` with
     /// `indent`.
@@ -556,16 +646,26 @@ impl Breaker {
         indent: i32,
         first: (usize, i32),
     ) -> Vec<Line> {
+        // one run over the whole paragraph, the narrow first lines (beside
+        // a drop cap) included: breaking them on their own, as if the
+        // whole paragraph were that narrow, left them loose
+        let (narrow, first_indent) = first;
         let mut out = Vec::new();
-        let mut start = 0;
-        let (mut narrow, first_indent) = first;
-        while start < items.len() {
-            let (ind, limit) = if narrow > 0 { (first_indent, narrow) } else { (indent, usize::MAX) };
-            let tlen = line_length - ind;
-            let (lines, next) = self.epoch(items, start, tlen, ind, limit);
-            out.extend(lines);
-            start = next;
-            narrow = 0;
+        if self.troff {
+            // troff: the narrow lines first, as if all were narrow, then
+            // the rest anew
+            let (mut narrow, mut start) = (narrow, 0);
+            while start < items.len() {
+                let (ind, limit) = if narrow > 0 { (first_indent, narrow) } else { (indent, usize::MAX) };
+                let m = Measure { narrow: 0, first: (0, 0), rest: (line_length - ind, ind) };
+                let (lines, next) = self.epoch(items, start, m, limit);
+                out.extend(lines);
+                start = next;
+                narrow = 0;
+            }
+        } else {
+            let m = Measure { narrow, first: (line_length - first_indent, first_indent), rest: (line_length - indent, indent) };
+            out = self.epoch(items, 0, m, usize::MAX).0;
         }
         let mut run = 0u8;
         for d in out.iter_mut().filter_map(|l| l.dbg.as_mut()) {
@@ -593,14 +693,22 @@ impl Breaker {
 
     /// one DP run over items[start..]; emits at most `limit` lines and
     /// returns them with the item index where the rest starts
-    fn epoch(&mut self, items: &[Item], start: usize, tlen: i32, indent: i32, limit: usize) -> (Vec<Line>, usize) {
+    fn epoch(&mut self, items: &[Item], start: usize, m: Measure, limit: usize) -> (Vec<Line>, usize) {
         let it = &items[start..];
+        // the widest measure, for the cut-off of the search; greedy
+        // breaking has no narrow lines
+        let tlen = m.rest.0.max(m.first.0);
+        let kn = m.narrow + 1;
         // prefix widths / space counts
         let mut w = vec![0i32; it.len() + 1];
         let mut s = vec![0usize; it.len() + 1];
+        // and the spaces' natural widths, which their stretch and shrink
+        // are parts of
+        let mut sp = vec![0i32; it.len() + 1];
         for (k, item) in it.iter().enumerate() {
             w[k + 1] = w[k] + item.width();
             s[k + 1] = s[k] + usize::from(matches!(item, Item::Space(_)));
+            sp[k + 1] = sp[k] + if let Item::Space(x) = item { *x } else { 0 };
         }
         let mut bps: Vec<Bp> = Vec::new();
         for (k, item) in it.iter().enumerate() {
@@ -640,23 +748,29 @@ impl Breaker {
                 _ => 0,
             }
         };
-        let start_of = |i: usize| -> (i32, usize) {
-            // natural width before line start, spaces before line start
+        let start_of = |i: usize| -> (i32, usize, i32) {
+            // natural width, spaces and their width before line start
             if i == 0 {
-                (0, 0)
+                (0, 0, 0)
             } else {
                 let b = &bps[i - 1];
                 // a kern right after a hyphenation point belongs to the
                 // unbroken word only
                 let k = if b.space { 0 } else { kern_after(b.p) };
-                (w[b.p] + if b.space { b.sw } else { 0 } + k, s[b.p] + usize::from(b.space))
+                let bsw = if b.space { b.sw } else { 0 };
+                (w[b.p] + bsw + k, s[b.p] + usize::from(b.space), sp[b.p] + bsw)
             }
         };
         const INF: i64 = 10_000_000_000;
-        let mut best = vec![INF; n + 2];
-        let mut prev = vec![usize::MAX; n + 2];
-        best[0] = 0;
-        let pen = self.line_penalty;
+        // per breakpoint and fitness class of the line ending there (0
+        // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
+        // and where the line starts with which class before it
+        // ... and also per number of lines set so far, up to `m.narrow`
+        // (the narrow lines' count matters, beyond it all lines are alike)
+        let mut best = vec![vec![[INF; 4]; kn]; n + 2];
+        let mut prev = vec![vec![[(usize::MAX, 0usize, 0u8); 4]; kn]; n + 2];
+        best[0][0][2] = 0;
+        let hyphen_at = |j: usize| j >= 1 && j <= n && !bps[j - 1].space;
         // a line twice as long as the measure: no line starting further
         // back can fit either (they only get longer; the margin covers
         // negative kerns and protrusion), so the search for j's best start
@@ -671,41 +785,56 @@ impl Breaker {
             // from the nearest start back; on a tie the earliest start
             // wins, as it did when the loop ran forward (hence `<=`)
             for i in (0..j).rev() {
-                let (w0, s0) = start_of(i);
-                let (nat, nsp) = if j == n + 1 {
-                    (total_w - w0, total_s as i64 - s0 as i64)
+                let (w0, s0, sp0) = start_of(i);
+                let (nat, nsp, stw) = if j == n + 1 {
+                    (total_w - w0, total_s as i64 - s0 as i64, sp[it.len()] - sp0)
                 } else {
                     let b = &bps[j - 1];
                     let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
-                    (w[b.p] + hw - w0 - b.rp, s[b.p] as i64 - s0 as i64)
+                    (w[b.p] + hw - w0 - b.rp, s[b.p] as i64 - s0 as i64, sp[b.p] - sp0)
                 };
                 if nat > too_long && i + 1 < j {
                     break;
                 }
-                if best[i] >= INF || nsp < 0 || nat <= 0 {
+                if best[i].iter().all(|r| r.iter().all(|&b| b >= INF)) || nsp < 0 || nat <= 0 {
                     continue;
                 }
-                let cost = if nat > tlen {
-                    if nsp == 0 {
-                        let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
-                        f * f + pen * pen + 100_000_000
-                    } else {
-                        INF
+                // TeX's penalties: a hyphen, two in a row, one ending the
+                // last line but one
+                let mut extra = 0;
+                if self.troff {
+                } else if hyphen_at(j) {
+                    extra += HYPHEN_PENALTY * HYPHEN_PENALTY;
+                    if hyphen_at(i) {
+                        extra += DOUBLE_HYPHEN_DEMERITS;
                     }
-                } else if j == n + 1 {
-                    0
-                } else {
-                    let f = if tlen > 0 { i64::from(tlen - nat) * 10000 / i64::from(tlen) } else { 10000 };
-                    if nsp == 0 { f * f + pen * pen } else { f * f / nsp + pen * pen }
-                };
-                if best[i] + cost <= best[j] && cost < INF {
-                    best[j] = best[i] + cost;
-                    prev[j] = i;
+                }
+                if !self.troff && j == n + 1 && hyphen_at(i) {
+                    extra += FINAL_HYPHEN_DEMERITS;
+                }
+                for k0 in 0..kn {
+                    if best[i][k0].iter().all(|&b| b >= INF) {
+                        continue;
+                    }
+                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
+                    let k1 = (k0 + 1).min(m.narrow);
+                    for c0 in 0..4 {
+                        if best[i][k0][c0] >= INF {
+                            continue;
+                        }
+                        // a very loose line next to a tight one, or the like
+                        let adj = if (c0 as i32 - class as i32).abs() > 1 { ADJ_DEMERITS } else { 0 };
+                        let d = best[i][k0][c0] + cost + extra + adj;
+                        if d <= best[j][k1][class] {
+                            best[j][k1][class] = d;
+                            prev[j][k1][class] = (i, k0, c0 as u8);
+                        }
+                    }
                 }
             }
         }
         let nat_of = |i: usize, j: usize| -> i32 {
-            let (w0, _) = start_of(i);
+            let (w0, _, _) = start_of(i);
             if j == n + 1 {
                 total_w - w0
             } else {
@@ -736,25 +865,29 @@ impl Breaker {
                 i = j;
             }
             chosen.push(n + 1);
-            return self.emit(it, &bps, &chosen, start, tlen, indent, limit);
+            return self.emit(it, &bps, &chosen, start, m, limit);
         }
-        // traceback
+        // traceback, from the cheapest class of the last line
         let mut chosen = Vec::new();
+        let (mut k, mut c) = (0..kn).flat_map(|k| (0..4).map(move |c| (k, c))).min_by_key(|&(k, c)| best[n + 1][k][c]).unwrap_or((0, 2));
         let mut cur = n + 1;
         while cur > 0 && cur != usize::MAX {
-            cur = prev[cur];
+            let (i, k0, c0) = prev[cur][k][c];
+            cur = i;
+            k = k0;
+            c = usize::from(c0);
             if cur > 0 && cur != usize::MAX {
                 chosen.push(cur);
             }
         }
         chosen.reverse();
         chosen.push(n + 1);
-        self.emit(it, &bps, &chosen, start, tlen, indent, limit)
+        self.emit(it, &bps, &chosen, start, m, limit)
     }
 
     /// set the lines ending at the `chosen` breakpoints (1-based; n+1 = end)
     #[allow(clippy::too_many_arguments)]
-    fn emit(&mut self, it: &[Item], bps: &[Bp], chosen: &[usize], start: usize, tlen: i32, indent: i32, limit: usize) -> (Vec<Line>, usize) {
+    fn emit(&mut self, it: &[Item], bps: &[Bp], chosen: &[usize], start: usize, m: Measure, limit: usize) -> (Vec<Line>, usize) {
         let n = bps.len();
         let mut lines = Vec::new();
         let mut from_item = 0usize;
@@ -763,6 +896,7 @@ impl Breaker {
             if lines.len() == limit {
                 return (lines, start + from_item);
             }
+            let (tlen, indent) = m.of(lines.len());
             let last = j == n + 1;
             let to_item = if last { it.len() } else { bps[j - 1].p };
             let mut glyphs = Vec::new();
@@ -800,10 +934,12 @@ impl Breaker {
             let lp = if last || self.greedy { 0 } else { glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class))) };
             let mut width = pre_w;
             let mut added = vec![0; nsp];
-            let justified = !last && nsp > 0 && !self.ragged;
+            let extra = tlen - (pre_w - rp) + lp;
+            // stretched to the measure, or shrunk to it (K-P only; a last
+            // line is set at its natural width unless it has to shrink)
+            let justified = nsp > 0 && !self.ragged && ((!last && extra > 0) || (!self.greedy && !self.troff && extra < 0));
             if justified {
-                let extra = tlen - (pre_w - rp) + lp;
-                if extra > 0 {
+                {
                     let add = self.distribute(nsp, extra);
                     added.clone_from(&add);
                     // shift glyphs after each space
