@@ -168,6 +168,20 @@ fn typeset(md: &str) -> String {
     transform(&mut render, &mut chain, &config, md)
 }
 
+/// the other renderers: man, mdoc and matofmt's markdown, for panics.
+/// (Whether matofmt's output formats to itself is not asked here: on
+/// broken markup it does not always yet, see the handover.)
+fn other_renderers(md: &str) {
+    use mato::render::{groff, markdown};
+    let config = Config::default();
+    let mut chain = create_default_chain(&config, false);
+    let mut r: Box<dyn Render + '_> = Box::new(groff::man::new());
+    let _ = transform(&mut r, &mut chain, &config, md);
+    let mut r: Box<dyn Render + '_> = Box::new(groff::mandoc::new());
+    let _ = transform(&mut r, &mut chain, &config, md);
+    let _ = markdown::Renderer::new().render(mato::parser::Parser::parse(md));
+}
+
 fn to_pdf(g: &str) {
     let log = mato::gropdf::Log::recording();
     let opts = mato::gropdf::Options { font_dirs: mato::data::dirs(), log };
@@ -256,6 +270,7 @@ fn main() {
                     } else {
                         let g = typeset(&md);
                         to_pdf(&g);
+                        other_renderers(&md);
                     }
                 })
             })

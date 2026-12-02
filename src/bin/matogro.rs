@@ -49,7 +49,8 @@ fn main() -> std::io::Result<()> {
             render = Box::new(groff::mom::new(&config));
         }
         "man" => {
-            chain = create_default_chain(&config, true);
+            // no old-style figures: a man page has no such glyphs
+            chain = create_default_chain(&config, false);
             render = Box::new(groff::man::new());
         }
         "mdoc" => {
