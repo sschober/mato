@@ -520,6 +520,8 @@ pub struct LineDebug {
     pub expand: i32,
     /// the glyph each word space comes before, for the line's text
     pub space_at: Vec<usize>,
+    /// ends hyphenated with fewer than three letters on a side
+    pub edge_hyphen: bool,
 }
 
 struct Bp {
@@ -529,7 +531,35 @@ struct Bp {
     sw: i32,
     hy: Option<PGlyph>,
     rp: i32,
+    /// a hyphenation point with fewer than three letters on one side
+    /// ("Ta-ge", "ge-hen", "Kinderga-be"): allowed, but costs more
+    edge: bool,
 }
+
+/// letters, not punctuation (a ligature counts as one)
+fn is_letter_glyph(g: &PGlyph) -> bool {
+    match g.class {
+        Class::None => true,
+        Class::Ascii(c) => c.is_alphabetic(),
+        Class::Named(_) => false,
+    }
+}
+
+/// the letters of the word part around a hyphenation point at `k`: back
+/// and forward to a space or a break after a hyphen or dash
+fn letters_around(it: &[Item], k: usize) -> (usize, usize) {
+    let stop = |x: &Item| matches!(x, Item::Space(_) | Item::Disc(None));
+    let count = |x: &Item| usize::from(matches!(x, Item::G(g) if is_letter_glyph(g)));
+    let before = it[..k].iter().rev().take_while(|x| !stop(x)).map(count).sum();
+    let after = it[k + 1..].iter().take_while(|x| !stop(x)).map(count).sum();
+    (before, after)
+}
+
+/// a hyphenation point with fewer than three letters on a side: over the
+/// bench and the diary 10000 takes a quarter of them away (277 to 201)
+/// and fewer lines end hyphenated (12.1% to 11.6%, runs of 3+ 20 to 16),
+/// for slightly looser lines (beyond 1.6x 1.99% to 2.16%)
+const EDGE_HYPHEN_DEMERITS: i64 = 10_000;
 
 pub struct Breaker {
     /// alternates the end from which spare space is handed out, like
@@ -737,7 +767,7 @@ impl Breaker {
                 Item::Space(sw) => {
                     let last = it[..k].iter().rev().find_map(|x| if let Item::G(g) = x { Some(g) } else { None });
                     let rp = last.map_or(0, |g| permille(g.w, right_protrusion_permille(g.class)));
-                    bps.push(Bp { p: k, space: true, sw: *sw, hy: None, rp });
+                    bps.push(Bp { p: k, space: true, sw: *sw, hy: None, rp, edge: false });
                 }
                 Item::Disc(hy) => {
                     let rp = hy.as_ref().map_or_else(
@@ -747,7 +777,11 @@ impl Breaker {
                         },
                         |g| permille(g.w, KP_HYPHEN_PROTRUSION_PERMILLE),
                     );
-                    bps.push(Bp { p: k, space: false, sw: 0, hy: hy.clone(), rp });
+                    let edge = hy.is_some() && {
+                        let (a, b) = letters_around(it, k);
+                        a < 3 || b < 3
+                    };
+                    bps.push(Bp { p: k, space: false, sw: 0, hy: hy.clone(), rp, edge });
                 }
                 _ => {}
             }
@@ -826,6 +860,9 @@ impl Breaker {
                 if self.troff {
                 } else if hyphen_at(j) {
                     extra += HYPHEN_PENALTY * HYPHEN_PENALTY;
+                    if bps[j - 1].edge {
+                        extra += EDGE_HYPHEN_DEMERITS;
+                    }
                     if hyphen_at(i) {
                         extra += DOUBLE_HYPHEN_DEMERITS;
                     }
@@ -943,6 +980,7 @@ impl Breaker {
                 }
             }
             let (rp, hy) = if last { (0, None) } else { (bps[j - 1].rp, bps[j - 1].hy.clone()) };
+            let edge = !last && bps[j - 1].edge;
             let hyphen = hy.is_some();
             if let Some(h) = hy {
                 x += h.pre_kern;
@@ -1026,6 +1064,7 @@ impl Breaker {
                 justified,
                 expand,
                 space_at: spaces.iter().map(|s| s.0).collect(),
+                edge_hyphen: edge,
             };
             lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)), expand });
             prev_i = j;

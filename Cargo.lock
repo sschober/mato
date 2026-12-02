@@ -454,7 +454,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mato"
-version = "0.2.60"
+version = "0.2.61"
 dependencies = [
  "kurbo 0.13.1",
  "libz-sys",

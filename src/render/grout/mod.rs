@@ -295,6 +295,8 @@ pub struct TypoStats {
     /// lines ending with a hyphen, and the third or later of them in a row
     pub hyphenated: usize,
     pub hyphen_runs: usize,
+    /// hyphenated with fewer than three letters on a side
+    pub edge_hyphens: usize,
     /// paragraphs of 2+ lines whose last line is a single word shorter
     /// than a sixth of the measure
     pub short_last: usize,
@@ -2436,6 +2438,7 @@ fn line_stats(pages: &[Vec<Mark>]) -> TypoStats {
         if d.hy_run >= 3 {
             t.hyphen_runs += 1;
         }
+        t.edge_hyphens += usize::from(d.edge_hyphen);
         para_lines += 1;
         if d.justified {
             t.justified += 1;

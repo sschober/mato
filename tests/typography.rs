@@ -62,6 +62,7 @@ fn typography() {
             t.over_2 += s.over_2;
             t.hyphenated += s.hyphenated;
             t.hyphen_runs += s.hyphen_runs;
+            t.edge_hyphens += s.edge_hyphens;
             t.short_last += s.short_last;
             t.paragraphs += s.paragraphs;
         }
@@ -71,9 +72,10 @@ fn typography() {
     let (o125, o16, o2) = (pct(t.over_125, t.justified), pct(t.over_16, t.justified), pct(t.over_2, t.justified));
     let hy = pct(t.hyphenated, t.justified + t.paragraphs);
     let short = pct(t.short_last, t.paragraphs);
+    let edge = pct(t.edge_hyphens, t.hyphenated);
     eprintln!(
         "typography: {docs} documents, {} justified lines: beyond 1.25x {o125:.1}%, 1.6x {o16:.2}%, 2x {o2:.2}%; \
-         hyphenated {hy:.1}%, runs of 3+ {}; short last lines {short:.1}% of {} paragraphs",
+         hyphenated {hy:.1}%, runs of 3+ {}, near a word's edge {edge:.1}% of them; short last lines {short:.1}% of {} paragraphs",
         t.justified, t.hyphen_runs, t.paragraphs
     );
     let limits = [
@@ -82,6 +84,7 @@ fn typography() {
         ("lines beyond 2x (%)", o2, LIMIT_2),
         ("hyphenated lines (%)", hy, LIMIT_HYPHEN),
         ("short last lines (%)", short, LIMIT_SHORT),
+        ("hyphens near a word's edge (% of hyphens)", edge, LIMIT_EDGE),
     ];
     let over: Vec<String> = limits.iter().filter(|(_, v, l)| v > l).map(|(n, v, l)| format!("{n}: {v:.2} > {l}")).collect();
     assert!(over.is_empty(), "the typesetting got worse:\n{}", over.join("\n"));
@@ -89,12 +92,14 @@ fn typography() {
 
 // a little above the values of mato 0.2.60 (213 documents with the diary:
 // 27.2%, 1.98%, 0.49%, 11.7%, 3.0%; 0.2.61 short last lines: 27.6%, 1.99%,
-// 0.49%, 12.1%, 2.0%)
-const LIMIT_125: f64 = 28.5;
-const LIMIT_16: f64 = 2.3;
+// 0.49%, 12.1%, 2.0%; 0.2.61 fewer hyphens near a word's edge: 28.3%, 2.16%,
+// 0.49%, 11.6%, 2.3%, and 201 of them, a quarter fewer)
+const LIMIT_125: f64 = 29.0;
+const LIMIT_16: f64 = 2.4;
 const LIMIT_2: f64 = 0.6;
 const LIMIT_HYPHEN: f64 = 12.5;
-const LIMIT_SHORT: f64 = 2.3;
+const LIMIT_EDGE: f64 = 26.0;
+const LIMIT_SHORT: f64 = 2.6;
 
 #[test]
 fn line_breaking_stays_good() {
