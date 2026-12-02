@@ -114,6 +114,12 @@ their `.gid` maps, Type1 `.pfa` files, `download`) and `hyphen/`
 to groff with `-F` and `-M`, and to `matogropdf` with `-F` (as
 `docs/site/build.sh` and `tests/bench/freeze.sh` do).
 
+A word list next to them, `words.txt` (or the file `$MATO_WORDS` names),
+helps the line breaking hyphenate a compound where its parts meet
+("Ski-fahren" rather than "Skifah-ren"): words of three letters or more,
+lower case, one per line. `contrib/mato-words.py` makes one from your
+own texts; without it only the document's own words are known.
+
 `matofont install` fills it without root, groff, fontforge or fontconfig
 (`mato-install-fonts.sh` calls it; the fonts it makes are a table in
 `src/fontinstall.rs`): the hyphenation patterns come from [data/hyphen/](data/hyphen/), and

@@ -667,7 +667,8 @@ const ADJ_DEMERITS: i64 = 10_000;
 /// lines beyond 1.25x; 50000 halves them, but loosens lines beyond 1.6x.
 const SHORT_LAST_DEMERITS: i64 = 20_000;
 /// how far a word space may stretch and shrink, in parts of its natural
-/// width (Computer Modern's 1/2 and 1/3)
+/// width: stretch 1/2 as Computer Modern's; shrink 1/5, not its 1/3, since
+/// the glyphs give a little too (font expansion, 0.2.57)
 const STRETCH_DIV: i32 = 2;
 const SHRINK_DIV: i32 = 5;
 /// font expansion (pdfTeX's, microtype's): a line's glyphs may be set up to
