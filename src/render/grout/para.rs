@@ -493,6 +493,9 @@ pub struct Line {
     /// how the line was set, for the typography debug view
     /// (`MATO_DEBUG_TYPO`); None for lines not set by the breaker
     pub dbg: Option<Box<LineDebug>>,
+    /// font expansion: the glyphs set this much wider (negative:
+    /// narrower), in 1/100000; their x positions include it
+    pub expand: i32,
 }
 
 /// how a line was set: what the typography debug view draws
@@ -513,6 +516,8 @@ pub struct LineDebug {
     pub ink: i32,
     /// stretched to the measure (not a last line, not ragged)
     pub justified: bool,
+    /// the font expansion used, in 1/100000
+    pub expand: i32,
 }
 
 struct Bp {
@@ -574,7 +579,14 @@ const ADJ_DEMERITS: i64 = 10_000;
 /// how far a word space may stretch and shrink, in parts of its natural
 /// width (Computer Modern's 1/2 and 1/3)
 const STRETCH_DIV: i32 = 2;
-const SHRINK_DIV: i32 = 3;
+const SHRINK_DIV: i32 = 5;
+/// font expansion (pdfTeX's, microtype's): a line's glyphs may be set up to
+/// this much wider or narrower, in 1/100000 (2%)
+const MAX_EXPAND: i32 = 2000;
+
+fn expand_room(glyphs: i32) -> i32 {
+    (i64::from(glyphs.max(0)) * i64::from(MAX_EXPAND) / 100_000) as i32
+}
 
 impl Breaker {
     /// a line's demerits without penalties, and its fitness class; None
@@ -584,6 +596,8 @@ impl Breaker {
     /// shrink. Overfull lines without spaces cost as before (a word too
     /// long for the measure has to go somewhere).
     fn line_cost(&self, nat: i32, nsp: i64, stw: i32, tlen: i32, last: bool) -> Option<(i64, usize)> {
+        // the glyphs can give a little too (font expansion)
+        let ex = if self.troff { 0 } else { expand_room(nat - stw) };
         let pen = self.line_penalty;
         if self.troff {
             // groff's: the space left over against the measure
@@ -617,7 +631,7 @@ impl Breaker {
             if last {
                 return Some((pen * pen, 2));
             }
-            let r = f64::from(short) / f64::from((stw / STRETCH_DIV).max(1));
+            let r = f64::from(short) / f64::from((stw / STRETCH_DIV + ex).max(1));
             let b = badness(r);
             let class = if b > 99 {
                 0
@@ -628,7 +642,7 @@ impl Breaker {
             };
             return Some(((pen + b) * (pen + b), class));
         }
-        let shrink = stw / SHRINK_DIV;
+        let shrink = stw / SHRINK_DIV + ex;
         if -short > shrink {
             return None;
         }
@@ -934,10 +948,37 @@ impl Breaker {
             let lp = if last || self.greedy { 0 } else { glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class))) };
             let mut width = pre_w;
             let mut added = vec![0; nsp];
-            let extra = tlen - (pre_w - rp) + lp;
+            let mut extra = tlen - (pre_w - rp) + lp;
             // stretched to the measure, or shrunk to it (K-P only; a last
             // line is set at its natural width unless it has to shrink)
             let justified = nsp > 0 && !self.ragged && ((!last && extra > 0) || (!self.greedy && !self.troff && extra < 0));
+            let mut expand = 0;
+            if justified && !self.greedy && !self.troff {
+                // glyphs and spaces share the adjustment by their room
+                let gw: i32 = glyphs.iter().map(|(_, g)| g.w).sum();
+                let sw: i32 = spaces.iter().map(|s| s.1).sum();
+                let room_s = if extra > 0 { sw / STRETCH_DIV } else { sw / SHRINK_DIV };
+                let room_g = expand_room(gw);
+                if gw > 0 && room_g > 0 {
+                    let part = (i64::from(extra) * i64::from(room_g) / i64::from((room_s + room_g).max(1))) as i32;
+                    expand = ((i64::from(part) * 100_000 / i64::from(gw)) as i32).clamp(-MAX_EXPAND, MAX_EXPAND);
+                }
+            }
+            if expand != 0 {
+                // every glyph's advance scaled: shift the ones after it
+                let mut cum: i64 = 0;
+                for g in glyphs.iter_mut() {
+                    g.0 += (cum * i64::from(expand) / 100_000) as i32;
+                    cum += i64::from(g.1.w);
+                }
+                let total = (cum * i64::from(expand) / 100_000) as i32;
+                // the spaces move with the glyphs before them
+                for k in 0..space_x.len() {
+                    let before: i64 = glyphs[..spaces[k].0].iter().map(|(_, g)| i64::from(g.w)).sum();
+                    space_x[k] += (before * i64::from(expand) / 100_000) as i32;
+                }
+                extra -= total;
+            }
             if justified {
                 {
                     let add = self.distribute(nsp, extra);
@@ -953,6 +994,10 @@ impl Breaker {
                         g.0 += shift;
                     }
                     width = pre_w + extra;
+                }
+                if expand != 0 {
+                    // the glyphs took their part of `extra`
+                    width = tlen + rp + lp;
                 }
             }
             let mut acc = 0;
@@ -971,8 +1016,9 @@ impl Breaker {
                 measure: tlen,
                 ink,
                 justified,
+                expand,
             };
-            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)) });
+            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)), expand });
             prev_i = j;
             from_item = if last { it.len() } else { bps[j - 1].p + 1 };
             if !last && !bps[j - 1].space && matches!(it.get(from_item), Some(Item::Kern(_))) {

@@ -728,6 +728,15 @@ impl Transpiler {
                             (r.cos(), r.sin(), x, y)
                         });
                         page.text.flush_pos();
+                    } else if sub == b"hscale" {
+                        // mato's extension (font expansion): the glyphs
+                        // that follow scaled horizontally, in 1/100000;
+                        // `hscale 100000` ends it
+                        let p = self.cur_page.ok_or("StateError")?;
+                        let v = parse_unsigned(it.next().ok_or("MissingArgument")?)?;
+                        let page = &mut self.doc.as_mut().ok_or("StateError")?.pages[p];
+                        page.text.new_line();
+                        page.text.hscale = v as f64 / 100_000.0;
                     } else if sub.starts_with(b"mark") {
                         let rest = rest_of(line);
                         self.handle_mark(&lossy(sub), &rest);

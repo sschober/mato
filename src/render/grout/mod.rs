@@ -1506,6 +1506,7 @@ impl Renderer {
                             marks: Vec::new(),
                             actual: Some((1, String::new())),
                             dbg: None,
+                            expand: 0,
                         };
                         p.page().push(Mark::Line { y, x: s.left, line, color: None });
                     }
@@ -1532,7 +1533,7 @@ impl Renderer {
                         }
                         let y = s.grid(p.n);
                         if let (0, Some(it)) = (i, item) {
-                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None, dbg: None };
+                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None, dbg: None, expand: 0 };
                             p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: None });
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
@@ -1727,7 +1728,7 @@ impl Renderer {
         for (gx, _) in &mut glyphs {
             *gx -= x0;
         }
-        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None, dbg: None }
+        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None, dbg: None, expand: 0 }
     }
 
     /// a single unbroken line of plain text
@@ -1756,7 +1757,7 @@ impl Renderer {
         if glyphs.is_empty() {
             None
         } else {
-            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None, dbg: None })
+            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None, dbg: None, expand: 0 })
         }
     }
 
@@ -1772,7 +1773,7 @@ impl Renderer {
         let total = 2 * hy.w + 2 * gap + num.width;
         let x = s.left + (s.line_length() - total) / 2;
         let y = s.paper_height - s.bottom + 18 * PT;
-        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None, dbg: None };
+        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None, dbg: None, expand: 0 };
         vec![
             Mark::Line { y: y - 462, x, line: hyl(x), color: None },
             Mark::Line { y, x: x + hy.w + gap, line: num.clone(), color: None },
@@ -1955,6 +1956,14 @@ impl GroutWriter<'_> {
         let mut cur = color;
         let _ = writeln!(o, "V{y}");
         let base = x + line.x0;
+        // font expansion: the PDF writer scales the text horizontally; the
+        // glyphs' positions already include it
+        if line.expand != 0 {
+            let _ = writeln!(o, "x X pdf: hscale {}", 100_000 + line.expand);
+        }
+        let scaled = |w: i32| -> i32 { w + (i64::from(w) * i64::from(line.expand) / 100_000) as i32 };
+        // rounding: positions summed over the line may be off by a unit
+        let slack = if line.expand != 0 { 2 } else { 0 };
         let mut run = String::new();
         let mut run_end = i32::MIN;
         // letter spacing of the current run (troff's `u` command), known
@@ -2033,7 +2042,7 @@ impl GroutWriter<'_> {
                 *end = gx + g.w;
             }
             let change = g.font != self.font || g.size != self.size;
-            let continues = !run.is_empty() && gx == run_end + g.track && track.is_none_or(|t| t == g.track);
+            let continues = !run.is_empty() && (gx - (run_end + g.track)).abs() <= slack && track.is_none_or(|t| t == g.track);
             if !run.is_empty() && (!continues || !simple || change) {
                 flush(o, &mut run, &mut track);
             } else if !run.is_empty() {
@@ -2052,7 +2061,7 @@ impl GroutWriter<'_> {
                     let _ = writeln!(o, "H{gx}");
                 }
                 run.push_str(name);
-                run_end = gx + g.w;
+                run_end = gx + scaled(g.w);
             } else {
                 let _ = writeln!(o, "H{gx}\nC{name}");
                 run_end = i32::MIN;
@@ -2070,6 +2079,9 @@ impl GroutWriter<'_> {
         // like troff: end the output line (mato::gropdf, like gropdf_zig,
         // only writes the pending text on a new line, not on a page change)
         let _ = writeln!(o, "n0 0");
+        if line.expand != 0 {
+            let _ = writeln!(o, "x X pdf: hscale 100000");
+        }
         if cur.is_some() {
             set_color(o, None);
         }
@@ -2346,6 +2358,7 @@ impl TypoDebug {
         let mean = if ds.is_empty() { 0.0 } else { ds.iter().sum::<f64>() / ds.len() as f64 };
         // the summary
         let (mut just, mut wide, mut very, mut squeezed, mut hyph, mut runs, mut hang) = (0, 0, 0, 0, 0, 0, 0);
+        let (mut expanded, mut max_expand) = (0, 0);
         let mut worst: Option<(f64, usize, i32)> = None;
         for (pn, y, d) in lines() {
             if d.hyphen {
@@ -2356,6 +2369,10 @@ impl TypoDebug {
             }
             if d.lp > 0 || d.rp > 0 {
                 hang += 1;
+            }
+            if d.expand != 0 {
+                expanded += 1;
+                max_expand = max_expand.max(d.expand.abs());
             }
             if !d.justified {
                 continue;
@@ -2379,6 +2396,7 @@ impl TypoDebug {
             "typography: {just} justified lines; spaces wider than 1.6x in {wide}, wider than 2x in {very}, squeezed in {squeezed}; \
              {hyph} hyphenated lines, {runs} runs of 3+; {hang} lines hang into the margin; mean density {mean:.3}"
         );
+        eprintln!("typography: font expansion in {expanded} lines, at most {:.1}%", f64::from(max_expand) / 1000.0);
         if let Some((r, pn, y)) = worst {
             eprintln!("typography: widest spaces {r:.2}x natural, page {pn}, {:.0} mm from the top", f64::from(y) / 72000.0 * 25.4);
         }

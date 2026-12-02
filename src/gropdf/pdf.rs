@@ -207,6 +207,9 @@ pub struct Text {
     /// text turned about a point (mato's `x X pdf: rotate`): cosine, sine
     /// and the point; positions are measured along the turned baseline
     pub rot: Option<(f64, f64, FixPoint, FixPoint)>,
+    /// horizontal scaling of the glyphs (mato's `x X pdf: hscale`, font
+    /// expansion), 1.0 for none
+    pub hscale: f64,
 }
 
 /// the width of a word in a font's widths by code
@@ -243,6 +246,7 @@ impl Text {
     /// `Tm` at the current position, unless the last line is that already
     pub fn flush_pos(&mut self) {
         let tm = match self.rot {
+            None if self.hscale != 1.0 && self.hscale != 0.0 => format!("{:.5} 0 0 1 {} {} Tm", self.hscale, self.e, self.f),
             None => format!("1 0 0 1 {} {} Tm", self.e, self.f),
             Some((c, s, x0, y0)) => {
                 let (dx, dy) = (self.e.as_f64() - x0.as_f64(), self.f.as_f64() - y0.as_f64());
