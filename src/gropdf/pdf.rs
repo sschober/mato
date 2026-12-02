@@ -371,6 +371,9 @@ pub struct Page {
     pub contents_num: usize,
     pub text: Text,
     pub graphics: Graphics,
+    /// drawn after the text (mato's `pdf: overpath`): marks over all
+    /// of the page, e.g. the typography debug view
+    pub overlay: Vec<String>,
     /// the fonts' object numbers, as /F0, /F1, …
     pub resources: Vec<usize>,
     /// forms, as /Xo0, /Xo1, …
@@ -628,6 +631,7 @@ impl Document {
             contents_num,
             text: Text::default(),
             graphics: Graphics::default(),
+            overlay: Vec::new(),
             resources: Vec::new(),
             xobjects: Vec::new(),
             annots: Vec::new(),
@@ -684,6 +688,10 @@ impl Document {
                 p.graphics.write(&mut plain);
                 plain.push(b'\n');
                 p.text.write(&mut plain);
+                for l in &p.overlay {
+                    plain.extend_from_slice(l.as_bytes());
+                    plain.push(b'\n');
+                }
                 let c = compress(&plain);
                 out.extend_from_slice(format!("<<\n/Filter /FlateDecode\n/Length {}\n>>\nstream\n", c.len()).as_bytes());
                 out.extend_from_slice(&c);

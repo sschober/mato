@@ -1819,9 +1819,6 @@ impl Renderer {
                 link_extents: &link_extents,
                 links_started: &mut links_started,
             };
-            if let Some(t) = &typo {
-                t.draw(&mut o, page, pn + 1);
-            }
             for m in page.iter().chain(self.folio(pn + 1).iter()) {
                 match m {
                     Mark::Line { y, x, line, color } => w.line(&mut o, *y, *x, line, *color),
@@ -1854,6 +1851,12 @@ impl Renderer {
                         let _ = writeln!(o, "x X pdf: drawingend\nn{} 0", s.leading);
                     }
                 }
+            }
+            // last, over everything: a chapter letter behind the text
+            // would hide them. They sit in the gaps and under the
+            // baseline, so they cover no text.
+            if let Some(t) = &typo {
+                t.draw(&mut o, page, pn + 1);
             }
         }
         let _ = writeln!(o, "x trailer\nV{}\nx stop", s.paper_height);
@@ -2251,11 +2254,12 @@ mod tests {
 }
 
 /// The typography debug view (`MATO_DEBUG_TYPO=1`, or `=kern` with the
-/// kerning too; matogrout `--debug-typo[=kern]`): colored marks under
-/// the text, and a summary on stderr.
+/// kerning too; matogrout `--debug-typo[=kern]`): colored marks in the
+/// gaps and under the baseline, drawn over everything else on the page,
+/// and a summary on stderr.
 ///
 /// - word spaces, by how far they are stretched against their natural
-///   width: green up to 1.25, yellow up to 1.6, orange up to 2, red
+///   width: green up to 1.25, yellow (mustard) up to 1.6, orange up to 2, red
 ///   beyond; blue where they are squeezed
 /// - hyphens underlined: orange, red from the third hyphenated line in
 ///   a row on
@@ -2272,14 +2276,17 @@ struct TypoDebug {
     mean: f64,
 }
 
-const DBG_GREEN: (u16, u16, u16) = (40000, 60000, 40000);
-const DBG_YELLOW: (u16, u16, u16) = (65535, 60000, 20000);
-const DBG_ORANGE: (u16, u16, u16) = (65535, 42000, 10000);
-const DBG_RED: (u16, u16, u16) = (65535, 15000, 15000);
-const DBG_BLUE: (u16, u16, u16) = (25000, 40000, 65535);
-const DBG_TEAL: (u16, u16, u16) = (0, 45000, 45000);
-const DBG_MAGENTA: (u16, u16, u16) = (55000, 0, 55000);
-const DBG_CYAN: (u16, u16, u16) = (0, 50000, 60000);
+// All of luma about 0.5 (0.299 R + 0.587 G + 0.114 B): a viewer's dark
+// mode that inverts each channel and turns the hue by 180 degrees (Miary)
+// then shows the same hue. Hence a mustard rather than a bright yellow.
+const DBG_GREEN: (u16, u16, u16) = (16384, 42598, 16384);
+const DBG_YELLOW: (u16, u16, u16) = (42598, 34078, 0);
+const DBG_ORANGE: (u16, u16, u16) = (62258, 26214, 0);
+const DBG_RED: (u16, u16, u16) = (62258, 19661, 19661);
+const DBG_BLUE: (u16, u16, u16) = (19661, 29491, 65535);
+const DBG_TEAL: (u16, u16, u16) = (6554, 40632, 40632);
+const DBG_MAGENTA: (u16, u16, u16) = (55706, 16384, 55706);
+const DBG_CYAN: (u16, u16, u16) = (6554, 39321, 58982);
 
 /// glyphs against glyphs plus spaces: how dark a justified line reads
 fn density(d: &para::LineDebug) -> Option<f64> {
@@ -2306,9 +2313,10 @@ fn dbg_rect(o: &mut String, x: i32, y: i32, w: i32, h: i32, (r, g, b): (u16, u16
     if w <= 0 || h <= 0 {
         return;
     }
-    // mato's `pdf: path` (gropdf's `D` takes no negative moves); its
-    // own q/Q keeps the color off the text
-    let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: path f={r},{g},{b} M 0 0 L {w} 0 L {w} {h} L 0 {h} Z");
+    // mato's `pdf: overpath` (gropdf's `D` takes no negative moves): a
+    // path drawn after the page's text, or a chapter letter behind the
+    // text would cover it; its own q/Q keeps the color off the text
+    let _ = writeln!(o, "V{y}\nH{x}\nx X pdf: overpath f={r},{g},{b} M 0 0 L {w} 0 L {w} {h} L 0 {h} Z");
 }
 
 impl TypoDebug {

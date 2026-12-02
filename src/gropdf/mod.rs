@@ -574,10 +574,10 @@ impl Transpiler {
 
     /// mato's extension `x X pdf: path`: a shape from the current point,
     /// its paint first (`f=R,G,B` fill, `s=R,G,B` stroke, 0 to 65535 as
-    /// troff's `mr`; `w=` line width, `d=ON,OFF` dash, `j=1` round
+    /// troff's `mr`; `overpath` draws after the page's text; `w=` line width, `d=ON,OFF` dash, `j=1` round
     /// joins), then `M x y`, `L x y`, `C x1 y1 x2 y2 x y` and `Z` in
     /// device units, y down
-    fn handle_path<'a>(&mut self, it: &mut impl Iterator<Item = &'a [u8]>) -> Res {
+    fn handle_path<'a>(&mut self, it: &mut impl Iterator<Item = &'a [u8]>, over: bool) -> Res {
         let p = self.cur_page.ok_or("StateError")?;
         let unit = self.unit as f64;
         let rgb = |v: &[u8]| -> Result<String, String> {
@@ -644,7 +644,11 @@ impl Transpiler {
         ops.push_str(&path);
         ops.push_str(op);
         ops.push_str(" Q");
-        self.doc()?.pages[p].graphics.raw(ops);
+        if over {
+            self.doc()?.pages[p].overlay.push(ops);
+        } else {
+            self.doc()?.pages[p].graphics.raw(ops);
+        }
         Ok(())
     }
 
@@ -708,8 +712,8 @@ impl Transpiler {
                     };
                     if sub == b"pdfpic" {
                         self.handle_pdfpic(&mut it)?;
-                    } else if sub == b"path" {
-                        self.handle_path(&mut it)?;
+                    } else if sub == b"path" || sub == b"overpath" {
+                        self.handle_path(&mut it, sub == b"overpath")?;
                     } else if sub == b"rotate" {
                         // mato's extension: the text that follows turned
                         // by an angle (degrees, counterclockwise) about
