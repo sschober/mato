@@ -57,6 +57,9 @@ pub struct PageStyle {
     pub colors: Vec<(String, (u16, u16, u16))>,
     /// text color of links (mom's `.PDF_LINK_COLOR`, default 0.0 0.3 0.9)
     pub link_color: (u16, u16, u16),
+    /// German quotes „…“ instead of English “…” (mom's `.SMARTQUOTES DE`,
+    /// or a German `.hla`)
+    pub german_quotes: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +119,7 @@ impl PageStyle {
             .collect(),
             // troff turns rgb 0.0 0.3 0.9 into `mr 0 19660 58982`
             link_color: (0, 19660, 58982),
+            german_quotes: true,
         }
     }
 
@@ -406,9 +410,13 @@ fn tie_spaces(s: &str) -> String {
         let pc: Vec<char> = prev.chars().collect();
         let nc: Vec<char> = next.chars().collect();
         let initial = |c: &[char]| c.len() == 2 && c[0].is_alphabetic() && c[1] == '.';
-        let number = pc.iter().all(|c| c.is_ascii_digit() || *c == ',' || *c == '.') && pc.iter().any(char::is_ascii_digit);
+        // also times and ranges: „9:15 Uhr“, „14–18 Uhr“
+        let number = pc.iter().all(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | ':' | '\u{2013}'))
+            && pc.first().is_some_and(char::is_ascii_digit);
         let day = pc.len() <= 3 && pc.last() == Some(&'.') && pc[..pc.len() - 1].iter().all(char::is_ascii_digit) && pc.len() >= 2;
-        let tie = (initial(&pc) && nc.len() >= 2 && nc[0].is_alphabetic() && nc[1] == '.')
+        // a dash never starts a line: „Spaß – kein“ breaks after it
+        let tie = next == "\u{2013}" || next == "\u{2014}"
+            || (initial(&pc) && nc.len() >= 2 && nc[0].is_alphabetic() && nc[1] == '.')
             || (NUMBERED.contains(&prev.as_str()) && nc[0].is_ascii_digit())
             || (TITLES.contains(&prev.as_str()) && nc[0].is_uppercase())
             || (number && !day && UNITS.contains(&bare))
@@ -481,7 +489,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
 
 /// a heading or meta data value as a string in a pdfmark: troff escapes
 /// for parentheses, backslashes and anything beyond ASCII
-fn pdf_text(chars: &[InChar]) -> String {
+fn pdf_text(chars: &[InChar], german: bool) -> String {
     let mut out = String::new();
     let push = |c: char, out: &mut String| match c {
         '(' | ')' | '\\' => {
@@ -495,12 +503,13 @@ fn pdf_text(chars: &[InChar]) -> String {
     };
     // straight double quotes (a heading keeps them as written) become
     // typographic ones, opening and closing in turn
+    let (open, close) = if german { ('\u{201E}', '\u{201C}') } else { ('\u{201C}', '\u{201D}') };
     let mut open_quote = true;
     for c in chars {
         match c {
             InChar::Char(ch) if *ch == NOKERN || *ch == SHY => {}
             InChar::Char('"') => {
-                push(if open_quote { '\u{201C}' } else { '\u{201D}' }, &mut out);
+                push(if open_quote { open } else { close }, &mut out);
                 open_quote = !open_quote;
             }
             InChar::Char(ch) => push(*ch, &mut out),
@@ -508,8 +517,9 @@ fn pdf_text(chars: &[InChar]) -> String {
                 let ch = match n.as_str() {
                     "em" => '\u{2014}',
                     "en" => '\u{2013}',
-                    "lq" => '\u{201C}',
-                    "rq" => '\u{201D}',
+                    "lq" => open,
+                    "rq" => close,
+                    "Bq" => '\u{201E}',
                     "oq" => '\u{2018}',
                     "cq" => '\u{2019}',
                     "aq" => '\'',
@@ -1009,7 +1019,7 @@ impl<'a> Collector<'a> {
                 self.warnings.extend(sub.warnings);
                 let mut chars = Vec::new();
                 plain(b, &mut chars, &mut None);
-                self.blocks.push(Block::Heading { level: *level, items, title: pdf_text(&chars), name: _name.clone() });
+                self.blocks.push(Block::Heading { level: *level, items, title: pdf_text(&chars, self.r.style.german_quotes), name: _name.clone() });
                 self.after_heading = true;
             }
             Tree::VSpace() => {
@@ -1045,17 +1055,19 @@ impl<'a> Collector<'a> {
                 self.after_note = true;
             }
             Tree::Quote(b) => {
-                // mom's smart quotes turn "..." into \(lq...\(rq
-                // and troff does not kern them with their neighbours
+                // mom's smart quotes turn "..." into \(lq...\(rq, with
+                // .SMARTQUOTES DE into \(Bq...\(lq, and troff does not
+                // kern them with their neighbours
+                let (open, close) = if self.r.style.german_quotes { ("Bq", "lq") } else { ("lq", "rq") };
                 let st = self.style(face, size);
                 let b2 = self.builder();
                 b2.push_char(InChar::Char(NOKERN), st);
-                b2.push_char(InChar::Name("lq".into()), st);
+                b2.push_char(InChar::Name(open.into()), st);
                 b2.push_char(InChar::Char(NOKERN), st);
                 self.walk(b, face, size);
                 let b2 = self.builder();
                 b2.push_char(InChar::Char(NOKERN), st);
-                b2.push_char(InChar::Name("rq".into()), st);
+                b2.push_char(InChar::Name(close.into()), st);
                 b2.push_char(InChar::Char(NOKERN), st);
             }
             Tree::ChapterMark(b) => {
@@ -2002,7 +2014,7 @@ impl Renderer {
                         _ => continue,
                     };
                     let chars: Vec<InChar> = v.trim().chars().map(InChar::Char).collect();
-                    let _ = writeln!(o, "x X ps:exec [/{key} ({}) /DOCINFO pdfmark", pdf_text(&chars));
+                    let _ = writeln!(o, "x X ps:exec [/{key} ({}) /DOCINFO pdfmark", pdf_text(&chars, self.style.german_quotes));
                 }
             }
             let mut w = GroutWriter {
@@ -2309,6 +2321,15 @@ mod tests {
         assert_eq!(t("für 189 € und 5,5 km, um 7 Uhr."), "für 189~€ und 5,5~km, um 7~Uhr.");
         assert_eq!(t("am 2. Dezember, am 3. Okt. und 2. Mal"), "am 2.~Dezember, am 3.~Okt. und 2. Mal");
         assert_eq!(t("Es waren 3 Leute"), "Es waren 3 Leute");
+        assert_eq!(t("Spaß \u{2013} kein, 14\u{2013}18 Uhr"), "Spaß~\u{2013} kein, 14\u{2013}18~Uhr");
+        assert_eq!(t("um 9:15 Uhr"), "um 9:15~Uhr");
+    }
+
+    #[test]
+    fn quotes_follow_the_language() {
+        let q = vec![InChar::Char('"'), InChar::Char('a'), InChar::Char('"'), InChar::Name("lq".into()), InChar::Name("rq".into())];
+        assert_eq!(pdf_text(&q, true), "\\[u201E]a\\[u201C]\\[u201E]\\[u201C]");
+        assert_eq!(pdf_text(&q, false), "\\[u201C]a\\[u201D]\\[u201C]\\[u201D]");
     }
 
     #[test]

@@ -99,6 +99,7 @@ pub struct Setup {
 pub fn parse(text: &str) -> Setup {
     let mut st = PageStyle::diary();
     let mut lang = None;
+    let mut quotes: Option<bool> = None;
     let mut warnings = Vec::new();
     // right margin as given, applied at the end; None = line length set
     let mut right: Option<i32> = Some(72_000);
@@ -338,6 +339,8 @@ pub fn parse(text: &str) -> Setup {
                 }
             }
             "hla" => lang = a.first().map(|s| s.to_string()),
+            // mom: DE / DEG / ... ; ON or EN for English quotes
+            "SMARTQUOTES" => quotes = Some(a.first().is_some_and(|q| q.to_ascii_uppercase().starts_with("DE"))),
             "hpf" => st.hyphenation_file = a.first().map(|s| s.to_string()),
             // no effect on grout's layout (or grout behaves this way anyway)
             "PRINTSTYLE"
@@ -358,7 +361,6 @@ pub fn parse(text: &str) -> Setup {
             | "JUSTIFY"
             | "KERN"
             | "LIGATURES"
-            | "SMARTQUOTES"
             | "PAGINATE"
             | "PAGENUM_STYLE"
             | "COLOR"
@@ -384,6 +386,7 @@ pub fn parse(text: &str) -> Setup {
         let d = PageStyle::diary();
         (st.left, st.right) = (d.left, d.right);
     }
+    st.german_quotes = quotes.unwrap_or_else(|| lang.as_deref().is_none_or(|l| l.starts_with("de")));
     Setup {
         style: st,
         lang,
@@ -507,6 +510,15 @@ mod tests {
         assert_eq!(parse(".PDF_LINK_COLOR #ff0000\n").style.link_color, (65535, 0, 0));
         assert_eq!(parse(".PDF_LINK_COLOR mdr\n").style.link_color, (42662, 11822, 17476));
         assert_eq!(parse(".PDF_LINK_COLOR nope\n").warnings.len(), 1);
+    }
+
+    #[test]
+    fn smart_quotes() {
+        assert!(parse("").style.german_quotes);
+        assert!(parse(".hla den\n").style.german_quotes);
+        assert!(!parse(".hla en\n").style.german_quotes);
+        assert!(!parse(".hla den\n.SMARTQUOTES EN\n").style.german_quotes);
+        assert!(parse(".hla en\n.SMARTQUOTES DE\n").style.german_quotes);
     }
 
     #[test]
