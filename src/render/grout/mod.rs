@@ -1517,6 +1517,8 @@ impl Renderer {
                     // line after the heading; observed: that has no effect
                     // after a paragraph with a drop cap, one that crossed a
                     // page break or one that started at the top of a page.
+                    // (grout no longer does after a right margin note
+                    // reaching below the paragraph, since 0.2.65.)
                     // After a drop cap that blank line was a fault: mom.rs
                     // now writes the note so that troff leaves none either
                     // (see margin_headings_after_drop_caps there). After a
@@ -1627,6 +1629,15 @@ impl Renderer {
                             p.new_page();
                         }
                         let mut y = s.grid(p.n) - s.leading;
+                        // below the notes of a paragraph above that reach
+                        // this far, half a note line apart (troff let them
+                        // overlap, and set a blank line before a `####`
+                        // note instead; see `below`)
+                        if !s.troff_breaking {
+                            if let Some(&(last, _, _)) = p.margin.last() {
+                                y = y.max(last + s.mn_lead() / 2);
+                            }
+                        }
                         for note in notes {
                             for l in breaker.break_ragged(note, s.note_width) {
                                 y += s.mn_lead();
@@ -1680,7 +1691,9 @@ impl Renderer {
                     }
                     // ... and so does a margin note reaching below the
                     // paragraph's last line
-                    let below = notes_end.is_some_and(|(page, end)| page == p.pages.len() && end > s.grid(p.n - 1));
+                    // (only for troff's sake: grout moves the next notes
+                    // down instead, since 0.2.65)
+                    let below = s.troff_breaking && notes_end.is_some_and(|(page, end)| page == p.pages.len() && end > s.grid(p.n - 1));
                     if below {
                         last_para_special = true;
                     }
