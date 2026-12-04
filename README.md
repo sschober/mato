@@ -120,6 +120,12 @@ helps the line breaking hyphenate a compound where its parts meet
 lower case, one per line. `contrib/mato-words.py` makes one from your
 own texts; without it only the document's own words are known.
 
+`contrib/mato-hbcmp.py` checks a font description against the font
+itself: it sets the words of your texts with grout and with HarfBuzz
+(`hb-shape`, package `harfbuzz-utils`) and lists, most frequent first,
+where the glyphs (ligatures, contextual forms, figures) or the kerning
+differ.
+
 `matofont install` fills it without root, groff, fontforge or fontconfig
 (`mato-install-fonts.sh` calls it; the fonts it makes are a table in
 `src/fontinstall.rs`): the hyphenation patterns come from [data/hyphen/](data/hyphen/), and
