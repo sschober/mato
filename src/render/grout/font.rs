@@ -62,15 +62,13 @@ pub struct Font {
     by_name: FnvMap<String, usize>,
     by_ps: FnvMap<String, usize>,
     by_uni: FnvMap<u32, usize>,
-    /// the `kernpairs` section, read on demand: a description has some
-    /// 40,000 pairs, a document needs those of perhaps 80 glyphs
-    kern_text: String,
-    /// per glyph (canonical): where its pairs as first glyph are in
-    /// `kern_text`, in file order
-    kern_spans: Vec<Vec<(u32, u32)>>,
-    /// per glyph (canonical): second glyph (canonical) -> kern, parsed
-    /// from its spans on first use
-    kern_rows: Vec<OnceLock<FnvMap<u32, i32>>>,
+    /// the kerning pairs by first glyph (canonical): those of glyph `a`
+    /// are `kern_pairs[kern_off[a]..kern_off[a + 1]]`, as (second glyph,
+    /// canonical; kern), sorted by the second glyph. Flat arrays, so that
+    /// the binary cache (`crate::bincache`) gives them back without
+    /// building a table.
+    kern_off: Vec<u32>,
+    kern_pairs: Vec<(u32, i32)>,
 }
 
 /// `MATO_NO_FORMS=1`: only what troff does: none of the font's own
@@ -137,19 +135,124 @@ impl Font {
         Ok(f)
     }
 
+    /// the font from its description, or from the binary cache of it
+    /// when that is current (`crate::bincache`)
     pub fn load(name: &str) -> Result<Font, String> {
-        for d in font_dirs() {
-            let p = d.join("devpdf").join(name);
-            if let Ok(bytes) = fs::read(&p) {
-                // font files are ASCII; be lenient anyway
-                let text = match std::str::from_utf8(&bytes) {
-                    Ok(t) => std::borrow::Cow::Borrowed(t),
-                    Err(_) => String::from_utf8_lossy(&bytes),
-                };
-                return Ok(Font::parse(name, &text));
+        let p = Font::locate(name)?;
+        let read = || {
+            let bytes = fs::read(&p).ok()?;
+            // font files are ASCII; be lenient anyway
+            let text = match std::str::from_utf8(&bytes) {
+                Ok(t) => std::borrow::Cow::Borrowed(t),
+                Err(_) => String::from_utf8_lossy(&bytes),
+            };
+            Some(Font::parse(name, &text))
+        };
+        // the forms are left out with MATO_NO_FORMS=1: a cache of its own
+        let kind = if no_forms() { "grout-nf" } else { "grout" };
+        crate::bincache::cached(&p, kind, read, Font::encode, |r| Font::decode(name, r))
+            .ok_or_else(|| format!("cannot read font '{name}' ({})", p.display()))
+    }
+
+    fn encode(&self, w: &mut crate::bincache::Writer) {
+        w.i32(self.space_width);
+        w.len(self.ligatures.len());
+        self.ligatures.iter().for_each(|l| w.str(l));
+        w.len(self.extra_ligatures.len());
+        for (cs, g) in &self.extra_ligatures {
+            w.len(cs.len());
+            cs.iter().for_each(|&c| w.char(c));
+            w.str(g);
+        }
+        // sorted, so that the same font gives the same file
+        let mut before: Vec<_> = self.before.iter().collect();
+        before.sort();
+        w.len(before.len());
+        for (&(a, b), g) in before {
+            w.char(a);
+            w.char(b);
+            w.str(g);
+        }
+        w.len(self.glyphs.len());
+        for (g, &c) in self.glyphs.iter().zip(&self.canon) {
+            w.i32(g.width);
+            w.i32(g.height);
+            w.i32(g.depth);
+            w.str(&g.name);
+            w.u32(c as u32);
+        }
+        for m in [&self.by_name, &self.by_ps] {
+            let mut v: Vec<_> = m.iter().collect();
+            v.sort_by_key(|&(_, &i)| i);
+            w.len(v.len());
+            for (n, &i) in v {
+                w.str(n);
+                w.u32(i as u32);
             }
         }
-        Err(format!("font '{name}' not found; {}", crate::data::missing_hint()))
+        let mut v: Vec<_> = self.by_uni.iter().collect();
+        v.sort();
+        w.len(v.len());
+        for (&u, &i) in v {
+            w.u32(u);
+            w.u32(i as u32);
+        }
+        w.len(self.kern_off.len());
+        self.kern_off.iter().for_each(|&o| w.u32(o));
+        w.len(self.kern_pairs.len());
+        for &(b, k) in &self.kern_pairs {
+            w.u32(b);
+            w.i32(k);
+        }
+    }
+
+    /// the font as `encode` wrote it; None for anything inconsistent
+    fn decode(name: &str, r: &mut crate::bincache::Reader) -> Option<Font> {
+        let space_width = r.i32()?;
+        let ligatures = (0..r.len()?).map(|_| r.string()).collect::<Option<Vec<_>>>()?;
+        let extra_ligatures = (0..r.len()?)
+            .map(|_| {
+                let cs = (0..r.len()?).map(|_| r.char()).collect::<Option<Vec<_>>>()?;
+                Some((cs, r.string()?))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let before = (0..r.len()?).map(|_| Some(((r.char()?, r.char()?), r.string()?))).collect::<Option<HashMap<_, _>>>()?;
+        let n = r.len()?;
+        let (mut glyphs, mut canon) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        for _ in 0..n {
+            glyphs.push(Glyph { width: r.i32()?, height: r.i32()?, depth: r.i32()?, name: r.string()? });
+            canon.push(r.u32()? as usize);
+        }
+        let ok = |i: u32| ((i as usize) < n).then_some(i as usize);
+        if canon.iter().any(|&c| c >= n) {
+            return None;
+        }
+        let mut names = || -> Option<FnvMap<String, usize>> {
+            let m = r.len()?;
+            let mut map = FnvMap::with_capacity_and_hasher(m, Default::default());
+            for _ in 0..m {
+                let s = r.string()?;
+                map.insert(s, ok(r.u32()?)?);
+            }
+            Some(map)
+        };
+        let by_name = names()?;
+        let by_ps = names()?;
+        let m = r.len()?;
+        let mut by_uni = FnvMap::with_capacity_and_hasher(m, Default::default());
+        for _ in 0..m {
+            let u = r.u32()?;
+            by_uni.insert(u, ok(r.u32()?)?);
+        }
+        let kern_off = (0..r.len()?).map(|_| r.u32()).collect::<Option<Vec<_>>>()?;
+        let kern_pairs = (0..r.len()?).map(|_| Some((r.u32()?, r.i32()?))).collect::<Option<Vec<_>>>()?;
+        let offsets_ok = kern_off.len() == n + 1
+            && kern_off.windows(2).all(|w| w[0] <= w[1])
+            && kern_off.last().is_some_and(|&l| l as usize == kern_pairs.len());
+        if !offsets_ok || kern_pairs.iter().any(|&(b, _)| b as usize >= n) {
+            return None;
+        }
+        Some(Font { name: name.to_string(), space_width, ligatures, extra_ligatures, before, glyphs, canon, by_name, by_ps, by_uni, kern_off, kern_pairs })
     }
 
     pub fn parse(name: &str, text: &str) -> Font {
@@ -164,9 +267,8 @@ impl Font {
             by_name: FnvMap::default(),
             by_ps: FnvMap::default(),
             by_uni: FnvMap::default(),
-            kern_text: String::new(),
-            kern_spans: Vec::new(),
-            kern_rows: Vec::new(),
+            kern_off: Vec::new(),
+            kern_pairs: Vec::new(),
         };
         // kernpairs come before charset in the file: note where each
         // first glyph's group of pairs is (byte offsets in `text`) and
@@ -281,17 +383,39 @@ impl Font {
                 }
             }
         }
-        if let (Some(first), Some(last)) = (groups.first(), groups.last()) {
-            let (from, to) = (first.1, last.2);
-            f.kern_text = text[from..to].to_string();
-            f.kern_spans = vec![Vec::new(); f.glyphs.len()];
-            for (a, start, end) in groups {
-                if let Some(ia) = f.lookup_name(a) {
-                    f.kern_spans[f.canon[ia]].push(((start - from) as u32, (end - from) as u32));
+        // the pairs as (first, second) glyph, canonical, in file order;
+        // a pair given twice: the later one counts
+        let mut pairs: Vec<(u32, u32, i32)> = Vec::new();
+        for (a, start, end) in groups {
+            let Some(ia) = f.lookup_name(a) else { continue };
+            let ca = f.canon[ia] as u32;
+            for l in text[start..end].lines() {
+                if l.starts_with('#') {
+                    continue;
                 }
+                let mut it = l.split_ascii_whitespace();
+                let (Some(_), Some(b), Some(k)) = (it.next(), it.next(), it.next()) else { continue };
+                let (Some(ib), Ok(k)) = (f.lookup_name(b), k.parse::<i32>()) else { continue };
+                pairs.push((ca, f.canon[ib] as u32, k));
             }
         }
-        f.kern_rows = (0..f.glyphs.len()).map(|_| OnceLock::new()).collect();
+        // stable: of equal pairs the later stays last
+        pairs.sort_by_key(|&(a, b, _)| (a, b));
+        let mut kept: Vec<(u32, u32, i32)> = Vec::with_capacity(pairs.len());
+        for p in pairs {
+            match kept.last_mut() {
+                Some(last) if (last.0, last.1) == (p.0, p.1) => *last = p,
+                _ => kept.push(p),
+            }
+        }
+        f.kern_off = vec![0; f.glyphs.len() + 1];
+        for &(a, _, _) in &kept {
+            f.kern_off[a as usize + 1] += 1;
+        }
+        for i in 1..f.kern_off.len() {
+            f.kern_off[i] += f.kern_off[i - 1];
+        }
+        f.kern_pairs = kept.into_iter().map(|(_, b, k)| (b, k)).collect();
         f
     }
 
@@ -376,26 +500,9 @@ impl Font {
 
     pub fn kern(&self, a: usize, b: usize) -> i32 {
         let a = self.canon[a];
-        let row = self.kern_rows[a].get_or_init(|| self.kern_row(a));
-        row.get(&(self.canon[b] as u32)).copied().unwrap_or(0)
-    }
-
-    /// the pairs with `a` (canonical) first; a pair given twice: the
-    /// later one counts
-    fn kern_row(&self, a: usize) -> FnvMap<u32, i32> {
-        let mut row = FnvMap::default();
-        for &(start, end) in self.kern_spans.get(a).map(Vec::as_slice).unwrap_or_default() {
-            for l in self.kern_text[start as usize..end as usize].lines() {
-                if l.starts_with('#') {
-                    continue;
-                }
-                let mut it = l.split_ascii_whitespace();
-                let (Some(_), Some(b), Some(k)) = (it.next(), it.next(), it.next()) else { continue };
-                let (Some(ib), Ok(k)) = (self.lookup_name(b), k.parse::<i32>()) else { continue };
-                row.insert(self.canon[ib] as u32, k);
-            }
-        }
-        row
+        let row = &self.kern_pairs[self.kern_off[a] as usize..self.kern_off[a + 1] as usize];
+        let b = self.canon[b] as u32;
+        row.binary_search_by_key(&b, |&(x, _)| x).map_or(0, |i| row[i].1)
     }
 
     pub fn has_ligature(&self, l: &str) -> bool {
@@ -427,11 +534,10 @@ mod tests {
         assert_eq!(f.glyphs[f.lookup_name("a.sc").unwrap()].name, "a.sc");
     }
 
-    /// pairs read on demand: a first glyph in several groups, under an
-    /// alias, with a comment between; a pair given twice counts as given
-    /// last, as when every pair went into one table
+    /// kerning pairs: a first glyph in several groups, under an alias,
+    /// with a comment between; a pair given twice counts as given last
     #[test]
-    fn kerning_groups_read_on_demand() {
+    fn kerning_groups() {
         let text = SAMPLE.replace(
             "kernpairs\nT a -40\nT u00E4 -30\n",
             "kernpairs\nT a -40\nT u00E4 -30\na T -5\n# a comment\nT a -45\nhy T -20\n- a -10\nunknown a -99\n",
@@ -448,6 +554,30 @@ mod tests {
         // no kerning section at all
         let f = Font::parse("TestR", &SAMPLE.replace("kernpairs\nT a -40\nT u00E4 -30\n", ""));
         assert_eq!(f.kern(f.lookup_char('T').unwrap(), f.lookup_char('a').unwrap()), 0);
+    }
+
+    /// through the binary cache's encoding and back: the same font; a
+    /// cut-off or inconsistent encoding gives None, not a panic
+    #[test]
+    fn binary_round_trip() {
+        let text = SAMPLE.replace("ligatures fi fl 0\n", "ligatures fi fl 0\nmatoligature T h T_h.liga\nmatobefore f t f.t\n").replace("T u00E4 -30\n", "T u00E4 -30\na T -5\n");
+        let f = Font::parse("TestR", &text);
+        let mut w = crate::bincache::Writer(Vec::new());
+        f.encode(&mut w);
+        let g = Font::decode("TestR", &mut crate::bincache::Reader::new(&w.0)).unwrap();
+        assert_eq!(format!("{f:?}"), format!("{g:?}"));
+        for (x, y) in [('T', 'a'), ('T', 'ä'), ('a', 'T'), ('-', 'T'), ('a', 'a')] {
+            let (x, y) = (f.lookup_char(x).unwrap(), f.lookup_char(y).unwrap());
+            assert_eq!(f.kern(x, y), g.kern(x, y));
+        }
+        for n in ["a", ":a", "hy", "-", "a.sc", "adieresis", "u00E4", "fi"] {
+            assert_eq!(f.lookup_name(n), g.lookup_name(n), "{n}");
+        }
+        assert_eq!((g.extra_ligatures.len(), g.before.len(), g.ligatures.len()), (f.extra_ligatures.len(), 1, 2));
+        for cut in 0..w.0.len() {
+            let mut r = crate::bincache::Reader::new(&w.0[..cut]);
+            assert!(Font::decode("TestR", &mut r).is_none(), "cut at {cut}");
+        }
     }
 
     #[test]

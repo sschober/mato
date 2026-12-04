@@ -38,15 +38,53 @@ impl Hyphenator {
         Ok(h)
     }
 
+    /// the patterns from their file, or from the binary cache of it when
+    /// that is current (`crate::bincache`)
     pub fn load(file: &str) -> Result<Hyphenator, String> {
-        for d in crate::data::hyphen_dirs() {
-            if let Ok(bytes) = fs::read(d.join(file)) {
-                // groff pattern files are latin-1
-                let text: String = bytes.iter().map(|&b| b as char).collect();
-                return Ok(Hyphenator::parse(&text));
-            }
+        let Some(p) = crate::data::hyphen_dirs().into_iter().map(|d| d.join(file)).find(|p| p.is_file()) else {
+            return Err(format!("hyphenation file '{file}' not found; {}", crate::data::missing_hint()));
+        };
+        let read = || {
+            // groff pattern files are latin-1
+            let text: String = fs::read(&p).ok()?.iter().map(|&b| b as char).collect();
+            Some(Hyphenator::parse(&text))
+        };
+        crate::bincache::cached(&p, "hyph", read, Hyphenator::encode, Hyphenator::decode)
+            .ok_or_else(|| format!("cannot read hyphenation file '{}'", p.display()))
+    }
+
+    fn encode(&self, w: &mut crate::bincache::Writer) {
+        w.u32(self.max_len as u32);
+        w.u32(self.left_min as u32);
+        w.u32(self.right_min as u32);
+        w.len(self.values.len());
+        w.bytes(&self.values);
+        // sorted, so that the same patterns give the same file
+        let mut v: Vec<_> = self.patterns.iter().collect();
+        v.sort_by_key(|&(_, &(start, _))| start);
+        w.len(v.len());
+        for (k, &(start, len)) in v {
+            w.str(k);
+            w.u32(start);
+            w.u8(len);
         }
-        Err(format!("hyphenation file '{file}' not found; {}", crate::data::missing_hint()))
+    }
+
+    fn decode(r: &mut crate::bincache::Reader) -> Option<Hyphenator> {
+        let (max_len, left_min, right_min) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
+        let n = r.len()?;
+        let values = r.bytes(n)?.to_vec();
+        let m = r.len()?;
+        let mut patterns = FnvMap::with_capacity_and_hasher(m, Default::default());
+        for _ in 0..m {
+            let k = r.string()?;
+            let (start, len) = (r.u32()?, r.u8()?);
+            if start as usize + len as usize > values.len() {
+                return None;
+            }
+            patterns.insert(k, (start, len));
+        }
+        Some(Hyphenator { patterns, values, max_len, left_min, right_min })
     }
 
     pub fn parse(text: &str) -> Hyphenator {

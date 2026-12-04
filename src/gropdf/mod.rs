@@ -148,7 +148,7 @@ struct Transpiler {
     /// grout font number to document font
     doc_font_map: HashMap<usize, usize>,
     widths: HashMap<usize, GlyphMap>,
-    name_maps: HashMap<usize, HashMap<String, u8>>,
+    name_maps: HashMap<usize, fonts::NameMap<u8>>,
 
     /// by document font: codes used, for subsetting and /ToUnicode
     used_chars: HashMap<usize, [bool; 256]>,
@@ -156,9 +156,9 @@ struct Transpiler {
     encodings: HashMap<usize, FontEncoding>,
 
     /// by grout font number
-    high_glyphs: HashMap<usize, HashMap<String, String>>,
-    high_widths: HashMap<usize, HashMap<String, u64>>,
-    unicode: HashMap<usize, HashMap<String, String>>,
+    high_glyphs: HashMap<usize, fonts::NameMap<String>>,
+    high_widths: HashMap<usize, fonts::NameMap<u64>>,
+    unicode: HashMap<usize, fonts::NameMap<String>>,
     font_names: HashMap<usize, String>,
     overflow: HashMap<usize, Vec<OverflowSlot>>,
     overflow_names: HashMap<usize, HashMap<String, (usize, u8)>>,
@@ -459,8 +459,8 @@ impl Transpiler {
                 }
             } else if let Some(otf) = (!self.type1_only).then(|| self.dirs.find_opentype(&name, &self.log)).flatten() {
                 self.log.dbg(format_args!("{}: embedding OpenType font {} for groff font {name}\n", self.line_num, otf.font_name));
-                let maps = self.dirs.font_maps(&name).unwrap_or_else(|_| fonts::FontMaps::empty());
-                widths_read = self.dirs.glyph_map(&name).ok();
+                let (maps, widths) = self.dirs.font_tables(&name).unwrap_or_else(|_| (fonts::FontMaps::empty(), None));
+                widths_read = widths;
                 let doc = self.doc.as_mut().expect("document");
                 doc_font = doc.add_cid_font();
                 let remap = subsetter::GlyphRemapper::new();
@@ -472,10 +472,10 @@ impl Transpiler {
                 self.unicode.insert(num, maps.unicode);
             } else if let Some(fd) = self.dirs.find_type1(&name, &self.log) {
                 self.log.dbg(format_args!("{}: embedding Type1 font {} for groff font {name}\n", self.line_num, fd.font_name));
-                let maps = self.dirs.font_maps(&name).unwrap_or_else(|_| fonts::FontMaps::empty());
+                let (maps, widths) = self.dirs.font_tables(&name).unwrap_or_else(|_| (fonts::FontMaps::empty(), None));
                 // an empty encoding would replace the Latin-1 default
                 let diffs = maps.encoding.iter().any(Option::is_some).then(|| fonts::encoding_to_diffs(&maps.encoding));
-                widths_read = self.dirs.glyph_map(&name).ok();
+                widths_read = widths;
                 let doc = self.doc.as_mut().expect("document");
                 doc_font = doc.add_embedded_font(&fd, diffs.as_deref(), widths_read.as_ref());
                 self.used_chars.insert(doc_font, [false; 256]);
@@ -777,7 +777,7 @@ impl Transpiler {
     }
 
     /// a /ToUnicode CMap for the codes of a font the document uses
-    fn add_to_unicode(&mut self, font: usize, names: &[Option<String>; 256], umap: &HashMap<String, String>) {
+    fn add_to_unicode(&mut self, font: usize, names: &[Option<String>; 256], umap: &fonts::NameMap<String>) {
         let Some(used) = self.used_chars.get(&font) else { return };
         let mut entries = String::new();
         let mut block = String::new();

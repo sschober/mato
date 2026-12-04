@@ -10,6 +10,10 @@ use std::rc::Rc;
 /// widths in thousandths of an em, by code (0 to 256)
 pub type GlyphMap = [u64; 257];
 
+/// a table keyed by glyph name: built for every font of every run, where
+/// std's SipHash is needless overhead
+pub type NameMap<V> = crate::render::grout::font::FnvMap<String, V>;
+
 /// code (0 to 255) to PostScript name
 pub type FontEncoding = [Option<String>; 256];
 
@@ -126,24 +130,24 @@ fn charset_fields(line: &[u8]) -> Vec<&[u8]> {
 pub struct FontMaps {
     pub encoding: FontEncoding,
     /// groff name to code, for `C` commands
-    pub name_map: HashMap<String, u8>,
+    pub name_map: NameMap<u8>,
     /// groff name to PostScript name, for glyphs above code 255
-    pub high_glyphs: HashMap<String, String>,
+    pub high_glyphs: NameMap<String>,
     /// PostScript name to width, for glyphs above code 255
-    pub high_widths: HashMap<String, u64>,
+    pub high_widths: NameMap<u64>,
     /// PostScript name to its Unicode value (hex, `_` between the code
     /// points of a sequence), for /ToUnicode
-    pub unicode: HashMap<String, String>,
+    pub unicode: NameMap<String>,
 }
 
 impl FontMaps {
     pub fn empty() -> Self {
         FontMaps {
             encoding: std::array::from_fn(|_| None),
-            name_map: HashMap::new(),
-            high_glyphs: HashMap::new(),
-            high_widths: HashMap::new(),
-            unicode: HashMap::new(),
+            name_map: Default::default(),
+            high_glyphs: Default::default(),
+            high_widths: Default::default(),
+            unicode: Default::default(),
         }
     }
 }
@@ -220,9 +224,9 @@ impl FontDirs {
     }
 
     /// groff name to code, for fonts not embedded
-    pub fn glyph_name_map(&self, name: &str) -> Result<HashMap<String, u8>, String> {
+    pub fn glyph_name_map(&self, name: &str) -> Result<NameMap<u8>, String> {
         let data = self.read(name)?;
-        let mut map = HashMap::new();
+        let mut map = NameMap::default();
         for line in Self::charset(&data) {
             if let Some((code, groff, _)) = parse_charset_line(line) {
                 map.insert(lossy(groff), code);
@@ -311,6 +315,14 @@ impl FontDirs {
             }
         }
         Ok(m)
+    }
+
+    /// `font_maps` and `glyph_map` of a description, from the binary
+    /// cache when that is current (`crate::bincache`)
+    pub fn font_tables(&self, name: &str) -> Result<(FontMaps, Option<GlyphMap>), String> {
+        let p = self.locate(name).ok_or("FontNotFound")?;
+        let build = || Some((self.font_maps(name).ok()?, self.glyph_map(name).ok()));
+        crate::bincache::cached(&p, "gropdf", build, encode_tables, decode_tables).ok_or_else(|| format!("{}: cannot read", p.display()))
     }
 
     /// the description's `internalname`
@@ -640,7 +652,7 @@ fn push_utf16(out: &mut String, cp: u32) {
 /// CMap (`00660069` for fi), or None when unknown. A variant (`a.sc`)
 /// stands for its base glyph, a ligature (`f_f_i`, `fi`) for its letters.
 #[must_use]
-pub fn glyph_text(unicode: &HashMap<String, String>, name: &str) -> Option<String> {
+pub fn glyph_text(unicode: &NameMap<String>, name: &str) -> Option<String> {
     const LETTERS: [&str; 7] = ["00660066", "00660069", "0066006C", "006600660069", "00660066006C", "00730074", "00730074"];
     let base = match name.find('.') {
         Some(0) | None => name,
@@ -792,7 +804,7 @@ mod tests {
 
     #[test]
     fn glyph_text_for_to_unicode() {
-        let u: HashMap<String, String> = [("a", "0061"), ("two", "0032"), ("f", "0066"), ("i", "0069"), ("fi", "FB01"), ("adieresis", "00E4")]
+        let u: NameMap<String> = [("a", "0061"), ("two", "0032"), ("f", "0066"), ("i", "0069"), ("fi", "FB01"), ("adieresis", "00E4")]
             .iter()
             .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
             .collect();
@@ -929,4 +941,75 @@ impl FontDirs {
             }
         }
     }
+}
+
+fn encode_tables((m, widths): &(FontMaps, Option<GlyphMap>), w: &mut crate::bincache::Writer) {
+    for e in &m.encoding {
+        match e {
+            Some(n) => {
+                w.u8(1);
+                w.str(n);
+            }
+            None => w.u8(0),
+        }
+    }
+    w.len(m.name_map.len());
+    for (n, &c) in &m.name_map {
+        w.str(n);
+        w.u8(c);
+    }
+    for map in [&m.high_glyphs, &m.unicode] {
+        w.len(map.len());
+        for (k, v) in map {
+            w.str(k);
+            w.str(v);
+        }
+    }
+    w.len(m.high_widths.len());
+    for (k, &v) in &m.high_widths {
+        w.str(k);
+        w.u64(v);
+    }
+    match widths {
+        Some(g) => {
+            w.u8(1);
+            g.iter().for_each(|&x| w.u64(x));
+        }
+        None => w.u8(0),
+    }
+}
+
+fn decode_tables(r: &mut crate::bincache::Reader) -> Option<(FontMaps, Option<GlyphMap>)> {
+    let mut m = FontMaps::empty();
+    for e in m.encoding.iter_mut() {
+        *e = match r.u8()? {
+            0 => None,
+            _ => Some(r.string()?),
+        };
+    }
+    for _ in 0..r.len()? {
+        let n = r.string()?;
+        m.name_map.insert(n, r.u8()?);
+    }
+    for map in [&mut m.high_glyphs, &mut m.unicode] {
+        for _ in 0..r.len()? {
+            let k = r.string()?;
+            map.insert(k, r.string()?);
+        }
+    }
+    for _ in 0..r.len()? {
+        let k = r.string()?;
+        m.high_widths.insert(k, r.u64()?);
+    }
+    let widths = match r.u8()? {
+        0 => None,
+        _ => {
+            let mut g = [0u64; 257];
+            for x in g.iter_mut() {
+                *x = r.u64()?;
+            }
+            Some(g)
+        }
+    };
+    Some((m, widths))
 }
