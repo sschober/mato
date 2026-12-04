@@ -120,6 +120,13 @@ helps the line breaking hyphenate a compound where its parts meet
 lower case, one per line. `contrib/mato-words.py` makes one from your
 own texts; without it only the document's own words are known.
 
+What grout and the PDF writer read from a font description and from the
+hyphenation patterns is kept in a binary cache, `$XDG_CACHE_HOME/mato`
+(`~/.cache/mato`), one file per description and use; it is made again
+when the description's size or time changes, and may be deleted at any
+time. It makes a diary entry about 28 ms instead of 45.
+`MATO_NO_FONT_CACHE=1` reads the descriptions themselves.
+
 `contrib/mato-hbcmp.py` checks a font description against the font
 itself: it sets the words of your texts with grout and with HarfBuzz
 (`hb-shape`, package `harfbuzz-utils`) and lists, most frequent first,
