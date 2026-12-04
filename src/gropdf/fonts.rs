@@ -164,9 +164,27 @@ impl FontDirs {
         self.extra.iter().cloned().chain(groff).map(|b| b.join("devpdf").join(name)).find(|p| p.exists())
     }
 
-    fn read(&self, name: &str) -> Result<Vec<u8>, String> {
+    /// a description's bytes, read once per process: a font takes
+    /// several readings (`font_maps`, `glyph_map`), and `matogrout -w`
+    /// makes the PDF again on every write. A file rewritten on disk is
+    /// read again.
+    fn read(&self, name: &str) -> Result<std::sync::Arc<Vec<u8>>, String> {
+        use std::sync::{Arc, Mutex, OnceLock};
+        type Cache = Mutex<HashMap<PathBuf, (std::time::SystemTime, Arc<Vec<u8>>)>>;
+        static CACHE: OnceLock<Cache> = OnceLock::new();
         let p = self.locate(name).ok_or("FontNotFound")?;
-        std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))
+        let mtime = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+        let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        if let (Some(m), Some((cm, d))) = (mtime, cache.get(&p)) {
+            if m == *cm {
+                return Ok(d.clone());
+            }
+        }
+        let d = Arc::new(std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
+        if let Some(m) = mtime {
+            cache.insert(p, (m, d.clone()));
+        }
+        Ok(d)
     }
 
     /// the charset lines of a description: those after the first line

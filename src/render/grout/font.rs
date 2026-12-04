@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 /// one entry of the `charset` section
 #[derive(Debug, Clone)]
@@ -41,7 +43,7 @@ impl Hasher for Fnv {
     }
 }
 
-type FnvMap<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
+pub(crate) type FnvMap<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
 
 #[derive(Debug)]
 pub struct Font {
@@ -60,8 +62,15 @@ pub struct Font {
     by_name: FnvMap<String, usize>,
     by_ps: FnvMap<String, usize>,
     by_uni: FnvMap<u32, usize>,
-    /// (first glyph << 32 | second glyph) -> kern
-    kern: FnvMap<u64, i32>,
+    /// the `kernpairs` section, read on demand: a description has some
+    /// 40,000 pairs, a document needs those of perhaps 80 glyphs
+    kern_text: String,
+    /// per glyph (canonical): where its pairs as first glyph are in
+    /// `kern_text`, in file order
+    kern_spans: Vec<Vec<(u32, u32)>>,
+    /// per glyph (canonical): second glyph (canonical) -> kern, parsed
+    /// from its spans on first use
+    kern_rows: Vec<OnceLock<FnvMap<u32, i32>>>,
 }
 
 /// `MATO_NO_FORMS=1`: only what troff does: none of the font's own
@@ -106,12 +115,37 @@ impl Font {
             .ok_or_else(|| format!("font '{name}' not found; {}", crate::data::missing_hint()))
     }
 
+    /// the font, read once per process: `matogrout -w` sets the file
+    /// again on every write, and reading a description of 40,000 kerning
+    /// pairs takes milliseconds. A description rewritten on disk
+    /// (`matofont install`) is read again.
+    pub fn shared(name: &str) -> Result<Arc<Font>, String> {
+        type Cache = Mutex<HashMap<(String, bool), (SystemTime, Arc<Font>)>>;
+        static CACHE: OnceLock<Cache> = OnceLock::new();
+        let mtime = Font::locate(name).ok().and_then(|p| fs::metadata(p).ok()?.modified().ok());
+        let key = (name.to_string(), no_forms());
+        let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        if let (Some(m), Some((cm, f))) = (mtime, cache.get(&key)) {
+            if m == *cm {
+                return Ok(f.clone());
+            }
+        }
+        let f = Arc::new(Font::load(name)?);
+        if let Some(m) = mtime {
+            cache.insert(key, (m, f.clone()));
+        }
+        Ok(f)
+    }
+
     pub fn load(name: &str) -> Result<Font, String> {
         for d in font_dirs() {
             let p = d.join("devpdf").join(name);
             if let Ok(bytes) = fs::read(&p) {
                 // font files are ASCII; be lenient anyway
-                let text = String::from_utf8_lossy(&bytes);
+                let text = match std::str::from_utf8(&bytes) {
+                    Ok(t) => std::borrow::Cow::Borrowed(t),
+                    Err(_) => String::from_utf8_lossy(&bytes),
+                };
                 return Ok(Font::parse(name, &text));
             }
         }
@@ -130,11 +164,15 @@ impl Font {
             by_name: FnvMap::default(),
             by_ps: FnvMap::default(),
             by_uni: FnvMap::default(),
-            kern: FnvMap::default(),
+            kern_text: String::new(),
+            kern_spans: Vec::new(),
+            kern_rows: Vec::new(),
         };
-        // kernpairs come before charset in the file: keep the lines and
-        // resolve them once the glyph names are known
-        let mut kern_lines: Vec<&str> = Vec::new();
+        // kernpairs come before charset in the file: note where each
+        // first glyph's group of pairs is (byte offsets in `text`) and
+        // resolve the names once they are known
+        let mut groups: Vec<(&str, usize, usize)> = Vec::new();
+        let base = text.as_ptr() as usize;
         #[derive(PartialEq)]
         enum Sec {
             Head,
@@ -186,7 +224,14 @@ impl Font {
                         _ => {}
                     }
                 }
-                Sec::Kern => kern_lines.push(l),
+                Sec::Kern => {
+                    let a = l.split_ascii_whitespace().next().unwrap_or("");
+                    let (start, end) = (l.as_ptr() as usize - base, l.as_ptr() as usize - base + l.len());
+                    match groups.last_mut() {
+                        Some(g) if g.0 == a => g.2 = end,
+                        _ => groups.push((a, start, end)),
+                    }
+                }
                 Sec::Chars => {
                     let cols: Vec<&str> = l.split('\t').collect();
                     if cols.len() < 2 {
@@ -236,20 +281,17 @@ impl Font {
                 }
             }
         }
-        f.kern.reserve(kern_lines.len());
-        // the pairs are grouped by their first glyph: remember its lookup
-        let mut last_a: (&str, Option<usize>) = ("", None);
-        for l in kern_lines {
-            let mut it = l.split_ascii_whitespace();
-            let (Some(a), Some(b), Some(k)) = (it.next(), it.next(), it.next()) else { continue };
-            if a != last_a.0 {
-                last_a = (a, f.lookup_name(a));
-            }
-            let (Some(ia), Ok(k)) = (last_a.1, k.parse::<i32>()) else { continue };
-            if let Some(ib) = f.lookup_name(b) {
-                f.kern.insert((f.canon[ia] as u64) << 32 | f.canon[ib] as u64, k);
+        if let (Some(first), Some(last)) = (groups.first(), groups.last()) {
+            let (from, to) = (first.1, last.2);
+            f.kern_text = text[from..to].to_string();
+            f.kern_spans = vec![Vec::new(); f.glyphs.len()];
+            for (a, start, end) in groups {
+                if let Some(ia) = f.lookup_name(a) {
+                    f.kern_spans[f.canon[ia]].push(((start - from) as u32, (end - from) as u32));
+                }
             }
         }
+        f.kern_rows = (0..f.glyphs.len()).map(|_| OnceLock::new()).collect();
         f
     }
 
@@ -333,7 +375,27 @@ impl Font {
     }
 
     pub fn kern(&self, a: usize, b: usize) -> i32 {
-        self.kern.get(&((self.canon[a] as u64) << 32 | self.canon[b] as u64)).copied().unwrap_or(0)
+        let a = self.canon[a];
+        let row = self.kern_rows[a].get_or_init(|| self.kern_row(a));
+        row.get(&(self.canon[b] as u32)).copied().unwrap_or(0)
+    }
+
+    /// the pairs with `a` (canonical) first; a pair given twice: the
+    /// later one counts
+    fn kern_row(&self, a: usize) -> FnvMap<u32, i32> {
+        let mut row = FnvMap::default();
+        for &(start, end) in self.kern_spans.get(a).map(Vec::as_slice).unwrap_or_default() {
+            for l in self.kern_text[start as usize..end as usize].lines() {
+                if l.starts_with('#') {
+                    continue;
+                }
+                let mut it = l.split_ascii_whitespace();
+                let (Some(_), Some(b), Some(k)) = (it.next(), it.next(), it.next()) else { continue };
+                let (Some(ib), Ok(k)) = (self.lookup_name(b), k.parse::<i32>()) else { continue };
+                row.insert(self.canon[ib] as u32, k);
+            }
+        }
+        row
     }
 
     pub fn has_ligature(&self, l: &str) -> bool {
@@ -363,6 +425,29 @@ mod tests {
         assert_eq!((f.glyphs[minus].name.as_str(), f.canonical(minus)), ("-", hy));
         assert_eq!(f.kern(t, minus), f.kern(t, hy));
         assert_eq!(f.glyphs[f.lookup_name("a.sc").unwrap()].name, "a.sc");
+    }
+
+    /// pairs read on demand: a first glyph in several groups, under an
+    /// alias, with a comment between; a pair given twice counts as given
+    /// last, as when every pair went into one table
+    #[test]
+    fn kerning_groups_read_on_demand() {
+        let text = SAMPLE.replace(
+            "kernpairs\nT a -40\nT u00E4 -30\n",
+            "kernpairs\nT a -40\nT u00E4 -30\na T -5\n# a comment\nT a -45\nhy T -20\n- a -10\nunknown a -99\n",
+        );
+        let f = Font::parse("TestR", &text);
+        let (a, t, ae) = (f.lookup_char('a').unwrap(), f.lookup_char('T').unwrap(), f.lookup_char('ä').unwrap());
+        let hy = f.lookup_name("hy").unwrap();
+        assert_eq!(f.kern(t, a), -45);
+        assert_eq!(f.kern(t, ae), -30);
+        assert_eq!(f.kern(a, t), -5);
+        assert_eq!((f.kern(hy, t), f.kern(hy, a)), (-20, -10));
+        assert_eq!(f.kern(f.lookup_char('-').unwrap(), a), -10);
+        assert_eq!(f.kern(a, a), 0);
+        // no kerning section at all
+        let f = Font::parse("TestR", &SAMPLE.replace("kernpairs\nT a -40\nT u00E4 -30\n", ""));
+        assert_eq!(f.kern(f.lookup_char('T').unwrap(), f.lookup_char('a').unwrap()), 0);
     }
 
     #[test]

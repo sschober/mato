@@ -321,7 +321,7 @@ pub struct Renderer {
     style: PageStyle,
     fonts: Fonts,
     font_names: Vec<String>,
-    hyph: Option<Hyphenator>,
+    hyph: Option<std::sync::Arc<Hyphenator>>,
     /// the words of the document and of the word list (`MATO_WORDS`, or
     /// ~/.local/share/mato/words.txt), lower case: a compound's joints
     lexicon: std::collections::HashSet<String>,
@@ -335,7 +335,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
     font_names.push(style.note_font.clone());
     let fonts = Fonts::new(&font_names)?;
     let hyph = match &style.hyphenation_file {
-        Some(f) => Some(Hyphenator::load(f)?),
+        Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
     Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), style, fonts, font_names, hyph, lexicon: Default::default(), warnings: Vec::new() })
@@ -2307,7 +2307,7 @@ impl GroutWriter<'_> {
 impl Renderer {
     /// a paragraph builder with the document's hyphenation
     fn para_builder(&self) -> ParaBuilder<'_> {
-        let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_ref());
+        let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
         pb.smart = !self.style.troff_breaking;
         pb.lexicon = pb.smart.then_some(&self.lexicon);
         pb

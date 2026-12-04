@@ -2,9 +2,15 @@
 //! read from mato's data directory (`hyphen/`, see `crate::data`).
 use std::collections::HashMap;
 use std::fs;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
+
+use super::font::FnvMap;
 
 pub struct Hyphenator {
-    patterns: HashMap<String, Vec<u8>>,
+    /// a pattern's letters to its values: `values[start..start + len]`
+    patterns: FnvMap<String, (u32, u8)>,
+    values: Vec<u8>,
     max_len: usize,
     /// minimum characters before the first / after the last break
     pub left_min: usize,
@@ -13,6 +19,25 @@ pub struct Hyphenator {
 
 
 impl Hyphenator {
+    /// the patterns, read once per process (see `Font::shared`); a file
+    /// rewritten on disk is read again
+    pub fn shared(file: &str) -> Result<Arc<Hyphenator>, String> {
+        type Cache = Mutex<HashMap<String, (SystemTime, Arc<Hyphenator>)>>;
+        static CACHE: OnceLock<Cache> = OnceLock::new();
+        let mtime = crate::data::hyphen_dirs().into_iter().find_map(|d| fs::metadata(d.join(file)).ok()?.modified().ok());
+        let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        if let (Some(m), Some((cm, h))) = (mtime, cache.get(file)) {
+            if m == *cm {
+                return Ok(h.clone());
+            }
+        }
+        let h = Arc::new(Hyphenator::load(file)?);
+        if let Some(m) = mtime {
+            cache.insert(file.to_string(), (m, h.clone()));
+        }
+        Ok(h)
+    }
+
     pub fn load(file: &str) -> Result<Hyphenator, String> {
         for d in crate::data::hyphen_dirs() {
             if let Ok(bytes) = fs::read(d.join(file)) {
@@ -26,7 +51,9 @@ impl Hyphenator {
 
     pub fn parse(text: &str) -> Hyphenator {
         let mut h = Hyphenator {
-            patterns: HashMap::new(),
+            // German has some 25,000 patterns of about 6 bytes each
+            patterns: FnvMap::with_capacity_and_hasher(text.len() / 6, Default::default()),
+            values: Vec::with_capacity(text.len()),
             max_len: 0,
             left_min: 2,
             right_min: 2,
@@ -51,20 +78,24 @@ impl Hyphenator {
                 if closes {
                     in_patterns = false;
                 }
-                let mut letters = String::new();
-                let mut values = vec![0u8];
+                let mut letters = String::with_capacity(tok.len());
+                let start = h.values.len();
+                h.values.push(0);
                 for c in tok.chars() {
                     if let Some(d) = c.to_digit(10) {
-                        *values.last_mut().unwrap() = d as u8;
+                        *h.values.last_mut().unwrap() = d as u8;
                     } else {
                         letters.push(c);
-                        values.push(0);
+                        h.values.push(0);
                     }
                 }
                 let n = letters.chars().count();
                 h.max_len = h.max_len.max(n);
-                if !letters.is_empty() {
-                    h.patterns.insert(letters, values);
+                if letters.is_empty() {
+                    h.values.truncate(start);
+                } else {
+                    // a pattern given twice: the later one wins, as before
+                    h.patterns.insert(letters, (start as u32, (n + 1) as u8));
                 }
             }
         }
@@ -95,7 +126,8 @@ impl Hyphenator {
             key.clear();
             for l in 1..=self.max_len.min(d.len() - i) {
                 key.push(d[i + l - 1]);
-                if let Some(v) = self.patterns.get(&key) {
+                if let Some(&(start, len)) = self.patterns.get(&key) {
+                    let v = &self.values[start as usize..start as usize + len as usize];
                     for (k, &val) in v.iter().enumerate() {
                         if val > points[i + k] {
                             points[i + k] = val;

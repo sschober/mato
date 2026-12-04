@@ -94,7 +94,7 @@ pub struct Style {
 /// entry rarely needs bold italic or the code face
 pub struct Fonts {
     names: Vec<String>,
-    cells: Vec<std::cell::OnceCell<Font>>,
+    cells: Vec<std::cell::OnceCell<std::sync::Arc<Font>>>,
 }
 
 impl Fonts {
@@ -107,7 +107,7 @@ impl Fonts {
     }
 
     pub fn get(&self, i: usize) -> &Font {
-        self.cells[i].get_or_init(|| Font::load(&self.names[i]).unwrap_or_else(|e| panic!("{e}")))
+        self.cells[i].get_or_init(|| Font::shared(&self.names[i]).unwrap_or_else(|e| panic!("{e}")))
     }
 
     pub fn glyph(&self, st: Style, c: &InChar) -> Option<PGlyph> {
