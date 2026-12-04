@@ -269,22 +269,133 @@ fn find_family(fam: &Family, log: &mut dyn FnMut(String)) -> Vec<(&'static str, 
     Vec::new()
 }
 
-/// groff's text.map plus the old style figures fonts name differently:
-/// `.oldstyle` (Minion), `.taboldstyle` (Minion, tabular), `.tosf`
-/// (Alegreya and many other OFL fonts), all mapped to the names mato's
-/// `\[eight.oldstyle]` uses
-fn extended_text_map(text_map: &str) -> String {
+const DIGITS: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/// groff's text.map plus the old style figures under the names mato's
+/// `\[eight.oldstyle]` uses. The figures are the glyphs the font's own
+/// `onum` and `pnum` features choose (`forms.oldstyle`): in Alegreya the
+/// plain `one`, its default; before 0.2.66 mato guessed by the name and
+/// took Alegreya's tabular `one.tosf`. Without `onum` (and for the other
+/// signs) by the name: `.oldstyle` (Minion), `.taboldstyle` (Minion,
+/// tabular), `.tosf`. The glyphs of the font's ligatures and contextual
+/// forms get their own name as groff name, so the description keeps them.
+fn extended_text_map(text_map: &str, forms: &otf::Forms) -> String {
     let mut m = text_map.to_string();
     if !m.ends_with('\n') {
         m.push('\n');
     }
-    for base in [
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "cent", "dollar", "Euro", "franc", "lira",
-        "sterling", "yen", "colonmonetary", "florin", "franc", "numbersign", "percent", "perthousand", "estimated",
-    ] {
+    for (d, glyph) in &forms.oldstyle {
+        let base = DIGITS[*d as usize - '0' as usize];
+        m.push_str(&format!("{glyph} {base}.oldstyle\n"));
+    }
+    for base in DIGITS.iter().filter(|_| forms.oldstyle.is_empty()).chain(&[
+        "cent", "dollar", "Euro", "franc", "lira", "sterling", "yen", "colonmonetary", "florin", "franc", "numbersign", "percent",
+        "perthousand", "estimated",
+    ]) {
         m.push_str(&format!("{base}.oldstyle    {base}.oldstyle\n{base}.taboldstyle {base}.taboldstyle\n{base}.tosf        {base}.oldstyle\n"));
     }
+    let mapped: std::collections::HashSet<&str> = text_map.lines().filter_map(|l| l.split_whitespace().next()).collect();
+    let glyphs = forms.ligatures.iter().map(|(_, g)| g).chain(forms.before.iter().map(|(_, _, g)| g));
+    let mut seen = std::collections::HashSet::new();
+    for g in glyphs {
+        // afmtodit names the others itself (`fi` by its code point,
+        // `f_j` as u0066_006A), only a name with a dot it leaves unnamed
+        if g.contains('.') && !mapped.contains(g.as_str()) && seen.insert(g) {
+            m.push_str(&format!("{g} {g}\n"));
+        }
+    }
     m
+}
+
+/// a character in a `matoligature`/`matobefore` line: itself when ASCII,
+/// else `uXXXX`
+fn form_char(c: char) -> String {
+    if c.is_ascii_graphic() {
+        c.to_string()
+    } else {
+        format!("u{:04X}", c as u32)
+    }
+}
+
+/// Put the font's own ligatures and contextual forms into a description
+/// `convert` wrote: troff's `ligatures` line keeps only those of groff's
+/// five the font's `liga` makes (Alegreya: fi, not fl, whose f it narrows
+/// instead), the others go into lines troff ignores and grout reads:
+/// `matoligature T h T_h.liga` (letters, glyph) and `matobefore f t f.t`
+/// (a letter, the next one, the first one's glyph). Glyphs the
+/// description does not keep are left out.
+fn apply_forms(desc: &str, forms: &otf::Forms) -> String {
+    // PostScript name -> groff name
+    let mut groff: HashMap<&str, &str> = HashMap::new();
+    // every groff name, aliases (`fi\t"`) included
+    let mut names: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut in_charset = false;
+    for l in desc.lines() {
+        if l == "charset" {
+            in_charset = true;
+            continue;
+        }
+        if in_charset {
+            let f: Vec<&str> = l.split('\t').collect();
+            if f.len() >= 5 && f[0] != "---" {
+                groff.entry(f[4]).or_insert(f[0]);
+            }
+            if f.len() >= 2 && f[0] != "---" {
+                names.insert(f[0]);
+            }
+        }
+    }
+    let mut std_ligs = Vec::new();
+    let mut extra = Vec::new();
+    for (text, glyph) in &forms.ligatures {
+        // one of groff's five, which the description has under its name
+        // (Minion's liga makes f_i, the same as its fi at U+FB01)
+        if ["ff", "fi", "fl", "ffi", "ffl"].contains(&text.as_str()) && names.contains(text.as_str()) {
+            std_ligs.push(text.as_str());
+            continue;
+        }
+        let Some(&g) = groff.get(glyph.as_str()) else { continue };
+        {
+            let cs: Vec<String> = text.chars().map(form_char).collect();
+            extra.push(format!("matoligature {} {g}", cs.join(" ")));
+        }
+    }
+    for (a, b, glyph) in &forms.before {
+        if let Some(&g) = groff.get(glyph.as_str()) {
+            extra.push(format!("matobefore {} {} {g}", form_char(*a), form_char(*b)));
+        }
+    }
+    std_ligs.sort_by_key(|l| ["ff", "ffi", "ffl", "fi", "fl"].iter().position(|x| x == l));
+    let lig_line = if std_ligs.is_empty() { String::new() } else { format!("ligatures {} 0\n", std_ligs.join(" ")) };
+    let mut out = String::new();
+    let mut placed = false;
+    for l in desc.split_inclusive('\n') {
+        if l.starts_with("ligatures ") {
+            continue;
+        }
+        // before the kerning pairs (or the charset): the end of the header
+        if !placed && (l == "kernpairs\n" || l == "charset\n") {
+            // the blank line before the section
+            let blank = out.ends_with("\n\n");
+            if blank {
+                out.pop();
+            }
+            out.push_str(&lig_line);
+            if !extra.is_empty() {
+                out.push_str("# the font's own ligatures and contextual forms (liga, calt), for grout\n");
+                for e in &extra {
+                    out.push_str(e);
+                    out.push('\n');
+                }
+            }
+            if blank {
+                out.push('\n');
+            }
+            placed = true;
+        }
+        out.push_str(l);
+    }
+    out
 }
 
 /// put `ps -> pfa` into the download file (replacing an entry for `ps`)
@@ -343,7 +454,6 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
     let enc_path = afm_dir.join("text.enc");
     let enc = fs::read_to_string(&enc_path).map_err(|e| format!("{}: {e}", enc_path.display()))?;
     let text_map = fs::read_to_string(afm_dir.join("text.map")).map_err(|e| format!("text.map: {e}"))?;
-    let map = extended_text_map(&text_map);
     let download = fonts.join("download");
     let mut made = 0;
 
@@ -394,6 +504,9 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
                 Some((ranges, variants)) => Some(Subset { ranges: otf::parse_ranges(ranges)?, variants }),
                 None => None,
             };
+            // what the font's features do (no GSUB, as in old fonts: nothing)
+            let forms = otf::forms(&bytes, *index).unwrap_or_default();
+            let map = extended_text_map(&text_map, &forms);
             let afm = match otf::afm(&bytes, *index, subset.as_ref()) {
                 Ok(a) => a,
                 Err(e) => {
@@ -420,11 +533,15 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
             let header = vec![
                 format!("# generated by matofont install (mato {}), as groff's afmtodit would", env!("CARGO_PKG_VERSION")),
                 format!("#   font file: {spec}"),
-                "#   map file: data/afm/text.map with the old style figures".to_string(),
+                "#   map file: data/afm/text.map with the old style figures (onum, pnum) and the glyphs of the font's ligatures and contextual forms".to_string(),
                 format!("#   with options \"{}\"", shown.join(" ")),
                 "#".to_string(),
             ];
             let desc = convert(&afm, &map, &groff, &header, &Desc::default(), &opt, &tables, &mut |_| {});
+            let desc = if forms == otf::Forms::default() { desc } else { apply_forms(&desc, &forms) };
+            if !forms.before.is_empty() || !forms.ligatures.is_empty() {
+                log(format!("    the font's forms: {} ligatures, {} contextual forms", forms.ligatures.len(), forms.before.len()));
+            }
             fs::write(&pfa, type1).map_err(|e| format!("{}: {e}", pfa.display()))?;
             log(format!("    installed {}", pfa.display()));
             fs::write(&otf_path, otf_font).map_err(|e| format!("{}: {e}", otf_path.display()))?;
@@ -557,9 +674,36 @@ mod tests {
 
     #[test]
     fn the_map_knows_old_style_figures() {
-        let m = extended_text_map("a a\n");
+        let m = extended_text_map("a a\n", &otf::Forms::default());
         assert!(m.starts_with("a a\n"));
         assert!(m.contains("two.tosf        two.oldstyle\n"));
+        // the font's own: its proportional old style figures, its forms named
+        let forms = otf::Forms {
+            ligatures: vec![("fi".into(), "fi".into()), ("Th".into(), "T_h.liga".into())],
+            before: vec![('f', 't', "f.t".into())],
+            oldstyle: vec![('2', "two".into())],
+        };
+        let m = extended_text_map("fi fi\n", &forms);
+        assert!(m.contains("two two.oldstyle\n") && !m.contains("two.tosf"));
+        assert!(m.contains("cent.tosf        cent.oldstyle\n"));
+        assert!(m.contains("T_h.liga T_h.liga\n") && m.contains("f.t f.t\n") && !m.contains("fi fi\nfi fi"));
+        let forms = otf::Forms { ligatures: vec![("fi".into(), "f_i".into())], ..Default::default() };
+        assert!(!extended_text_map("", &forms).contains("f_i"));
+    }
+
+    #[test]
+    fn forms_go_into_the_header() {
+        let desc = "name X\nspacewidth 200\nligatures ff fi fl 0\n\nkernpairs\nA V -40\n\ncharset\nf\t300\t0\t102\tf\t-- 0066\nfi\t500\t0\t140\tfi\t-- FB01\nf.t\t280\t0\t300\tf.t\nT_h.liga\t900\t0\t301\tT_h.liga\n:a\t400\t0\t228\tadieresis\t-- 00E4\nf.x\t290\t0\t302\tf.x\n";
+        let forms = otf::Forms {
+            ligatures: vec![("fi".into(), "fi".into()), ("Th".into(), "T_h.liga".into()), ("Qu".into(), "Q_u".into())],
+            before: vec![('f', 't', "f.t".into()), ('f', '\u{e4}', "f.x".into())],
+            oldstyle: vec![],
+        };
+        let out = apply_forms(desc, &forms);
+        assert!(out.contains("spacewidth 200\nligatures fi 0\n# the font's"), "{out}");
+        assert!(out.contains("matoligature T h T_h.liga\nmatobefore f t f.t\nmatobefore f u00E4 f.x\n\nkernpairs\n"), "{out}");
+        // a glyph the description lacks: left out
+        assert!(!out.contains("Q_u"));
     }
 
     #[test]

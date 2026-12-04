@@ -18,6 +18,10 @@
 //! only: the repository has a public remote), and every directory below
 //! `$MATO_BENCH_PRIVATE` (default `~/src/writing/bench`) when there is one,
 //! for the diary.
+//!
+//! grout runs with `MATO_NO_FORMS=1`: troff knows neither the font's own
+//! ligatures and contextual forms nor kerning after a hyphen it may break
+//! after.
 
 use mato::config::Config;
 use mato::render::grout::{self, replay};
@@ -156,6 +160,9 @@ fn bench() {
 
 #[test]
 fn grout_matches_frozen_troff_output() {
+    // only what troff does: not the font's own ligatures and contextual
+    // forms, no kern after a hyphen (see grout::font::no_forms)
+    std::env::set_var("MATO_NO_FORMS", "1");
     // the parser recurses deeply; debug builds need more than a test thread's 2 MB
     if let Err(e) = std::thread::Builder::new().stack_size(64 << 20).spawn(bench).unwrap().join() {
         std::panic::resume_unwind(e);

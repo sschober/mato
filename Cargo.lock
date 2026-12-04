@@ -454,12 +454,13 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mato"
-version = "0.2.65"
+version = "0.2.66"
 dependencies = [
  "kurbo 0.13.1",
  "libz-sys",
  "memchr",
  "pikchr-rs",
+ "rustybuzz",
  "subsetter",
  "svg2pdf",
  "ttf-parser",

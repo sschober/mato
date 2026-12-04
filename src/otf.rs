@@ -13,10 +13,13 @@
 //!   right up
 //! - kerning: the pair positioning lookups of the `kern` feature, in lookup
 //!   order; within a lookup the first subtable that holds a pair decides
-//!   it, a class subtable ignores first glyphs of class 0 and second ones
-//!   of class 0, and only non-zero advances are written; the pairs of one
-//!   first glyph come in the reverse order they were found, the first
-//!   glyphs in the order of the glyphs above
+//!   it, and only non-zero advances are written; the pairs of one first
+//!   glyph come in the reverse order they were found, the first glyphs in
+//!   the order of the glyphs above. Here mato departs from fontforge
+//!   (0.2.66): fontforge leaves out a class subtable's class 0, the glyphs
+//!   no class names, though fonts kern with it ("A" before every lower
+//!   case letter, the hyphen before capitals) and HarfBuzz applies it;
+//!   mato keeps it, its pairs after those of the named classes
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -489,21 +492,19 @@ fn kern_pairs(face: &Face, n: u16) -> Vec<(u16, u16, i16)> {
                     let mut firsts: Vec<(u16, u16)> =
                         (0..n).filter_map(|g| coverage.get(GlyphId(g)).map(|i| (i, g))).collect();
                     firsts.sort();
-                    // the members of each second class, by glyph id
+                    // the members of each second class, by glyph id; class
+                    // 0 (every glyph no class names) last
                     let mut members: HashMap<u16, Vec<u16>> = HashMap::new();
                     for g in 0..n {
-                        let c = classes.1.get(GlyphId(g));
-                        if c != 0 {
-                            members.entry(c).or_default().push(g);
-                        }
+                        members.entry(classes.1.get(GlyphId(g))).or_default().push(g);
                     }
-                    let mut class2: Vec<u16> = members.keys().copied().collect();
+                    let mut class2: Vec<u16> = members.keys().copied().filter(|&c| c != 0).collect();
                     class2.sort();
+                    if members.contains_key(&0) {
+                        class2.push(0);
+                    }
                     for (_, first) in firsts {
                         let c1 = classes.0.get(GlyphId(first));
-                        if c1 == 0 {
-                            continue;
-                        }
                         for c2 in &class2 {
                             // a class past the matrix is never looked at
                             let Some((v1, _)) = matrix.get((c1, *c2)) else { continue };
@@ -520,6 +521,71 @@ fn kern_pairs(face: &Face, n: u16) -> Vec<(u16, u16, i16)> {
         }
     }
     out
+}
+
+/// What a font's default features do to text, found by shaping with
+/// rustybuzz (HarfBuzz in Rust): the ligatures and contextual forms of its
+/// `liga`, `clig` and `calt` features, which a groff font description
+/// cannot say, and the glyphs of its proportional old style figures.
+#[derive(Debug, Default, PartialEq)]
+pub struct Forms {
+    /// letters that become one glyph: ("fi", "fi"), ("Th", "T_h.liga")
+    pub ligatures: Vec<(String, String)>,
+    /// a letter that takes another form before another letter, the next
+    /// one unchanged: ('f', 't', "f.t")
+    pub before: Vec<(char, char, String)>,
+    /// the figures under `onum` and `pnum`, '0'..'9'; empty when the font
+    /// has no `onum` feature
+    pub oldstyle: Vec<(char, String)>,
+}
+
+/// the letters whose pairs are tried: Basic Latin and Latin-1
+fn probe_letters() -> impl Iterator<Item = char> {
+    ('A'..='Z').chain('a'..='z').chain('\u{C0}'..='\u{FF}').filter(|c| c.is_alphabetic())
+}
+
+/// Shape every pair of letters (and the f-ligatures of three) and the
+/// figures; see `Forms`.
+pub fn forms(data: &[u8], index: u32) -> Result<Forms, String> {
+    use std::str::FromStr;
+    let face = rustybuzz::Face::from_slice(data, index).ok_or("not a font")?;
+    let n = face.number_of_glyphs();
+    let names = glyph_names(&face, n);
+    let name = |g: u32| names.get(g as usize).cloned().unwrap_or_default();
+    let shape = |text: &str, features: &[rustybuzz::Feature]| -> Vec<u32> {
+        let mut buf = rustybuzz::UnicodeBuffer::new();
+        buf.push_str(text);
+        buf.guess_segment_properties();
+        rustybuzz::shape(&face, features, buf).glyph_infos().iter().map(|i| i.glyph_id).collect()
+    };
+    let gid = |c: char| face.glyph_index(c).map(|g| u32::from(g.0));
+    let mut f = Forms::default();
+    let letters: Vec<(char, u32)> = probe_letters().filter_map(|c| gid(c).map(|g| (c, g))).collect();
+    for &(a, ga) in &letters {
+        for &(b, gb) in &letters {
+            let out = shape(&format!("{a}{b}"), &[]);
+            match out[..] {
+                [g] => f.ligatures.push((format!("{a}{b}"), name(g))),
+                [g0, g1] if g0 != ga && g1 == gb => f.before.push((a, b, name(g0))),
+                _ => {}
+            }
+        }
+    }
+    for t in ["ffi", "ffl"] {
+        if let [g] = shape(t, &[])[..] {
+            f.ligatures.push((t.to_string(), name(g)));
+        }
+    }
+    let has_onum = face.tables().gsub.is_some_and(|g| g.features.into_iter().any(|x| x.tag == Tag::from_bytes(b"onum")));
+    if has_onum {
+        let feats: Vec<rustybuzz::Feature> = ["onum", "pnum"].iter().filter_map(|s| rustybuzz::Feature::from_str(s).ok()).collect();
+        for d in '0'..='9' {
+            if let [g] = shape(&d.to_string(), &feats)[..] {
+                f.oldstyle.push((d, name(g)));
+            }
+        }
+    }
+    Ok(f)
 }
 
 /// whether `data` starts like an OpenType or TrueType font (or collection)

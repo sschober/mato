@@ -2374,7 +2374,7 @@ mod tests {
     fn code_block_sits_between_the_grid_lines() {
         let Some(mut r) = diary() else { return };
         let code = Tree::CodeBlock(Box::new(Tree::Empty()), Box::new(Tree::PreformattedLiteral("a\n  b'\n".into())));
-        let tree = cat(cat(cat(*lit("Text."), para_break()), code), cat(Tree::LineBreak(), *lit("After.")));
+        let tree = cat(cat(cat(*lit("Text."), para_break()), code), cat(Tree::LineBreak(), *lit("Later.")));
         let out = r.typeset(&tree);
         let s = &r.style;
         // text on grid line 2 (a document that starts with `.PP`), the
@@ -2389,7 +2389,7 @@ mod tests {
         assert!(out.contains("Caq"), "{out}");
         // the text after it: one and a half lines below the last code
         // line, without the first-line indent (no `.PP`)
-        assert!(out.contains(&format!("V{}\nf1\ns11000\nH{}\ntAfter", s.grid(7), s.left)), "{out}");
+        assert!(out.contains(&format!("V{}\nf1\ns11000\nH{}\ntLater", s.grid(7), s.left)), "{out}");
     }
 
     #[test]
@@ -2443,7 +2443,7 @@ mod tests {
             Tree::Image(lit(cap), lit(pdf.to_str().unwrap()), Box::new(Tree::ImageSizeSpec(lit("200"), lit("120"))))
         };
         // text, empty paragraph (a blank line), the image, text
-        let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("A drawing")), para_break()), *lit("After."));
+        let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("A drawing")), para_break()), *lit("Later."));
         let out = r.typeset(&tree);
         let s = r.style.clone();
         let top = s.grid(4);
@@ -2458,21 +2458,21 @@ mod tests {
             (last('V'), last('H'))
         };
         // (120000 + 3841 + 12000) / 13167 rounded up, plus one line
-        assert_eq!(at(&out, "tAfter"), (s.grid(4 + 12), s.left + s.para_indent), "{out}");
+        assert_eq!(at(&out, "tLater"), (s.grid(4 + 12), s.left + s.para_indent), "{out}");
         // without a label one line less
-        let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("")), para_break()), *lit("After."));
+        let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("")), para_break()), *lit("Later."));
         let out = r.typeset(&tree);
         assert!(!out.contains("mr 34952"), "{out}");
-        assert_eq!(at(&out, "tAfter"), (s.grid(4 + 11), s.left + s.para_indent), "{out}");
+        assert_eq!(at(&out, "tLater"), (s.grid(4 + 11), s.left + s.para_indent), "{out}");
     }
 
     #[test]
     fn groff_lines_that_move_text() {
         let Some(mut r) = diary() else { return };
         let s = r.style.clone();
-        let doc = |req: &str| cat(cat(cat(cat(*lit("First."), para_break()), Tree::PassThrough(req.into())), para_break()), *lit("After."));
+        let doc = |req: &str| cat(cat(cat(cat(*lit("First."), para_break()), Tree::PassThrough(req.into())), para_break()), *lit("Later."));
         let y_of = |out: &str| {
-            let head = &out[..out.find("tAfter").unwrap()];
+            let head = &out[..out.find("tLater").unwrap()];
             head.lines().rev().find_map(|l| l.strip_prefix('V')?.parse::<i32>().ok()).unwrap()
         };
         // text on line 2, the empty paragraph's blank line, then the space

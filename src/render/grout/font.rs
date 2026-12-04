@@ -48,12 +48,36 @@ pub struct Font {
     pub name: String,
     pub space_width: i32,
     pub ligatures: Vec<String>,
+    /// the font's own ligatures beyond groff's five (`matoligature T h
+    /// T_h.liga`, see `fontinstall::apply_forms`): letters, glyph name
+    pub extra_ligatures: Vec<(Vec<char>, String)>,
+    /// its contextual forms (`matobefore f t f.t`): a letter before
+    /// another -> the first one's glyph name
+    pub before: HashMap<(char, char), String>,
     pub glyphs: Vec<Glyph>,
+    /// per glyph the entry it is an alias of (itself if none)
+    canon: Vec<usize>,
     by_name: FnvMap<String, usize>,
     by_ps: FnvMap<String, usize>,
     by_uni: FnvMap<u32, usize>,
     /// (first glyph << 32 | second glyph) -> kern
     kern: FnvMap<u64, i32>,
+}
+
+/// `MATO_NO_FORMS=1`: only what troff does: none of the font's own
+/// ligatures and contextual forms, no kerning after a hyphen or another
+/// character troff may break after (the bench compares with troff-kp)
+pub fn no_forms() -> bool {
+    std::env::var_os("MATO_NO_FORMS").is_some_and(|v| v == "1")
+}
+
+/// a character of a `matoligature`/`matobefore` line: itself, or `uXXXX`
+fn form_char(s: &str) -> Option<char> {
+    let mut it = s.chars();
+    match (it.next(), it.next()) {
+        (Some(c), None) => Some(c),
+        _ => u32::from_str_radix(s.strip_prefix('u')?, 16).ok().and_then(char::from_u32),
+    }
 }
 
 /// devpdf `unitwidth`
@@ -99,7 +123,10 @@ impl Font {
             name: name.to_string(),
             space_width: 0,
             ligatures: Vec::new(),
+            extra_ligatures: Vec::new(),
+            before: HashMap::new(),
             glyphs: Vec::new(),
+            canon: Vec::new(),
             by_name: FnvMap::default(),
             by_ps: FnvMap::default(),
             by_uni: FnvMap::default(),
@@ -142,6 +169,20 @@ impl Font {
                         Some("ligatures") => {
                             f.ligatures = it.filter(|s| *s != "0").map(str::to_string).collect()
                         }
+                        // MATO_NO_FORMS=1: only what troff knows, for the bench
+                        Some(kw @ ("matoligature" | "matobefore")) if !no_forms() => {
+                            let v: Vec<&str> = it.collect();
+                            if let Some((g, cs)) = v.split_last() {
+                                let cs: Option<Vec<char>> = cs.iter().map(|c| form_char(c)).collect();
+                                match (kw, cs.as_deref()) {
+                                    ("matoligature", Some(cs)) if cs.len() >= 2 => f.extra_ligatures.push((cs.to_vec(), g.to_string())),
+                                    ("matobefore", Some(&[a, b])) => {
+                                        f.before.insert((a, b), g.to_string());
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -153,9 +194,16 @@ impl Font {
                     }
                     let gname = cols[0].to_string();
                     if cols[1] == "\"" {
-                        // ditto: alias of the previous glyph
+                        // ditto: alias of the previous glyph; an entry of
+                        // its own, so grout writes the name asked for, as
+                        // troff does (`one.oldstyle` for Alegreya's plain
+                        // `one`), kerned as that glyph
                         if let Some(last) = f.glyphs.len().checked_sub(1) {
-                            f.by_name.insert(gname, last);
+                            let of = f.canon[last];
+                            let g = Glyph { name: gname.clone(), ..f.glyphs[of].clone() };
+                            f.canon.push(of);
+                            f.glyphs.push(g);
+                            f.by_name.insert(gname, f.glyphs.len() - 1);
                         }
                         continue;
                     }
@@ -174,6 +222,7 @@ impl Font {
                         gname.clone()
                     };
                     let idx = f.glyphs.len();
+                    f.canon.push(idx);
                     f.glyphs.push(Glyph { width, height, depth, name: emit_name });
                     if gname != "---" {
                         f.by_name.insert(gname, idx);
@@ -198,19 +247,43 @@ impl Font {
             }
             let (Some(ia), Ok(k)) = (last_a.1, k.parse::<i32>()) else { continue };
             if let Some(ib) = f.lookup_name(b) {
-                f.kern.insert((ia as u64) << 32 | ib as u64, k);
+                f.kern.insert((f.canon[ia] as u64) << 32 | f.canon[ib] as u64, k);
             }
         }
         f
     }
 
     /// the text a glyph stands for: its lowest code point, a ligature as
-    /// its letters, a variant (`two.oldstyle`, `a.sc`) as its base glyph;
-    /// empty when unknown
+    /// its letters, a variant (`two.oldstyle`, `a.sc`, `f.t`) as its base
+    /// glyph, a font's own ligature (`T_h.liga`, `u0066_006A`) as its
+    /// parts; empty when unknown
     pub fn text_of(&self, glyph: usize) -> String {
+        let glyph = self.canon[glyph];
         let cp = |g: usize| self.by_uni.iter().filter(|(_, &i)| i == g).map(|(&u, _)| u).min();
+        let name = &self.glyphs[glyph].name;
+        if cp(glyph).is_none() {
+            let ps = self.by_ps.iter().find(|(_, &i)| i == glyph).map(|(n, _)| n);
+            for n in std::iter::once(name).chain(ps) {
+                let base = n.split('.').next().unwrap_or(n);
+                if base.contains('_') {
+                    let parts: Option<String> = base
+                        .split('_')
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let hex = if i == 0 { p.strip_prefix('u') } else { Some(p) };
+                            match hex.filter(|h| h.len() >= 4 && h.chars().all(|c| c.is_ascii_hexdigit())) {
+                                Some(h) => u32::from_str_radix(h, 16).ok().and_then(char::from_u32),
+                                None => cp(self.lookup_name(p)?).and_then(char::from_u32),
+                            }
+                        })
+                        .collect();
+                    if let Some(t) = parts {
+                        return t;
+                    }
+                }
+            }
+        }
         let u = cp(glyph).or_else(|| {
-            let name = &self.glyphs[glyph].name;
             let base = name.split('.').next().filter(|b| !b.is_empty() && b.len() < name.len())?;
             cp(self.lookup_name(base)?)
         });
@@ -254,8 +327,13 @@ impl Font {
         self.by_uni.get(&(c as u32)).copied().or_else(|| self.by_name.get(&format!("u{:04X}", c as u32)).copied())
     }
 
+    /// the glyph an alias stands for (a glyph itself otherwise)
+    pub fn canonical(&self, glyph: usize) -> usize {
+        self.canon[glyph]
+    }
+
     pub fn kern(&self, a: usize, b: usize) -> i32 {
-        self.kern.get(&((a as u64) << 32 | b as u64)).copied().unwrap_or(0)
+        self.kern.get(&((self.canon[a] as u64) << 32 | self.canon[b] as u64)).copied().unwrap_or(0)
     }
 
     pub fn has_ligature(&self, l: &str) -> bool {
@@ -280,7 +358,10 @@ mod tests {
         assert_eq!(f.glyphs[ae].name, ":a");
         assert_eq!(f.kern(t, a), -40);
         assert_eq!(f.kern(t, ae), -30);
-        assert_eq!(f.lookup_char('-'), f.lookup_name("hy"));
+        // an alias: its own name, the same glyph
+        let (minus, hy) = (f.lookup_char('-').unwrap(), f.lookup_name("hy").unwrap());
+        assert_eq!((f.glyphs[minus].name.as_str(), f.canonical(minus)), ("-", hy));
+        assert_eq!(f.kern(t, minus), f.kern(t, hy));
         assert_eq!(f.glyphs[f.lookup_name("a.sc").unwrap()].name, "a.sc");
     }
 
@@ -288,7 +369,7 @@ mod tests {
     fn number_sign_is_a_glyph_in_the_charset() {
         let f = Font::parse("TestR", "# a comment\ncharset\n#\t500,717\t0\t35\tnumbersign\t-- 0023\nsh\t\"\n");
         let n = f.lookup_char('#').unwrap();
-        assert_eq!(f.lookup_name("sh"), Some(n));
+        assert_eq!(f.lookup_name("sh").map(|i| f.canonical(i)), Some(n));
     }
 
     #[test]

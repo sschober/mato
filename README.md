@@ -132,7 +132,15 @@ differ.
 `matofont` reads each font's metrics from the OpenType or TrueType file
 itself and writes the font description, line for line what fontforge's
 AFM file and groff's `afmtodit` made of it (its tables are in
-[data/afm/](data/afm/)). Next to each description it puts the font the
+[data/afm/](data/afm/)), with three exceptions since 0.2.66, all to set
+what the font's designer meant (and what HarfBuzz sets): kerning pairs a
+class subtable gives through class 0, which fontforge leaves out ("A"
+before lower case, the hyphen before capitals); the old style figures the
+font's `onum` and `pnum` choose (proportional ones in Alegreya, not the
+tabular `.tosf`); and the font's own ligatures and contextual forms
+(Alegreya's narrower f before t, f and l, its Th), found by shaping with
+rustybuzz and written as `matoligature`/`matobefore` lines troff ignores
+and grout applies. Next to each description it puts the font the
 PDF writer embeds: a CFF font whole, a TrueType font cut down to the
 glyphs the description keeps (`X.otf`), with a map of glyph names to
 glyph numbers and the values of the PDF font descriptor (`X.gid`). The

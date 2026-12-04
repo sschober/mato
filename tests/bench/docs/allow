@@ -23,3 +23,5 @@ tutorial p4 V185670 troff hyphenates inline code (hel-lo.html) and does not kern
 tutorial p4 V198837 troff hyphenates inline code (hel-lo.html) and does not kern o with \[cq]
 tutorial p5 V212004 troff hyphenates inline code (hel-lo.html) and does not kern o with \[cq]
 tutorial p2 V541179 troff hyphenates inline code (hel-lo.html) and does not kern o with \[cq]
+02-headings p1 V223855 font forms (mato 0.2.66): new kerning pairs, a rounding difference of a hundredth of a point to troff
+05-figures p1 V159336 font forms (mato 0.2.66): new kerning pairs, a rounding difference of a hundredth of a point to troff

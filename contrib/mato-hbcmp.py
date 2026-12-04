@@ -23,7 +23,7 @@ Options:
     --top N          lines per section of the report (default 25)
     --tolerance U    kerning differences up to U font units count as equal (default 2)
     --features F     hb-shape features (default onum)
-    --matogrout P    the matogrout binary (default: on $PATH, else target/release)
+    --matogrout P    the matogrout binary (default: target/release next to this script, else $PATH)
     --words FILE     one word per line instead of counting Markdown files
     --tsv FILE       every difference, one per line, for further digging
 
@@ -142,12 +142,13 @@ def find_desc(font):
 def matogrout_bin(given):
     if given:
         return given
-    p = shutil.which("matogrout")
-    if p:
-        return p
+    # the source tree's build first: the one being worked on
     p = Path(__file__).resolve().parent.parent / "target" / "release" / "matogrout"
     if p.is_file():
         return str(p)
+    p = shutil.which("matogrout")
+    if p:
+        return p
     die("matogrout not found (build it or pass --matogrout)")
 
 
@@ -264,10 +265,19 @@ def main(argv):
     def norm(line):
         out = []
         for n, x, s, f in line:
-            t = (descs.get(f) or desc).text.get(n)
+            d = descs.get(f) or desc
+            t = d.text.get(n)
             if t is None:
                 base = n.split(".")[0]
-                t = digits.get(base) or (base if len(base) == 1 else "?")
+                t = digits.get(base) or (base if len(base) == 1 else None)
+            if t is None and "_" in base:
+                # a font's own ligature: T_h.liga, u0066_006A
+                parts = base.split("_")
+                if parts[0].startswith("u") and len(parts[0]) >= 5:
+                    parts[0] = parts[0][1:]
+                t = "".join(chr(int(p, 16)) if re.fullmatch(r"[0-9A-F]{4,6}", p) else d.text.get(p, "?") for p in parts)
+            if t is None:
+                t = "?"
             out.append(t)
         # ligatures (U+FB01 fi) back to their letters
         return unicodedata.normalize("NFKC", "".join(out))

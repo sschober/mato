@@ -401,6 +401,37 @@ impl<'a> ParaBuilder<'a> {
                     }
                 }
             }
+            // the font's own ligatures beyond groff's (Alegreya's Th), not
+            // across a hyphenation point: a compound's joint keeps its letters
+            if glyph.is_none() {
+                let font = self.fonts.get(st.font);
+                let fits = |l: &[char]| {
+                    i + l.len() <= word.len()
+                        && l.iter().enumerate().all(|(k, lc)| word[i + k].0 == InChar::Char(*lc) && word[i + k].1 == *st)
+                        && !points[i + 1..i + l.len()].contains(&true)
+                };
+                // the longest first (Minion's f_f_i before f_f)
+                let best = font.extra_ligatures.iter().filter(|(l, _)| fits(l)).max_by_key(|(l, _)| l.len());
+                if let Some((l, g)) = best {
+                    if let Some(lg) = self.fonts.glyph(*st, &InChar::Name(g.clone())) {
+                        glyph = Some(PGlyph { class: Class::None, ..lg });
+                        consumed = l.len();
+                    }
+                }
+            }
+            // a contextual form: a letter shaped for the one after it
+            // (Alegreya narrows f before t, f, l and others), as HarfBuzz
+            // would set it; across a hyphenation point too, like troff's
+            // ligatures, as the narrower f also stands before a hyphen
+            if let (None, InChar::Char(ch), Some((InChar::Char(nx), nst))) = (&glyph, c, word.get(i + 1)) {
+                if nst == st {
+                    if let Some(g) = self.fonts.get(st.font).before.get(&(*ch, *nx)) {
+                        if let (Some(fg), Some(plain)) = (self.fonts.glyph(*st, &InChar::Name(g.clone())), self.fonts.glyph(*st, c)) {
+                            glyph = Some(PGlyph { class: plain.class, ..fg });
+                        }
+                    }
+                }
+            }
             let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
             // small caps `X.sc` the font lacks (often the capitals): the
             // plain letter, which is what small caps show for capitals anyway
@@ -447,6 +478,12 @@ impl<'a> ParaBuilder<'a> {
                 && is_letter(&word[i - consumed - 1].0)
             {
                 self.items.push(Item::Disc(None));
+            }
+            // the font kerns a hyphen with what follows ("E-Bike"), as
+            // HarfBuzz does; troff never kerns after a character it may
+            // break after. A kern right after a break point is dropped
+            // when the line breaks there.
+            if breaks_after(c) && super::font::no_forms() {
                 prev = None;
             }
         }
