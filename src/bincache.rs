@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// bumped whenever an encoding changes
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const MAGIC: &[u8; 8] = b"MATOBIN\0";
 
 /// the cache directory, None when the cache is off
@@ -139,6 +139,10 @@ impl<'a> Reader<'a> {
             Some(magic_ok && format_ok && kind_ok && len_ok && (hi << 64 | lo) == stamp.1)
         };
         ok().unwrap_or(false)
+    }
+    /// how far it has read
+    pub fn pos(&self) -> usize {
+        self.pos
     }
     pub fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
         let s = self.b.get(self.pos..self.pos.checked_add(n)?)?;

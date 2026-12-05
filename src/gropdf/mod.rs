@@ -148,7 +148,7 @@ struct Transpiler {
     /// grout font number to document font
     doc_font_map: HashMap<usize, usize>,
     widths: HashMap<usize, GlyphMap>,
-    name_maps: HashMap<usize, fonts::NameMap<u8>>,
+    name_maps: HashMap<usize, fonts::NameTable<u8>>,
 
     /// by document font: codes used, for subsetting and /ToUnicode
     used_chars: HashMap<usize, [bool; 256]>,
@@ -156,9 +156,9 @@ struct Transpiler {
     encodings: HashMap<usize, FontEncoding>,
 
     /// by grout font number
-    high_glyphs: HashMap<usize, fonts::NameMap<String>>,
-    high_widths: HashMap<usize, fonts::NameMap<u64>>,
-    unicode: HashMap<usize, fonts::NameMap<String>>,
+    high_glyphs: HashMap<usize, fonts::NameTable<String>>,
+    high_widths: HashMap<usize, fonts::NameTable<u64>>,
+    unicode: HashMap<usize, fonts::NameTable<String>>,
     font_names: HashMap<usize, String>,
     overflow: HashMap<usize, Vec<OverflowSlot>>,
     overflow_names: HashMap<usize, HashMap<String, (usize, u8)>>,
@@ -459,7 +459,7 @@ impl Transpiler {
                 }
             } else if let Some(otf) = (!self.type1_only).then(|| self.dirs.find_opentype(&name, &self.log)).flatten() {
                 self.log.dbg(format_args!("{}: embedding OpenType font {} for groff font {name}\n", self.line_num, otf.font_name));
-                let (maps, widths) = self.dirs.font_tables(&name).unwrap_or_else(|_| (fonts::FontMaps::empty(), None));
+                let (maps, widths) = self.dirs.font_tables(&name).unwrap_or_else(|_| (fonts::FontTables::empty(), None));
                 widths_read = widths;
                 let doc = self.doc.as_mut().expect("document");
                 doc_font = doc.add_cid_font();
@@ -472,7 +472,7 @@ impl Transpiler {
                 self.unicode.insert(num, maps.unicode);
             } else if let Some(fd) = self.dirs.find_type1(&name, &self.log) {
                 self.log.dbg(format_args!("{}: embedding Type1 font {} for groff font {name}\n", self.line_num, fd.font_name));
-                let (maps, widths) = self.dirs.font_tables(&name).unwrap_or_else(|_| (fonts::FontMaps::empty(), None));
+                let (maps, widths) = self.dirs.font_tables(&name).unwrap_or_else(|_| (fonts::FontTables::empty(), None));
                 // an empty encoding would replace the Latin-1 default
                 let diffs = maps.encoding.iter().any(Option::is_some).then(|| fonts::encoding_to_diffs(&maps.encoding));
                 widths_read = widths;
@@ -777,7 +777,7 @@ impl Transpiler {
     }
 
     /// a /ToUnicode CMap for the codes of a font the document uses
-    fn add_to_unicode(&mut self, font: usize, names: &[Option<String>; 256], umap: &fonts::NameMap<String>) {
+    fn add_to_unicode(&mut self, font: usize, names: &[Option<String>; 256], umap: &fonts::NameTable<String>) {
         let Some(used) = self.used_chars.get(&font) else { return };
         let mut entries = String::new();
         let mut block = String::new();
@@ -819,7 +819,7 @@ impl Transpiler {
         if let Some(loc) = self.overflow_names.get(&num).and_then(|m| m.get(name)) {
             return Some(*loc);
         }
-        let ps = self.high_glyphs.get(&num)?.get(name)?.clone();
+        let ps = self.high_glyphs.get(&num)?.get(name)?;
         let primary = *self.doc_font_map.get(&num)?;
         let font_name = self.font_names.get(&num)?.clone();
         let list = self.overflow.entry(num).or_default();
@@ -854,7 +854,7 @@ impl Transpiler {
         let line = self.line_num;
         let st = self.cid.get_mut(&font).expect("cid font");
         let old = match st.otf.gids.get(name) {
-            Some(&g) => g,
+            Some(g) => g,
             None => {
                 if st.missing.insert(name.to_string()) {
                     self.log.warn(format_args!("{line}: warning: {} has no glyph {name}\n", st.otf.font_name));
@@ -981,7 +981,6 @@ impl Transpiler {
             .cur_font
             .and_then(|f| self.name_maps.get(&f))
             .and_then(|m| m.get(&name).or_else(|| uni.and_then(|u| m.get(u))))
-            .copied()
             .or_else(|| static_glyph_code(&name));
         // a CID font: the glyph by its PostScript name, whatever its code
         if let Some((num, font)) = self.cur_font.and_then(|f| Some((f, self.cid_font(f)?))) {
@@ -989,9 +988,9 @@ impl Transpiler {
                 Some(c) => self.code_name(font, c).map(|n| (n, self.widths.get(&num).map_or(0, |w| w[c as usize]))),
                 None => {
                     let high = self.high_glyphs.get(&num);
-                    let ps = high.and_then(|h| h.get(&name).or_else(|| uni.and_then(|u| h.get(u)))).cloned();
+                    let ps = high.and_then(|h| h.get(&name).or_else(|| uni.and_then(|u| h.get(u))));
                     ps.map(|ps| {
-                        let w = self.high_widths.get(&num).and_then(|m| m.get(&ps)).copied().unwrap_or(0);
+                        let w = self.high_widths.get(&num).and_then(|m| m.get(&ps)).unwrap_or(0);
                         (ps, w)
                     })
                 }
@@ -1163,7 +1162,7 @@ impl Transpiler {
                 let mut widths = [0u64; 256];
                 for (b, n) in ov.enc.iter().enumerate() {
                     if let (Some(n), Some(wm)) = (n, widths_by_name) {
-                        widths[b] = wm.get(n).copied().unwrap_or(0);
+                        widths[b] = wm.get(n).unwrap_or(0);
                     }
                 }
                 let diffs = fonts::encoding_to_diffs(&ov.enc);

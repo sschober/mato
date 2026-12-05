@@ -5,7 +5,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::marker::PhantomData;
 use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::bincache::{Reader, Writer};
 
 /// widths in thousandths of an em, by code (0 to 256)
 pub type GlyphMap = [u64; 257];
@@ -13,6 +17,142 @@ pub type GlyphMap = [u64; 257];
 /// a table keyed by glyph name: built for every font of every run, where
 /// std's SipHash is needless overhead
 pub type NameMap<V> = crate::render::grout::font::FnvMap<String, V>;
+
+/// a read-only table from glyph names to values, as the PDF writer
+/// keeps it: the entries as the binary cache stores them, sorted by name
+/// and found by binary search. A run looks up a hundred names of a few
+/// thousand; putting all of them into a hash table took longer than the
+/// rest of reading the font, and reading this one back is copying bytes.
+pub struct NameTable<V> {
+    /// the entries one after the other: name (length, bytes), value
+    buf: Arc<[u8]>,
+    /// where each entry starts, in the order of the names
+    off: Arc<[u32]>,
+    _v: PhantomData<fn() -> V>,
+}
+
+/// what a `NameTable` holds
+pub trait TableValue: Sized {
+    fn put(&self, w: &mut Writer);
+    fn take(r: &mut Reader) -> Option<Self>;
+}
+
+impl TableValue for u8 {
+    fn put(&self, w: &mut Writer) {
+        w.u8(*self);
+    }
+    fn take(r: &mut Reader) -> Option<Self> {
+        r.u8()
+    }
+}
+
+impl TableValue for u16 {
+    fn put(&self, w: &mut Writer) {
+        w.bytes(&self.to_le_bytes());
+    }
+    fn take(r: &mut Reader) -> Option<Self> {
+        Some(u16::from_le_bytes(r.bytes(2)?.try_into().ok()?))
+    }
+}
+
+impl TableValue for u64 {
+    fn put(&self, w: &mut Writer) {
+        w.u64(*self);
+    }
+    fn take(r: &mut Reader) -> Option<Self> {
+        r.u64()
+    }
+}
+
+impl TableValue for String {
+    fn put(&self, w: &mut Writer) {
+        w.str(self);
+    }
+    fn take(r: &mut Reader) -> Option<Self> {
+        r.string()
+    }
+}
+
+impl<V> Clone for NameTable<V> {
+    fn clone(&self) -> Self {
+        NameTable { buf: self.buf.clone(), off: self.off.clone(), _v: PhantomData }
+    }
+}
+
+impl<V> Default for NameTable<V> {
+    fn default() -> Self {
+        NameTable { buf: Arc::from([]), off: Arc::from([]), _v: PhantomData }
+    }
+}
+
+impl<V: TableValue> NameTable<V> {
+    /// the name of entry `i`: `off` holds only entries checked when the
+    /// table was made
+    fn key(&self, i: usize) -> &[u8] {
+        let o = self.off[i] as usize;
+        let n = u32::from_le_bytes(self.buf[o..o + 4].try_into().expect("four bytes")) as usize;
+        &self.buf[o + 4..o + 4 + n]
+    }
+
+    pub fn get(&self, name: &str) -> Option<V> {
+        let (mut lo, mut hi) = (0, self.off.len());
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            match self.key(mid).cmp(name.as_bytes()) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => {
+                    let o = self.off[mid] as usize + 4 + name.len();
+                    return V::take(&mut Reader::new(&self.buf[o..]));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn write(&self, w: &mut Writer) {
+        w.len(self.off.len());
+        w.len(self.buf.len());
+        w.bytes(&self.buf);
+    }
+
+    /// a table as `write` wrote it, every entry checked: the names in
+    /// order, each value whole, nothing left over
+    pub fn read(r: &mut Reader) -> Option<Self> {
+        let n = r.len()?;
+        let len = r.len()?;
+        let buf = r.bytes(len)?;
+        let mut e = Reader::new(buf);
+        let mut off = Vec::with_capacity(n);
+        let mut prev: Option<&[u8]> = None;
+        for _ in 0..n {
+            off.push(u32::try_from(e.pos()).ok()?);
+            let k = e.len()?;
+            let key = e.bytes(k)?;
+            if prev.is_some_and(|p| p >= key) {
+                return None;
+            }
+            prev = Some(key);
+            V::take(&mut e)?;
+        }
+        (e.pos() == buf.len()).then(|| NameTable { buf: Arc::from(buf), off: off.into(), _v: PhantomData })
+    }
+}
+
+impl<V: TableValue> From<NameMap<V>> for NameTable<V> {
+    fn from(m: NameMap<V>) -> Self {
+        let mut entries: Vec<(String, V)> = m.into_iter().collect();
+        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut w = Writer(Vec::new());
+        let mut off = Vec::with_capacity(entries.len());
+        for (k, v) in &entries {
+            off.push(w.0.len() as u32);
+            w.str(k);
+            v.put(&mut w);
+        }
+        NameTable { buf: w.0.into(), off: off.into(), _v: PhantomData }
+    }
+}
 
 /// code (0 to 255) to PostScript name
 pub type FontEncoding = [Option<String>; 256];
@@ -152,6 +292,33 @@ impl FontMaps {
     }
 }
 
+/// `FontMaps` as the PDF writer keeps them (see `NameTable`)
+pub struct FontTables {
+    pub encoding: FontEncoding,
+    pub name_map: NameTable<u8>,
+    pub high_glyphs: NameTable<String>,
+    pub high_widths: NameTable<u64>,
+    pub unicode: NameTable<String>,
+}
+
+impl FontTables {
+    pub fn empty() -> Self {
+        FontMaps::empty().into()
+    }
+}
+
+impl From<FontMaps> for FontTables {
+    fn from(m: FontMaps) -> Self {
+        FontTables {
+            encoding: m.encoding,
+            name_map: m.name_map.into(),
+            high_glyphs: m.high_glyphs.into(),
+            high_widths: m.high_widths.into(),
+            unicode: m.unicode.into(),
+        }
+    }
+}
+
 /// another name for a glyph read before; the first entry for a name wins
 fn add_glyph_name(m: &mut FontMaps, name: &str, code: u64, ps: &str) {
     if code < 256 {
@@ -224,7 +391,7 @@ impl FontDirs {
     }
 
     /// groff name to code, for fonts not embedded
-    pub fn glyph_name_map(&self, name: &str) -> Result<NameMap<u8>, String> {
+    pub fn glyph_name_map(&self, name: &str) -> Result<NameTable<u8>, String> {
         let data = self.read(name)?;
         let mut map = NameMap::default();
         for line in Self::charset(&data) {
@@ -232,7 +399,7 @@ impl FontDirs {
                 map.insert(lossy(groff), code);
             }
         }
-        Ok(map)
+        Ok(map.into())
     }
 
     /// code to PostScript name, the first for each code
@@ -319,9 +486,9 @@ impl FontDirs {
 
     /// `font_maps` and `glyph_map` of a description, from the binary
     /// cache when that is current (`crate::bincache`)
-    pub fn font_tables(&self, name: &str) -> Result<(FontMaps, Option<GlyphMap>), String> {
+    pub fn font_tables(&self, name: &str) -> Result<(FontTables, Option<GlyphMap>), String> {
         let p = self.locate(name).ok_or("FontNotFound")?;
-        let build = || Some((self.font_maps(name).ok()?, self.glyph_map(name).ok()));
+        let build = || Some((self.font_maps(name).ok()?.into(), self.glyph_map(name).ok()));
         crate::bincache::cached(&p, "gropdf", build, encode_tables, decode_tables).ok_or_else(|| format!("{}: cannot read", p.display()))
     }
 
@@ -652,7 +819,7 @@ fn push_utf16(out: &mut String, cp: u32) {
 /// CMap (`00660069` for fi), or None when unknown. A variant (`a.sc`)
 /// stands for its base glyph, a ligature (`f_f_i`, `fi`) for its letters.
 #[must_use]
-pub fn glyph_text(unicode: &NameMap<String>, name: &str) -> Option<String> {
+pub fn glyph_text(unicode: &NameTable<String>, name: &str) -> Option<String> {
     const LETTERS: [&str; 7] = ["00660066", "00660069", "0066006C", "006600660069", "00660066006C", "00730074", "00730074"];
     let base = match name.find('.') {
         Some(0) | None => name,
@@ -677,8 +844,10 @@ pub fn glyph_text(unicode: &NameMap<String>, name: &str) -> Option<String> {
             continue;
         }
         let mut four = false;
+        let found;
         let hexes: &str = if let Some(h) = unicode.get(part) {
-            h
+            found = h;
+            &found
         } else if part.starts_with("uni") && part.len() >= 7 && (part.len() - 3) % 4 == 0 {
             four = true;
             &part[3..]
@@ -803,11 +972,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn name_table_round_trip() {
+        let m: NameMap<u64> = [("b", 2), ("a", 1), ("uni00E4", 228), ("", 0), ("zz", u64::MAX)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let t: NameTable<u64> = m.clone().into();
+        let mut w = Writer(Vec::new());
+        t.write(&mut w);
+        let back = NameTable::<u64>::read(&mut Reader::new(&w.0)).expect("reads back");
+        for (k, v) in &m {
+            assert_eq!(t.get(k), Some(*v), "{k}");
+            assert_eq!(back.get(k), Some(*v), "{k}");
+        }
+        assert_eq!(back.get("c"), None);
+        assert_eq!(NameTable::<u64>::default().get("a"), None);
+        // cut short anywhere: refused, never a panic
+        for n in 0..w.0.len() {
+            let mut r = Reader::new(&w.0[..n]);
+            assert!(NameTable::<u64>::read(&mut r).is_none() || r.pos() < n, "cut at {n}");
+        }
+        // names out of order: refused
+        let mut x = Writer(Vec::new());
+        x.len(2);
+        x.len(2 * (4 + 1 + 8));
+        for k in ["b", "a"] {
+            x.str(k);
+            x.u64(0);
+        }
+        assert!(NameTable::<u64>::read(&mut Reader::new(&x.0)).is_none());
+    }
+
+    #[test]
     fn glyph_text_for_to_unicode() {
-        let u: NameMap<String> = [("a", "0061"), ("two", "0032"), ("f", "0066"), ("i", "0069"), ("fi", "FB01"), ("adieresis", "00E4")]
+        let u: NameTable<String> = [("a", "0061"), ("two", "0032"), ("f", "0066"), ("i", "0069"), ("fi", "FB01"), ("adieresis", "00E4")]
             .iter()
             .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
-            .collect();
+            .collect::<NameMap<_>>()
+            .into();
         for (name, want) in [
             ("a", "0061"),
             ("a.sc", "0061"),
@@ -872,7 +1071,7 @@ pub struct OtfFont {
     pub descent: i64,
     pub cap_height: i64,
     pub flags: u32,
-    pub gids: HashMap<String, u16>,
+    pub gids: NameTable<u16>,
 }
 
 /// read `X.gid` (see `OtfFont`)
@@ -888,8 +1087,9 @@ pub fn parse_gid_map(text: &str, data: Rc<Vec<u8>>) -> Result<OtfFont, String> {
         descent: 0,
         cap_height: 0,
         flags: 32,
-        gids: HashMap::new(),
+        gids: NameTable::default(),
     };
+    let mut gids = NameMap::default();
     let mut lines = text.lines();
     let int = |v: &str| v.trim().parse::<i64>().map_err(|_| format!("not a number: {v}"));
     for l in lines.by_ref() {
@@ -916,9 +1116,10 @@ pub fn parse_gid_map(text: &str, data: Rc<Vec<u8>>) -> Result<OtfFont, String> {
     for l in lines {
         if let Some((name, g)) = l.rsplit_once(' ') {
             let g = g.parse::<u16>().map_err(|_| format!("bad glyph line: {l}"))?;
-            f.gids.entry(name.to_string()).or_insert(g);
+            gids.entry(name.to_string()).or_insert(g);
         }
     }
+    f.gids = gids.into();
     if f.font_name.is_empty() {
         return Err("no fontname".into());
     }
@@ -932,18 +1133,44 @@ impl FontDirs {
         let desc = self.locate(groff_name)?;
         let otf = PathBuf::from(format!("{}.otf", desc.display()));
         let gid = PathBuf::from(format!("{}.gid", desc.display()));
-        let (Ok(data), Ok(text)) = (std::fs::read(&otf), std::fs::read_to_string(&gid)) else { return None };
-        match parse_gid_map(&text, Rc::new(data)) {
-            Ok(f) => Some(f),
-            Err(e) => {
-                log.warn(format_args!("warning: {}: {e}\n", gid.display()));
-                None
-            }
-        }
+        let data = std::fs::read(&otf).ok()?;
+        let read = || {
+            let text = std::fs::read_to_string(&gid).ok()?;
+            parse_gid_map(&text, Rc::default()).map_err(|e| log.warn(format_args!("warning: {}: {e}\n", gid.display()))).ok()
+        };
+        let mut f = crate::bincache::cached(&gid, "gid", read, encode_otf, decode_otf)?;
+        f.data = Rc::new(data);
+        Some(f)
     }
 }
 
-fn encode_tables((m, widths): &(FontMaps, Option<GlyphMap>), w: &mut crate::bincache::Writer) {
+/// an `OtfFont` without its data, for the binary cache
+fn encode_otf(f: &OtfFont, w: &mut Writer) {
+    w.str(&f.font_name);
+    w.u8(f.cff as u8);
+    w.u32(f.index);
+    for v in f.bbox.into_iter().chain([f.italic_angle, f.ascent, f.descent, f.cap_height]) {
+        w.u64(v as u64);
+    }
+    w.u32(f.flags);
+    f.gids.write(w);
+}
+
+fn decode_otf(r: &mut Reader) -> Option<OtfFont> {
+    let font_name = r.string()?;
+    let cff = r.u8()? != 0;
+    let index = r.u32()?;
+    let mut v = [0i64; 8];
+    for x in v.iter_mut() {
+        *x = r.u64()? as i64;
+    }
+    let flags = r.u32()?;
+    let gids = NameTable::read(r)?;
+    let [b0, b1, b2, b3, italic_angle, ascent, descent, cap_height] = v;
+    Some(OtfFont { data: Rc::default(), font_name, cff, index, bbox: [b0, b1, b2, b3], italic_angle, ascent, descent, cap_height, flags, gids })
+}
+
+fn encode_tables((m, widths): &(FontTables, Option<GlyphMap>), w: &mut Writer) {
     for e in &m.encoding {
         match e {
             Some(n) => {
@@ -953,54 +1180,33 @@ fn encode_tables((m, widths): &(FontMaps, Option<GlyphMap>), w: &mut crate::binc
             None => w.u8(0),
         }
     }
-    w.len(m.name_map.len());
-    for (n, &c) in &m.name_map {
-        w.str(n);
-        w.u8(c);
-    }
-    for map in [&m.high_glyphs, &m.unicode] {
-        w.len(map.len());
-        for (k, v) in map {
-            w.str(k);
-            w.str(v);
-        }
-    }
-    w.len(m.high_widths.len());
-    for (k, &v) in &m.high_widths {
-        w.str(k);
-        w.u64(v);
-    }
+    m.name_map.write(w);
+    m.high_glyphs.write(w);
+    m.high_widths.write(w);
+    m.unicode.write(w);
     match widths {
         Some(g) => {
             w.u8(1);
-            g.iter().for_each(|&x| w.u64(x));
+            for &x in g {
+                w.u64(x);
+            }
         }
         None => w.u8(0),
     }
 }
 
-fn decode_tables(r: &mut crate::bincache::Reader) -> Option<(FontMaps, Option<GlyphMap>)> {
-    let mut m = FontMaps::empty();
-    for e in m.encoding.iter_mut() {
+fn decode_tables(r: &mut Reader) -> Option<(FontTables, Option<GlyphMap>)> {
+    let mut encoding: FontEncoding = std::array::from_fn(|_| None);
+    for e in encoding.iter_mut() {
         *e = match r.u8()? {
             0 => None,
             _ => Some(r.string()?),
         };
     }
-    for _ in 0..r.len()? {
-        let n = r.string()?;
-        m.name_map.insert(n, r.u8()?);
-    }
-    for map in [&mut m.high_glyphs, &mut m.unicode] {
-        for _ in 0..r.len()? {
-            let k = r.string()?;
-            map.insert(k, r.string()?);
-        }
-    }
-    for _ in 0..r.len()? {
-        let k = r.string()?;
-        m.high_widths.insert(k, r.u64()?);
-    }
+    let name_map = NameTable::read(r)?;
+    let high_glyphs = NameTable::read(r)?;
+    let high_widths = NameTable::read(r)?;
+    let unicode = NameTable::read(r)?;
     let widths = match r.u8()? {
         0 => None,
         _ => {
@@ -1011,5 +1217,5 @@ fn decode_tables(r: &mut crate::bincache::Reader) -> Option<(FontMaps, Option<Gl
             Some(g)
         }
     };
-    Some((m, widths))
+    Some((FontTables { encoding, name_map, high_glyphs, high_widths, unicode }, widths))
 }
