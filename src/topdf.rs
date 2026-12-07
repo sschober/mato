@@ -1,0 +1,96 @@
+//! A markdown file to its PDF (or its grout), in-process: what
+//! `matogrout` does, for programs that link mato instead of running it
+//! (the diary service). Fonts, hyphenation patterns and the PDF writer's
+//! tables are kept for the life of the process (`grout::font`,
+//! `grout::hyph`, `gropdf::fonts`) and read again when their files
+//! change, so every document after the first skips reading them.
+//!
+//! A `Job` touches no process-wide state: several may run at once on
+//! different threads.
+use std::fs;
+
+use crate::config::Config;
+use crate::render::grout;
+use crate::{create_default_chain, transform, Render};
+
+#[derive(Debug, Clone, Default)]
+pub struct Job {
+    /// the markdown file
+    pub input: String,
+    /// the PDF to write; None: the grout is returned instead
+    pub pdf_out: Option<String>,
+    /// the page setup; None: `preamble.mom` next to the input, else
+    /// ~/.config/mato/preamble.mom, else the diary's built-in setup
+    pub preamble_file: Option<String>,
+    pub no_preamble: bool,
+    /// the typography debug view: None off, Some(false) on, Some(true)
+    /// with kerns (`grout::typo_from_env` reads MATO_DEBUG_TYPO)
+    pub typo: Option<bool>,
+}
+
+#[derive(Debug, Default)]
+pub struct Output {
+    /// the grout, when there was no `pdf_out`
+    pub grout: Option<String>,
+    /// warnings about the preamble
+    pub warnings: Vec<String>,
+    /// the typography debug view's summary, one line each (empty when
+    /// the view is off)
+    pub typography: Vec<String>,
+}
+
+impl Job {
+    /// a job for `input` writing `pdf`
+    pub fn pdf(input: &str, pdf: &str) -> Job {
+        Job { input: input.into(), pdf_out: Some(pdf.into()), ..Job::default() }
+    }
+
+    /// the typography debug view on (`kern`: pair kerns too) or off
+    pub fn with_typo(mut self, typo: Option<bool>) -> Job {
+        self.typo = typo;
+        self
+    }
+
+    pub fn run(&self) -> Result<Output, String> {
+        let mut result = Output::default();
+        let mut config = Config::default();
+        config.source_file = self.input.clone();
+        config.lang = "den".into();
+        config.skip_preamble = self.no_preamble;
+        let text_preamble = match &self.preamble_file {
+            Some(f) => fs::read_to_string(f).map_err(|e| format!("cannot read preamble '{f}': {e}"))?,
+            None => crate::locate_and_load_preamble(&config, "preamble.mom", ""),
+        };
+        let style = if text_preamble.trim().is_empty() {
+            grout::PageStyle::diary()
+        } else {
+            let setup = grout::preamble::parse(&text_preamble);
+            result.warnings.extend(setup.warnings.iter().map(|w| w.to_string()));
+            if let Some(l) = setup.lang {
+                config.lang = l;
+            }
+            setup.style
+        };
+        let mut chain = create_default_chain(&config, true);
+        let mut renderer = grout::new(style)?;
+        renderer.typo = self.typo;
+        let typography = renderer.typography.clone();
+        let mut render: Box<dyn Render + '_> = Box::new(renderer);
+        let text = fs::read_to_string(&self.input).map_err(|e| format!("cannot read '{}': {e}", self.input))?;
+        let out = transform(&mut render, &mut chain, &config, &text);
+        result.typography = typography.take();
+
+        let Some(pdf) = &self.pdf_out else {
+            result.grout = Some(out);
+            return Ok(result);
+        };
+        let opts = crate::gropdf::Options { font_dirs: crate::data::dirs(), log: crate::gropdf::Log::default() };
+        let bytes = crate::gropdf::grout_to_pdf(out.as_bytes(), &opts)?;
+        // write next to the target and rename, so a viewer watching the
+        // PDF never reads half a file
+        let tmp = format!("{pdf}.matogrout-tmp");
+        fs::write(&tmp, bytes).map_err(|e| format!("cannot write '{tmp}': {e}"))?;
+        fs::rename(&tmp, pdf).map_err(|e| format!("cannot write '{pdf}': {e}"))?;
+        Ok(result)
+    }
+}

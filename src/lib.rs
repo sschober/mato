@@ -34,6 +34,7 @@ pub mod syntax;
 pub mod type1;
 pub mod alacritty_cli;
 pub mod term_cli;
+pub mod topdf;
 pub mod watch;
 pub mod wezterm_cli;
 

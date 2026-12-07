@@ -6,7 +6,8 @@
 //! without -o the grout goes to stdout; with -o it becomes the given PDF
 //! file (`mato::gropdf`, in-process). Fonts and hyphenation patterns
 //! come from mato's data directory (see `mato::data`); groff is not
-//! involved.
+//! involved. The work itself is `mato::topdf`, which programs can link
+//! instead of running this one.
 //!
 //! `-w` sets the file again after every write to it (needs `-o`): the
 //! preview pane of `matoedit`.
@@ -15,31 +16,28 @@
 //! same `preamble.mom` the groff back-end uses: next to the input file,
 //! else ~/.config/mato/preamble.mom, else the diary's built-in setup.
 use std::env;
-use std::fs;
 use std::io::Write;
-
-use mato::config::Config;
-use mato::render::grout;
-use mato::{create_default_chain, die, transform, watch, Render};
 use std::time::Instant;
+
+use mato::render::grout;
+use mato::topdf::Job;
+use mato::{die, watch};
 
 fn main() -> std::io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    let mut job = Job { typo: grout::typo_from_env(), ..Job::default() };
     let mut input = None;
-    let mut pdf_out = None;
-    let mut preamble_file = None;
-    let mut no_preamble = false;
     let mut watch = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "-o" => pdf_out = it.next().cloned(),
-            "--preamble" => preamble_file = it.next().cloned(),
-            "--no-preamble" => no_preamble = true,
+            "-o" => job.pdf_out = it.next().cloned(),
+            "--preamble" => job.preamble_file = it.next().cloned(),
+            "--no-preamble" => job.no_preamble = true,
             "-w" | "--watch" => watch = true,
-            // the typography debug view: see MATO_DEBUG_TYPO in grout
-            "--debug-typo" => env::set_var("MATO_DEBUG_TYPO", "1"),
-            "--debug-typo=kern" => env::set_var("MATO_DEBUG_TYPO", "kern"),
+            // the typography debug view (see `grout::TypoDebug`)
+            "--debug-typo" => job.typo = Some(false),
+            "--debug-typo=kern" => job.typo = Some(true),
             "-v" | "--version" => {
                 println!("matogrout - {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
@@ -52,13 +50,13 @@ fn main() -> std::io::Result<()> {
         }
     }
     let Some(input) = input else { die!("no markdown input file provided!") };
-    if watch && pdf_out.is_none() {
+    job.input = input;
+    if watch && job.pdf_out.is_none() {
         die!("--watch needs -o out.pdf");
     }
-    let job = Job { input, pdf_out, preamble_file, no_preamble };
 
     if !watch {
-        if let Err(e) = job.run() {
+        if let Err(e) = run(&job) {
             die!("{e}");
         }
         return Ok(());
@@ -68,7 +66,7 @@ fn main() -> std::io::Result<()> {
     let kqueue = watch::Kqueue::create();
     loop {
         let start = Instant::now();
-        match job.run() {
+        match run(&job) {
             Ok(()) => eprintln!("matogrout: {} in {} ms", job.pdf_out.as_deref().unwrap_or("-"), start.elapsed().as_millis()),
             Err(e) => eprintln!("matogrout: {e}"),
         }
@@ -78,50 +76,17 @@ fn main() -> std::io::Result<()> {
 
 const USAGE: &str = "usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble] [--debug-typo[=kern]] [-v]";
 
-struct Job {
-    input: String,
-    pdf_out: Option<String>,
-    preamble_file: Option<String>,
-    no_preamble: bool,
-}
-
-impl Job {
-    fn run(&self) -> Result<(), String> {
-        let mut config = Config::default();
-        config.source_file = self.input.clone();
-        config.lang = "den".into();
-        config.skip_preamble = self.no_preamble;
-        let text_preamble = match &self.preamble_file {
-            Some(f) => fs::read_to_string(f).map_err(|e| format!("cannot read preamble '{f}': {e}"))?,
-            None => mato::locate_and_load_preamble(&config, "preamble.mom", ""),
-        };
-        let style = if text_preamble.trim().is_empty() {
-            grout::PageStyle::diary()
-        } else {
-            let setup = grout::preamble::parse(&text_preamble);
-            for w in &setup.warnings {
-                eprintln!("matogrout: {w}");
-            }
-            if let Some(l) = setup.lang {
-                config.lang = l;
-            }
-            setup.style
-        };
-        let mut chain = create_default_chain(&config, true);
-        let renderer = grout::new(style)?;
-        let mut render: Box<dyn Render + '_> = Box::new(renderer);
-        let text = fs::read_to_string(&self.input).map_err(|e| format!("cannot read '{}': {e}", self.input))?;
-        let out = transform(&mut render, &mut chain, &config, &text);
-
-        let Some(pdf) = &self.pdf_out else {
-            return std::io::stdout().write_all(out.as_bytes()).map_err(|e| e.to_string());
-        };
-        let opts = mato::gropdf::Options { font_dirs: mato::data::dirs(), log: mato::gropdf::Log::default() };
-        let bytes = mato::gropdf::grout_to_pdf(out.as_bytes(), &opts)?;
-        // write next to the target and rename, so a viewer watching the
-        // PDF never reads half a file
-        let tmp = format!("{pdf}.matogrout-tmp");
-        fs::write(&tmp, bytes).map_err(|e| format!("cannot write '{tmp}': {e}"))?;
-        fs::rename(&tmp, pdf).map_err(|e| format!("cannot write '{pdf}': {e}"))
+/// the job, with its messages on stderr and the grout (without -o) on stdout
+fn run(job: &Job) -> Result<(), String> {
+    let out = job.run()?;
+    for w in &out.warnings {
+        eprintln!("matogrout: {w}");
     }
+    for t in &out.typography {
+        eprintln!("typography: {t}");
+    }
+    if let Some(g) = out.grout {
+        std::io::stdout().write_all(g.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

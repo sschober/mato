@@ -318,6 +318,12 @@ pub struct Renderer {
     /// the typography debug view's notes from setting the pages (levers),
     /// printed with its summary
     typo_notes: std::cell::RefCell<Vec<String>>,
+    /// the typography debug view: None off, Some(false) on, Some(true)
+    /// with kerns; from MATO_DEBUG_TYPO unless set
+    pub typo: Option<bool>,
+    /// the debug view's summary of the last document, one line each
+    /// (shared, like `stats`)
+    pub typography: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     style: PageStyle,
     fonts: Fonts,
     font_names: Vec<String>,
@@ -338,7 +344,13 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), style, fonts, font_names, hyph, lexicon: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, font_names, hyph, lexicon: Default::default(), warnings: Vec::new() })
+}
+
+/// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
+/// Some(false) on, Some(true) with kerns
+pub fn typo_from_env() -> Option<bool> {
+    TypoDebug::level()
 }
 
 /// the word list for a compound's joints, read once
@@ -1433,7 +1445,7 @@ impl Renderer {
         let lpp = s.lines_per_page();
         let mut breaker = Breaker::default();
         breaker.troff = s.troff_breaking;
-        let typo_on = TypoDebug::level().is_some();
+        let typo_on = self.typo.is_some();
         let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
@@ -2004,12 +2016,12 @@ impl Renderer {
             }
         }
         let mut links_started = std::collections::HashSet::new();
-        let typo = TypoDebug::from_env(pages, &self.fonts);
+        let mut report = Vec::new();
+        let typo = TypoDebug::new(self.typo, pages, &self.fonts, &mut report);
         if typo.is_some() {
-            for n in self.typo_notes.borrow().iter() {
-                eprintln!("typography: {n}");
-            }
+            report.extend(self.typo_notes.borrow().iter().cloned());
         }
+        *self.typography.borrow_mut() = report;
         let _ = writeln!(o, "x T pdf\nx res 72000 1 1\nx init");
         for (pn, page) in pages.iter().enumerate() {
             let _ = writeln!(o, "p{}", pn + 1);
@@ -2727,8 +2739,8 @@ impl TypoDebug {
         }
     }
 
-    fn from_env(pages: &[Vec<Mark>], fonts: &Fonts) -> Option<TypoDebug> {
-        let kern = Self::level()?;
+    fn new(level: Option<bool>, pages: &[Vec<Mark>], fonts: &Fonts, report: &mut Vec<String>) -> Option<TypoDebug> {
+        let kern = level?;
         let lines = || {
             pages.iter().enumerate().flat_map(|(pn, p)| {
                 p.iter().filter_map(move |m| match m {
@@ -2780,13 +2792,13 @@ impl TypoDebug {
         }
         // 100 for a text without a loose, squeezed or hyphenated line
         let score = if counted == 0 { 100.0 } else { (100.0 * (1.0 - fault_sum / f64::from(counted))).max(0.0) };
-        eprintln!(
-            "typography: score {score:.0}; {just} justified lines; spaces wider than 1.6x in {wide}, wider than 2x in {very}, squeezed in {squeezed}; \
+        report.push(format!(
+            "score {score:.0}; {just} justified lines; spaces wider than 1.6x in {wide}, wider than 2x in {very}, squeezed in {squeezed}; \
              {hyph} hyphenated lines, {runs} runs of 3+; {hang} lines hang into the margin; mean density {mean:.3}"
-        );
-        eprintln!("typography: font expansion in {expanded} lines, at most {:.1}%", f64::from(max_expand) / 1000.0);
+        ));
+        report.push(format!("font expansion in {expanded} lines, at most {:.1}%", f64::from(max_expand) / 1000.0));
         if let Some((r, pn, y)) = worst {
-            eprintln!("typography: widest spaces {r:.2}x natural, page {pn}, {:.0} mm from the top", f64::from(y) / 72000.0 * 25.4);
+            report.push(format!("widest spaces {r:.2}x natural, page {pn}, {:.0} mm from the top", f64::from(y) / 72000.0 * 25.4));
         }
         // spots: lines with spaces beyond 1.25x or a hyphen, with their
         // text, for an editor to find them in the source (Miary, which
@@ -2837,16 +2849,16 @@ impl TypoDebug {
                     what.push_str(" river");
                 }
                 if !words.is_empty() {
-                    eprintln!("typography: spot: page {pn}, {what}: {}", words.join(" "));
+                    report.push(format!("spot: page {pn}, {what}: {}", words.join(" ")));
                 }
             }
             prev_hyphen = d.hyphen;
         }
-        eprintln!(
-            "typography: spaces green <=1.25x, yellow <=1.6x, orange <=2x, red beyond, blue squeezed; \
+        report.push(format!(
+            "spaces green <=1.25x, yellow <=1.6x, orange <=2x, red beyond, blue squeezed; \
              hyphens orange (red: 3rd in a row); purple bars: rivers; teal: margin kerning; strip left: grey value{}",
             if kern { "; magenta/cyan: negative/positive kerns" } else { "" }
-        );
+        ));
         Some(TypoDebug { kern, mean })
     }
 

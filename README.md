@@ -23,8 +23,10 @@ md -- matogrout --> grout -- mato::gropdf --> PDF
 pages) and writes groff's intermediate output, which its PDF writer
 (`src/gropdf/`, a port of [gropdf_zig](https://github.com/sschober/gropdf-zig)
 that writes the same bytes) turns into the PDF, in the same process. No
-troff and no groff installation is involved; a page takes around 0.2
-seconds. This is the path the diary uses. `matogropdf` is that writer as
+troff and no groff installation is involved; a diary entry takes about
+20 milliseconds. The same work is a library function, `mato::topdf::Job`,
+which the diary service calls in its own process: fonts, patterns and
+the PDF writer's tables then stay in memory between entries. `matogropdf` is that writer as
 a filter, for groff's own output: `groff -Z … | matogropdf > out.pdf`.
 
 `matogro` still writes groff source with the mom macros. It is no longer
