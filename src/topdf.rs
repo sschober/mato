@@ -51,7 +51,20 @@ impl Job {
         self
     }
 
+    /// sets the document; a panic in mato (a broken image, a bug) comes
+    /// back as an error, so that it does not end a program that links mato
     pub fn run(&self) -> Result<Output, String> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.set())).unwrap_or_else(|p| {
+            let msg = p
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "unknown panic".into());
+            Err(format!("{}: {msg}", self.input))
+        })
+    }
+
+    fn set(&self) -> Result<Output, String> {
         let mut result = Output::default();
         let mut config = Config::default();
         config.source_file = self.input.clone();

@@ -37,7 +37,7 @@ impl ImageConverter<'_> {
                     let joined = parent_dir_path.join(&p);
                     resolved_path = joined
                         .to_str()
-                        .unwrap_or_else(|| crate::die!("image path contains invalid UTF-8: {}", joined.display()))
+                        .unwrap_or_else(|| panic!("image path contains invalid UTF-8: {}", joined.display()))
                         .to_string();
                 }
                 m_dbg!("resolved path: {}", resolved_path);
@@ -72,18 +72,18 @@ impl ImageConverter<'_> {
         if needs_conversion {
             m_dbg!("converting svg to pdf: {}", path);
             let pdf_str = pdf_path.to_str()
-                .unwrap_or_else(|| crate::die!("PDF path contains invalid UTF-8: {}", pdf_path.display()));
+                .unwrap_or_else(|| panic!("PDF path contains invalid UTF-8: {}", pdf_path.display()));
             let svg = std::fs::read_to_string(svg_path)
-                .unwrap_or_else(|e| crate::die!("cannot read {path}: {e}"));
+                .unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
             let pdf = crate::diagram::svg_to_pdf(&svg, svg_path.parent())
-                .unwrap_or_else(|e| crate::die!("{path}: {e}"));
-            std::fs::write(pdf_str, pdf).unwrap_or_else(|e| crate::die!("cannot write {pdf_str}: {e}"));
+                .unwrap_or_else(|e| panic!("{path}: {e}"));
+            std::fs::write(pdf_str, pdf).unwrap_or_else(|e| panic!("cannot write {pdf_str}: {e}"));
         } else {
             m_dbg!("svg pdf cache hit: {}", pdf_path.display());
         }
 
         pdf_path.to_str()
-            .unwrap_or_else(|| crate::die!("PDF path contains invalid UTF-8: {}", pdf_path.display()))
+            .unwrap_or_else(|| panic!("PDF path contains invalid UTF-8: {}", pdf_path.display()))
             .to_string()
     }
 }
