@@ -19,6 +19,7 @@ const REQUIRED_FONTS: &[&str] =
 const OPTIONAL_FONTS: &[&str] = &[
     "IosevkaCurlySlabR", "IosevkaCurlySlabI", "IosevkaCurlySlabB", "IosevkaCurlySlabBI",
     "IBMPlexSansR", "IBMPlexSansI", "IBMPlexSansB", "IBMPlexSansBI",
+    "InterR", "InterI", "InterB", "InterBI",
     "IBMPlexSerifR", "IBMPlexSerifI", "IBMPlexSerifB", "IBMPlexSerifBI",
     "IBMPlexMonoI", "IBMPlexMonoB", "IBMPlexMonoBI",
     "SourceSerifR", "SourceSerifI", "SourceSerifB", "SourceSerifBI",

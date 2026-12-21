@@ -1,10 +1,10 @@
-.\" swiss: a strict grid in IBM Plex Sans, wide left margin, hierarchy by weight alone
+.\" swiss: a strict grid in Inter, wide left margin, hierarchy by weight alone
 .PAPER A4
 .L_MARGIN 2.4i
 .R_MARGIN 1i
 .T_MARGIN 1i
 .B_MARGIN 1i
-.FAMILY IBMPlexSans
+.FAMILY Inter
 .PT_SIZE 9.5
 .AUTOLEAD 4
 .PARA_INDENT 0
@@ -14,7 +14,7 @@
 .HEADING_STYLE 2 NO_CAPS FONT B SIZE +0 SPACE_BEFORE 2
 .HEADING_STYLE 3 FONT R
 .CODE_FAMILY IBMPlexMono
-.MN_INIT L_WIDTH 9P FAMILY IBMPlexSans SIZE -1
+.MN_INIT L_WIDTH 9P FAMILY Inter SIZE -1
 .PDF_LINK_COLOR black
 .hla en
 .hpf hyphen.en

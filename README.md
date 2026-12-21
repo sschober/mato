@@ -25,12 +25,16 @@ mato -w hello.md        # ... and again whenever hello.md is saved
 `mato fonts install` downloads the free fonts mato's styles use
 ([Alegreya](https://github.com/huertatipografica/Alegreya),
 [IBM Plex](https://github.com/IBM/plex) Sans, Serif and Mono,
-[Source Serif](https://github.com/adobe-fonts/source-serif) and
+[Source Serif](https://github.com/adobe-fonts/source-serif),
+[Inter](https://github.com/rsms/inter) and
 [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch), all under
 the SIL Open Font License), pinned to fixed versions and checked by SHA-256,
 and makes mato's font files from them. Fonts already installed on your system
-are used instead; `--no-download` uses only those. It needs `curl`, which
-Linux, macOS and Windows 10 and later have.
+are used instead; `--no-download` uses only those. It needs `curl` and
+`unzip` (Inter comes as an archive), which Linux and macOS have.
+[Iosevka](https://github.com/be5invis/Iosevka) is used for code when it
+is installed on the system, but not downloaded: its packages are over
+100 MB.
 
 ## What you write
 

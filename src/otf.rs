@@ -389,13 +389,18 @@ pub fn afm(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<String, S
     if let Some(v) = &version {
         o.push_str(&format!("Version {v}\n"));
     }
+    // AFM measures in thousandths of an em; a font with another number of
+    // units to the em (Inter: 2048) is scaled to that
+    let upm = face.units_per_em();
+    let k = if upm == 1000 || upm == 0 { 1.0 } else { 1000.0 / f64::from(upm) };
     o.push_str(&format!("StartCharMetrics {}\n", order.len()));
     for (code, g) in &order {
         let w = face.glyph_hor_advance(GlyphId(*g)).unwrap_or(0);
+        let w = if k == 1.0 { i64::from(w) } else { (f64::from(w) * k).round() as i64 };
         let mut b = Bounds { cur: (0.0, 0.0), b: None };
         face.outline_glyph(GlyphId(*g), &mut b);
         let (x0, y0, x1, y1) = b.b.map_or((0, 0, 0, 0), |(a, b, c, d)| {
-            (a.floor() as i64, b.floor() as i64, c.ceil() as i64, d.ceil() as i64)
+            ((a * k).floor() as i64, (b * k).floor() as i64, (c * k).ceil() as i64, (d * k).ceil() as i64)
         });
         o.push_str(&format!("C {code} ; WX {w} ; N {} ; B {x0} {y0} {x1} {y1} ;\n", names[*g as usize]));
     }
@@ -415,6 +420,7 @@ pub fn afm(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<String, S
         for (_, a) in &order {
             if let Some(list) = by_first.get(a) {
                 for (b, v) in list.iter().rev() {
+                    let v = if k == 1.0 { i64::from(*v) } else { (f64::from(*v) * k).round() as i64 };
                     o.push_str(&format!("KPX {} {} {v}\n", names[*a as usize], names[*b as usize]));
                 }
             }

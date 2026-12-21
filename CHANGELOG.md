@@ -6,6 +6,12 @@ lists the changes that matter to users.
 
 ## 0.2.72
 
+- `mato fonts install` also downloads Inter (a release archive, taken
+  apart with `unzip`); the swiss style uses it. Fonts with another number
+  of units to the em than 1000 (Inter: 2048) were set twice as wide;
+  their metrics are scaled now. A list right below a heading no longer
+  has a blank line before it.
+
 - Nine page styles built in: classic, book, diary, modern, swiss,
   technical, editorial, letter, notes. `mato --style NAME doc.md`;
   `mato styles` lists them, `mato styles show NAME` prints one,
