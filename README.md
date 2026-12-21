@@ -107,9 +107,8 @@ The [CHANGELOG](CHANGELOG.md) lists what changed.
 
 ## Licence
 
-mato's code is MIT, see [LICENSE](LICENSE), except `src/afm.rs`, which
-follows groff's afmtodit and is GPL-3.0-or-later like it, as are two data
-tables from GNU groff that mato reads at run time; the other tables
+mato's code is MIT, see [LICENSE](LICENSE). Two data tables from GNU
+groff that mato reads at run time are GPL-3.0-or-later; the other tables
 and the hyphenation patterns have permissive licences, see
 [data/afm/README.md](data/afm/README.md) and
 [data/hyphen/README.md](data/hyphen/README.md). The fonts mato downloads

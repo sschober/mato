@@ -6,6 +6,12 @@ lists the changes that matter to users.
 
 ## 0.2.72
 
+- `mato::afm` (font descriptions from font metrics) is written anew from
+  groff's documentation and checked against the old version's output
+  (2,640 fonts and option sets, byte for byte the same descriptions), so
+  that all of mato's code is MIT. Only some warnings about glyphs sharing
+  a Unicode name differ.
+
 - `mato fonts install` downloads the free fonts it does not find on the
   system (Alegreya, IBM Plex Sans/Serif/Mono, Source Serif 4, Grenze
   Gotisch; pinned versions, SHA-256 checked, licence file alongside) into

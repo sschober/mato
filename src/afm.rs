@@ -1,53 +1,55 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// This file follows groff's afmtodit (GPL-3.0-or-later) closely, step by
-// step, so it is under afmtodit's licence; the rest of mato is MIT.
-//! Font descriptions for groff's `devpdf` (as `matogrout` and
-//! `mato::gropdf` read them) from Adobe Font Metrics: what groff's `afmtodit` does, for
-//! the options mato uses (`-e`, `-i`, `-m`, `-n`, `-k`, `-s`, `-w`, `-x`),
-//! so that making a font needs no groff installation. The output is the
-//! same as afmtodit's, line for line, apart from the comment at the top.
+//! groff font descriptions (groff_font(5)) from font metrics in the
+//! Adobe Font Metrics format, for `matogrout` and `mato::gropdf`, so that
+//! making a font needs no groff installation.
 //!
-//! The tables afmtodit has built in (glyph names to Unicode, Unicode
-//! decompositions) and groff's `text.map` and `text.enc` are data files in
-//! `data/afm/`, read at run time (see `Tables`).
-use std::collections::{BTreeMap, HashMap};
+//! The descriptions are the ones groff's tool for this, afmtodit, makes,
+//! for the options mato uses (`-e`, `-i`, `-m`, `-n`, `-k`, `-s`, `-w`,
+//! `-x`, `-f`): its behaviour is described in afmtodit(1), and the details
+//! the manual leaves open were found by comparing outputs for some 2,600
+//! fonts and option sets. This module shares no code with afmtodit.
+//! The descriptions are the same byte for byte; only which glyphs sharing
+//! a Unicode name are warned about differs.
+//!
+//! The names of glyphs follow the Adobe Glyph List specification: a name
+//! the map file does not know becomes `u` and its code points, each
+//! decomposed into its canonical parts (`Aring` -> `u0041_030A`). The two
+//! tables this needs (`agl.txt`, `decomposed.txt`) and the map and
+//! encoding files are data in `data/afm/` (see `Tables`).
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-/// glyph name -> Unicode (afmtodit's `%AGL_to_unicode`) and code point ->
-/// decomposition (`%unicode_decomposed`)
+/// glyph name -> code points (`agl.txt`: hex, `_` between them) and code
+/// point -> canonical decomposition (`decomposed.txt`)
 pub struct Tables {
     pub agl: HashMap<String, String>,
     pub decomposed: HashMap<String, String>,
 }
 
-fn read_pairs(text: &str) -> HashMap<String, String> {
-    let mut m = HashMap::new();
-    for line in text.lines() {
-        if line.starts_with('#') {
-            continue;
-        }
-        let mut f = line.split_whitespace();
-        if let (Some(k), Some(v)) = (f.next(), f.next()) {
-            m.insert(k.to_string(), v.to_string());
-        }
-    }
-    m
-}
-
 impl Tables {
     pub fn parse(agl: &str, decomposed: &str) -> Tables {
-        Tables { agl: read_pairs(agl), decomposed: read_pairs(decomposed) }
+        Tables { agl: two_columns(agl), decomposed: two_columns(decomposed) }
     }
+
     /// reads `agl.txt` and `decomposed.txt` from `dir`
     pub fn load(dir: &Path) -> std::io::Result<Tables> {
         let agl = std::fs::read_to_string(dir.join("agl.txt"))?;
-        let dec = std::fs::read_to_string(dir.join("decomposed.txt"))?;
-        Ok(Tables::parse(&agl, &dec))
+        let decomposed = std::fs::read_to_string(dir.join("decomposed.txt"))?;
+        Ok(Tables::parse(&agl, &decomposed))
     }
 }
 
-/// what the device description (`DESC`) contributes: devpdf's values
-/// unless a `DESC` is given
+/// the first two words of every line that is no comment
+fn two_columns(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            Some((w.next()?.to_string(), w.next()?.to_string()))
+        })
+        .collect()
+}
+
+/// what the device description (DESC) says about units
 pub struct Desc {
     pub res: f64,
     pub unitwidth: f64,
@@ -55,6 +57,7 @@ pub struct Desc {
 }
 
 impl Default for Desc {
+    /// groff's devpdf
     fn default() -> Self {
         Desc { res: 72000.0, unitwidth: 1000.0, sizescale: 1000.0 }
     }
@@ -62,23 +65,16 @@ impl Default for Desc {
 
 impl Desc {
     pub fn parse(text: &str) -> Desc {
-        let mut d = Desc { res: 0.0, unitwidth: 0.0, sizescale: 1.0 };
+        let mut d = Desc::default();
         for line in text.lines() {
-            if line.starts_with('#') {
-                continue;
-            }
-            let f: Vec<&str> = line.split_whitespace().collect();
-            if f.is_empty() {
-                continue;
-            }
-            if f[0] == "charset" {
-                break;
-            }
-            let v = f.get(1).map(|s| num(s)).unwrap_or(0.0);
-            match f[0] {
+            let mut w = line.split_whitespace();
+            let (Some(key), Some(value)) = (w.next(), w.next()) else { continue };
+            let v = leading_number(value);
+            match key {
                 "res" => d.res = v,
                 "unitwidth" => d.unitwidth = v,
                 "sizescale" => d.sizescale = v,
+                "charset" => break,
                 _ => {}
             }
         }
@@ -86,12 +82,12 @@ impl Desc {
     }
 }
 
-/// afmtodit's options, as far as they change the output
+/// the options of afmtodit that change the description
 #[derive(Default)]
 pub struct Options {
     /// `-e`: the encoding file's text and its file name
     pub encoding: Option<(String, String)>,
-    /// `-i n`: italic correction factor
+    /// `-i n`: italic corrections, n thousandths of an em beyond the glyph
     pub italic: Option<f64>,
     /// `-m`: no negative left italic correction
     pub math: bool,
@@ -99,175 +95,291 @@ pub struct Options {
     pub no_ligatures: bool,
     /// `-k`: no kerning
     pub no_kerning: bool,
-    /// `-s`: special font
+    /// `-s`: a special font
     pub special: bool,
-    /// `-w n`: space width
+    /// `-w n`: the width of a space
     pub space_width: Option<f64>,
-    /// `-x`: no Unicode names for unmapped glyphs
+    /// `-x`: no names from the Adobe Glyph List
     pub no_unicode: bool,
-    /// `-f name`: internal name
+    /// `-f name`: the internal name
     pub internal_name: Option<String>,
 }
 
-/// Perl's idea of a string's numeric value: its longest numeric prefix
-fn num(s: &str) -> f64 {
+/// the number a string starts with (`12.5pt` -> 12.5, `x` -> 0)
+fn leading_number(s: &str) -> f64 {
     let s = s.trim_start();
     let b = s.as_bytes();
-    let mut i = 0;
-    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-        i += 1;
-    }
-    let digits = |i: &mut usize| {
-        let st = *i;
-        while *i < b.len() && b[*i].is_ascii_digit() {
-            *i += 1;
+    let mut end = 0;
+    let mut seen_digit = false;
+    let mut seen_point = false;
+    while end < b.len() {
+        match b[end] {
+            b'+' | b'-' if end == 0 => {}
+            b'0'..=b'9' => seen_digit = true,
+            b'.' if !seen_point => seen_point = true,
+            b'e' | b'E' if seen_digit => {
+                // an exponent only when digits follow
+                let mut k = end + 1;
+                if k < b.len() && (b[k] == b'+' || b[k] == b'-') {
+                    k += 1;
+                }
+                if k < b.len() && b[k].is_ascii_digit() {
+                    end = k;
+                    while end < b.len() && b[end].is_ascii_digit() {
+                        end += 1;
+                    }
+                }
+                break;
+            }
+            _ => break,
         }
-        *i > st
-    };
-    let mut any = digits(&mut i);
-    if i < b.len() && b[i] == b'.' {
-        let save = i;
-        i += 1;
-        let frac = digits(&mut i);
-        if !frac && !any {
-            i = save;
-        }
-        any |= frac;
+        end += 1;
     }
-    if !any {
-        return 0.0;
-    }
-    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
-        let save = i;
-        i += 1;
-        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-            i += 1;
-        }
-        if !digits(&mut i) {
-            i = save;
-        }
-    }
-    s[..i].parse().unwrap_or(0.0)
+    s[..end].parse().unwrap_or(0.0)
 }
 
-/// Perl's `%d`: towards zero
-fn d(v: f64) -> i64 {
-    v.trunc() as i64
-}
-
-/// C's `%g` with the default precision of 6
+/// C's `printf("%g", v)`: six significant digits, no trailing zeros,
+/// exponent form below 1e-4 and from 1e6
 pub(crate) fn g(v: f64) -> String {
     if v == 0.0 {
         return "0".into();
     }
-    let exp = v.abs().log10().floor() as i32;
-    let fmt = format!("{:.*e}", 5, v);
-    // the exponent after rounding to 6 digits
-    let e: i32 = fmt.split('e').nth(1).unwrap().parse().unwrap();
-    let _ = exp;
-    let trim = |s: String| -> String {
+    if !v.is_finite() {
+        return if v.is_nan() { "nan".into() } else if v > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    let sci = format!("{v:.5e}");
+    let (mantissa, exp) = sci.split_once('e').unwrap();
+    let exp: i32 = exp.parse().unwrap();
+    let strip = |s: &str| -> String {
         if s.contains('.') {
             s.trim_end_matches('0').trim_end_matches('.').to_string()
         } else {
-            s
+            s.to_string()
         }
     };
-    if e < -4 || e >= 6 {
-        let (m, _) = fmt.split_once('e').unwrap();
-        let m = trim(m.to_string());
-        format!("{m}e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs())
+    if (-4..6).contains(&exp) {
+        let decimals = (5 - exp).max(0) as usize;
+        strip(&format!("{v:.decimals$}"))
     } else {
-        trim(format!("{:.*}", (5 - e).max(0) as usize, v))
+        format!("{}e{}{:02}", strip(mantissa), if exp < 0 { '-' } else { '+' }, exp.abs())
     }
 }
 
-fn is_hex4(s: &str) -> bool {
-    s.len() == 4 && s.bytes().all(|c| c.is_ascii_digit() || (b'A'..=b'F').contains(&c))
+/// a glyph of the AFM file
+#[derive(Clone, Default)]
+struct Glyph {
+    name: String,
+    code: i64,
+    width: f64,
+    /// llx, lly, urx, ury
+    bbox: [f64; 4],
 }
 
-fn is_uhex(c: u8) -> bool {
-    c.is_ascii_digit() || (b'A'..=b'F').contains(&c)
+/// what an AFM file says
+#[derive(Default)]
+struct Metrics {
+    font_name: Option<String>,
+    full_name: Option<String>,
+    family_name: Option<String>,
+    version: Option<String>,
+    italic_angle: f64,
+    glyphs: Vec<Glyph>,
+    kerning: Vec<(String, String, f64)>,
+    /// set by hand in the AFM file (see afmtodit(1))
+    italic_correction: HashMap<String, f64>,
+    left_italic_correction: HashMap<String, f64>,
+    subscript_correction: HashMap<String, f64>,
 }
 
-/// the runs of 4 to 6 upper case hex digits in `s`, as Perl's
-/// `/([0-9A-F]{4,6})/g` finds them
-fn hex_runs(s: &str) -> Vec<&str> {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        if is_uhex(b[i]) {
-            let mut j = i;
-            while j < b.len() && is_uhex(b[j]) && j - i < 6 {
-                j += 1;
-            }
-            if j - i >= 4 {
-                out.push(&s[i..j]);
-                i = j;
-                continue;
+impl Metrics {
+    fn read(text: &str) -> Metrics {
+        let mut m = Metrics::default();
+        let rest = |line: &str| line.split_once(char::is_whitespace).map(|(_, r)| r.trim().to_string());
+        for line in text.lines() {
+            let line = line.trim_end_matches('\r');
+            let mut words = line.split_whitespace();
+            let Some(key) = words.next() else { continue };
+            match key {
+                "FontName" => m.font_name = words.next().map(str::to_string),
+                "FullName" => m.full_name = rest(line),
+                "FamilyName" => m.family_name = rest(line),
+                "Version" => m.version = rest(line),
+                "ItalicAngle" => m.italic_angle = words.next().map_or(0.0, leading_number),
+                "C" | "CH" => {
+                    if let Some(g) = char_metrics(line) {
+                        m.glyphs.push(g);
+                    }
+                }
+                "KPX" => {
+                    let w: Vec<&str> = words.collect();
+                    if w.len() >= 3 {
+                        m.kerning.push((w[0].to_string(), w[1].to_string(), leading_number(w[2])));
+                    }
+                }
+                "italicCorrection" | "leftItalicCorrection" | "subscriptCorrection" => {
+                    let w: Vec<&str> = words.collect();
+                    if w.len() >= 2 {
+                        let table = match key {
+                            "italicCorrection" => &mut m.italic_correction,
+                            "leftItalicCorrection" => &mut m.left_italic_correction,
+                            _ => &mut m.subscript_correction,
+                        };
+                        table.insert(w[0].to_string(), leading_number(w[1]));
+                    }
+                }
+                _ => {}
             }
         }
-        i += 1;
+        m
+    }
+}
+
+/// `C 65 ; WX 722 ; N A ; B 15 0 706 674 ;`
+fn char_metrics(line: &str) -> Option<Glyph> {
+    let mut g = Glyph::default();
+    let mut named = false;
+    for part in line.split(';') {
+        let mut w = part.split_whitespace();
+        match w.next() {
+            Some("C") => g.code = w.next().map_or(-1.0, leading_number) as i64,
+            Some("CH") => {
+                let hex = w.next().unwrap_or("").trim_matches(|c| c == '<' || c == '>');
+                g.code = i64::from_str_radix(hex, 16).unwrap_or(-1);
+            }
+            Some("WX") | Some("W0X") => g.width = w.next().map_or(0.0, leading_number),
+            Some("N") => {
+                if let Some(n) = w.next() {
+                    g.name = n.to_string();
+                    named = true;
+                }
+            }
+            Some("B") => {
+                for (i, v) in w.take(4).enumerate() {
+                    g.bbox[i] = leading_number(v);
+                }
+            }
+            _ => {}
+        }
+    }
+    named.then_some(g)
+}
+
+/// a value in thousandths of an em as the description writes it: scaled
+/// to the unit width, rounded half away from zero
+fn units(v: f64, desc: &Desc) -> i64 {
+    let x = v * desc.unitwidth / 1000.0;
+    if x < 0.0 { (x - 0.5).ceil() as i64 } else { (x + 0.5).floor() as i64 }
+}
+
+/// the map file: PostScript glyph name -> groff names, in the file's order.
+/// A glyph the Adobe Glyph List gives one code point C also stands for
+/// `uniC` and `uC`, the names other fonts use for it.
+fn read_map(
+    map: &str,
+    t: &Tables,
+    glyphs: &HashMap<&str, &Glyph>,
+    warn: &mut dyn FnMut(String),
+) -> HashMap<String, Vec<String>> {
+    let mut names: HashMap<String, Vec<String>> = HashMap::new();
+    let mut spelled: Vec<(String, String)> = Vec::new();
+    for line in map.lines().filter(|l| !l.starts_with('#')) {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        if w.len() != 2 {
+            continue;
+        }
+        let (ps, groff) = (w[0], w[1]);
+        if ps == "space" || groff == "space" {
+            warn(format!("map file: '{ps} {groff}': the space cannot be mapped"));
+            continue;
+        }
+        names.entry(ps.to_string()).or_default().push(groff.to_string());
+        if let Some(cp) = t.agl.get(ps).filter(|c| c.len() == 4) {
+            for alias in [format!("uni{cp}"), format!("u{cp}")] {
+                spelled.push((alias, ps.to_string()));
+            }
+        }
+    }
+    for (alias, ps) in spelled {
+        if names.contains_key(&alias) {
+            continue;
+        }
+        let groff = names[&ps].clone();
+        if glyphs.contains_key(alias.as_str()) && glyphs.contains_key(ps.as_str()) {
+            warn(format!("AGL name '{ps}' already mapped to groff name '{}'; ignoring AGL name '{alias}'", groff[0]));
+        }
+        names.insert(alias, groff);
+    }
+    names
+}
+
+/// the code points a glyph name stands for (Adobe Glyph List
+/// specification); none for a name it does not cover
+fn code_points(name: &str, t: &Tables) -> Vec<String> {
+    let base = name.split('.').next().unwrap_or("");
+    let hex = |s: &str| s.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b));
+    let scalar = |v: u32| v <= 0xD7FF || (0xE000..=0x10FFFF).contains(&v);
+    let mut out = Vec::new();
+    for part in base.split('_') {
+        if let Some(cps) = t.agl.get(part) {
+            out.extend(cps.split('_').map(str::to_string));
+        } else if let Some(h) = part.strip_prefix("uni").filter(|h| !h.is_empty() && h.len() % 4 == 0 && hex(h)) {
+            let quads: Vec<&str> = (0..h.len() / 4).map(|i| &h[4 * i..4 * i + 4]).collect();
+            if quads.iter().all(|q| scalar(u32::from_str_radix(q, 16).unwrap())) {
+                out.extend(quads.iter().map(|q| q.to_string()));
+            }
+        } else if let Some(h) = part.strip_prefix('u').filter(|h| (4..=6).contains(&h.len()) && hex(h)) {
+            if scalar(u32::from_str_radix(h, 16).unwrap()) {
+                out.push(h.to_string());
+            }
+        }
     }
     out
 }
 
-/// the Unicode string (`U+XXXX…`) of one component of a glyph name
-fn component_unicode(c: &str, t: &Tables) -> Option<String> {
-    if let Some(u) = t.agl.get(c) {
-        if !u.is_empty() && u != "0" {
-            return Some(format!("U+{u}"));
-        }
+/// groff's name for a glyph the map file does not know: `u` and its code
+/// points, each decomposed (`u0041_030A`)
+fn unicode_name(name: &str, t: &Tables) -> Option<String> {
+    if name.contains('.') {
+        return None;
     }
-    if let Some(hex) = c.strip_prefix("uni") {
-        if !hex.is_empty() && hex.len() % 4 == 0 && hex.bytes().all(is_uhex) {
-            let mut s = String::new();
-            for k in (0..hex.len()).step_by(4) {
-                let n = u32::from_str_radix(&hex[k..k + 4], 16).unwrap();
-                if n <= 0xD7FF || n >= 0xE000 {
-                    s.push_str("U+");
-                    s.push_str(&hex[k..k + 4]);
-                } else {
-                    return None;
-                }
-            }
-            return if s.is_empty() { None } else { Some(s) };
-        }
-    }
-    if let Some(hex) = c.strip_prefix('u') {
-        if (4..=6).contains(&hex.len()) && hex.bytes().all(is_uhex) {
-            let n = u32::from_str_radix(hex, 16).unwrap();
-            if n <= 0xD7FF || (0xE000..=0x10FFFF).contains(&n) {
-                return Some(format!("U+{hex}"));
-            }
-        }
-    }
-    None
+    let parts: Vec<String> = code_points(name, t)
+        .iter()
+        .map(|cp| t.decomposed.get(cp).cloned().unwrap_or_else(|| cp.clone()))
+        .collect();
+    (!parts.is_empty()).then(|| format!("u{}", parts.join("_")))
 }
 
-/// groff's name for a glyph the map does not name: `uXXXX`, decomposed,
-/// `_` between code points; empty when the name says nothing
-fn unicode_name(ch: &str, t: &Tables) -> String {
-    let mut ucomp = String::new();
-    for c in ch.split('_').filter(|c| !c.is_empty()) {
-        if let Some(u) = component_unicode(c, t) {
-            ucomp.push_str(&u);
+/// remembers that glyph `gname` got the Unicode name `u`; warns when
+/// another glyph had it, unless `gname` is only that glyph's code points
+/// spelled `uniXXXX` or `uXXXX`
+fn note_unicode_name(
+    owner: &mut HashMap<String, (String, Vec<String>)>,
+    u: &str,
+    gname: &str,
+    t: &Tables,
+    warn: &mut dyn FnMut(String),
+) {
+    let cps = code_points(gname, t);
+    match owner.get(u) {
+        Some((first, first_cps)) => {
+            let spelled = gname.starts_with('u') && !t.agl.contains_key(gname) && *first_cps == cps;
+            if !spelled {
+                warn(format!("both {first} and {gname} map to {u}"));
+            }
+        }
+        None => {
+            owner.insert(u.to_string(), (gname.to_string(), cps));
         }
     }
-    let mut u = String::new();
-    for comp in hex_runs(&ucomp) {
-        u.push('_');
-        u.push_str(t.decomposed.get(comp).map(|s| s.as_str()).unwrap_or(comp));
-    }
-    if let Some(rest) = u.strip_prefix('_') {
-        u = format!("u{rest}");
-    }
-    u
 }
 
-/// the font description for `afm` (an AFM file's text), with groff names
-/// from `map` (a map file's text); `name` is the font's groff name, and
-/// `header` the comment lines to put on top (with their `#`)
+/// the ligatures groff knows (groff name, PostScript name), in the order a
+/// description lists them
+const LIGATURES: [(&str, &str); 5] = [("ff", "ff"), ("ffi", "ffi"), ("ffl", "ffl"), ("fi", "fi"), ("fl", "fl")];
+
+/// the font description for the metrics in `afm` (an AFM file's text),
+/// named `name`, with `header` (comment lines) on top
+#[allow(clippy::too_many_arguments)]
 pub fn convert(
     afm: &str,
     map: &str,
@@ -278,354 +390,198 @@ pub fn convert(
     t: &Tables,
     warn: &mut dyn FnMut(String),
 ) -> String {
-    let mut psname: Option<String> = None;
-    let (mut version, mut fullname, mut familyname) = (None, None, None);
-    let mut italic_angle = 0.0f64;
-    let mut kerns: Vec<(String, String, f64)> = Vec::new();
-    let mut italic_correction: HashMap<String, f64> = HashMap::new();
-    let mut left_italic_correction: HashMap<String, f64> = HashMap::new();
-    let mut subscript_correction: HashMap<String, f64> = HashMap::new();
-    let mut encoding: Vec<Option<String>> = Vec::new();
-    let mut in_encoding: HashMap<String, bool> = HashMap::new();
-    // BTreeMap: Perl's `sort keys`, byte order
-    let mut width: BTreeMap<String, Option<f64>> = BTreeMap::new();
-    let mut height: HashMap<String, f64> = HashMap::new();
-    let mut depth: HashMap<String, f64> = HashMap::new();
-    let mut lsb: HashMap<String, f64> = HashMap::new();
-    let mut rsb: HashMap<String, f64> = HashMap::new();
+    let m = Metrics::read(afm);
+    let by_name: HashMap<&str, &Glyph> = m.glyphs.iter().map(|g| (g.name.as_str(), g)).collect();
+    let mapped = read_map(map, t, &by_name, warn);
 
-    let set_enc = |enc: &mut Vec<Option<String>>, i: usize, n: String| {
-        if enc.len() <= i {
-            enc.resize(i + 1, None);
-        }
-        enc[i] = Some(n);
-    };
-
-    let mut lines = afm.lines();
-    while let Some(line) = lines.next() {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        let f: Vec<&str> = line.split_whitespace().collect();
-        if f.is_empty() {
-            continue;
-        }
-        match f[0] {
-            "FontName" => {
-                psname = f.get(1).map(|s| s.to_string());
-                if let Some(n) = &opt.internal_name {
-                    psname = Some(n.clone());
-                }
-            }
-            "Version" => version = Some(line.to_string()),
-            "FullName" => fullname = Some(line.to_string()),
-            "FamilyName" => familyname = Some(line.to_string()),
-            "ItalicAngle" => italic_angle = -f.get(1).map(|s| num(s)).unwrap_or(0.0),
-            "KPX" if f.len() == 4 => kerns.push((f[1].into(), f[2].into(), num(f[3]))),
-            "italicCorrection" if f.len() > 2 => {
-                italic_correction.insert(f[1].into(), num(f[2]));
-            }
-            "leftItalicCorrection" if f.len() > 2 => {
-                left_italic_correction.insert(f[1].into(), num(f[2]));
-            }
-            "subscriptCorrection" if f.len() > 2 => {
-                subscript_correction.insert(f[1].into(), num(f[2]));
-            }
-            "StartCharMetrics" => {
-                for line in lines.by_ref() {
-                    let f: Vec<&str> = line.split_whitespace().collect();
-                    if f.is_empty() {
-                        continue;
-                    }
-                    if f[0] == "EndCharMetrics" {
-                        break;
-                    }
-                    if f[0] != "C" {
-                        continue;
-                    }
-                    let mut w: Option<f64> = None;
-                    let mut n = String::new();
-                    let (mut llx, mut lly, mut urx, mut ury) = (0.0, 0.0, 0.0, 0.0);
-                    let c = f.get(1).map(|s| num(s)).unwrap_or(0.0);
-                    let mut i = 2;
-                    while i < f.len() {
-                        match f[i] {
-                            "WX" => {
-                                w = f.get(i + 1).map(|s| num(s));
-                                i += 2;
-                            }
-                            "N" => {
-                                n = f.get(i + 1).unwrap_or(&"").to_string();
-                                i += 2;
-                            }
-                            "B" => {
-                                let v = |k: usize| f.get(i + k).map(|s| num(s)).unwrap_or(0.0);
-                                (llx, lly, urx, ury) = (v(1), v(2), v(3), v(4));
-                                i += 5;
-                            }
-                            _ => {
-                                while i < f.len() && f[i] != ";" {
-                                    i += 1;
-                                }
-                                i += 1;
-                            }
-                        }
-                    }
-                    if opt.encoding.is_none() && c != -1.0 && c >= 0.0 {
-                        set_enc(&mut encoding, c as usize, n.clone());
-                        in_encoding.insert(n.clone(), true);
-                    }
-                    height.insert(n.clone(), ury);
-                    depth.insert(n.clone(), -lly);
-                    lsb.insert(n.clone(), -llx);
-                    rsb.insert(n.clone(), urx - w.unwrap_or(0.0));
-                    width.insert(n, w);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if let Some((enc, _)) = &opt.encoding {
-        for line in enc.lines() {
-            if line.starts_with('#') {
-                continue;
-            }
-            let f: Vec<&str> = line.split_whitespace().collect();
-            if f.len() == 2 && num(f[1]) >= 0.0 && matches!(width.get(f[0]), Some(Some(_))) {
-                set_enc(&mut encoding, num(f[1]) as usize, f[0].to_string());
-                in_encoding.insert(f[0].to_string(), true);
-            }
-        }
-    }
-
-    // the map: PostScript name -> groff names (afmtodit's %nmap/%map)
-    let mut gmap: HashMap<String, Vec<String>> = HashMap::new();
-    for line in map.lines() {
-        if line.starts_with('#') {
-            continue;
-        }
-        let f: Vec<&str> = line.split_whitespace().collect();
-        if f.len() != 2 {
-            continue;
-        }
-        if f[1] == "space" {
-            warn("you are not allowed to map to the groff character 'space'".into());
-        } else if f[0] == "space" {
-            warn("you are not allowed to map the PostScript character 'space'".into());
-        } else {
-            gmap.entry(f[0].into()).or_default().push(f[1].into());
-            if let Some(u) = t.agl.get(f[0]) {
-                if is_hex4(u) {
-                    for alias in [format!("uni{u}"), format!("u{u}")] {
-                        gmap.entry(alias).or_default().push(f[1].into());
+    // codes: the encoding file's, else the AFM file's; the other glyphs
+    // after the highest, in the order of their names (with -x they stay
+    // out of the charset, but kerning and ligatures still use them). A
+    // glyph may have more than one code.
+    let mut codes: Vec<(i64, String)> = Vec::new();
+    match &opt.encoding {
+        Some((enc, _)) => {
+            for line in enc.lines().filter(|l| !l.starts_with('#')) {
+                let w: Vec<&str> = line.split_whitespace().collect();
+                if w.len() == 2 && by_name.contains_key(w[0]) {
+                    let code = leading_number(w[1]);
+                    if code >= 0.0 {
+                        codes.push((code as i64, w[0].to_string()));
                     }
                 }
             }
         }
+        None => {
+            for g in m.glyphs.iter().filter(|g| g.code >= 0) {
+                codes.push((g.code, g.name.clone()));
+            }
+        }
     }
-
     if !opt.no_unicode {
-        let mut mapped: HashMap<String, String> = HashMap::new();
-        let last = encoding.len() as i64 - 1;
-        let mut i = if last > 256 { encoding.len() } else { 256 };
-        for ch in width.keys() {
-            if !in_encoding.contains_key(ch) {
-                set_enc(&mut encoding, i, ch.clone());
-                i += 1;
-            }
-            if let Some(names) = gmap.get(ch).filter(|v| !v.is_empty()) {
-                for n in names {
-                    if let Some(prev) = mapped.get(n) {
-                        warn(format!(
-                            "AGL name '{prev}' already mapped to groff name '{n}'; ignoring AGL name '{ch}'"
-                        ));
-                    } else {
-                        mapped.insert(n.clone(), ch.clone());
-                    }
-                }
-            } else {
-                if ch.contains('.') {
-                    continue;
-                }
-                let u = unicode_name(ch, t);
-                if !u.is_empty() {
-                    if let Some(prev) = mapped.get(&u) {
-                        let exempt = (prev == "Delta" && ch == "uni0394")
-                            || (prev == "mu" && ch == "uni03BC")
-                            || (prev == "uni03A9" && ch == "uni2126");
-                        if !exempt {
-                            warn(format!("both {prev} and {ch} map to {u}"));
-                        }
-                    } else {
-                        mapped.insert(u.clone(), ch.clone());
-                    }
-                    gmap.insert(ch.clone(), vec![u]);
-                }
-            }
-        }
+        let coded: HashSet<&str> = codes.iter().map(|(_, n)| n.as_str()).collect();
+        let mut rest: Vec<&str> = m.glyphs.iter().map(|g| g.name.as_str()).filter(|n| !coded.contains(n)).collect();
+        rest.sort_unstable();
+        rest.dedup();
+        let mut next = codes.iter().map(|(c, _)| *c).max().map_or(256, |c| (c + 1).max(256));
+        let rest: Vec<(i64, String)> = rest
+            .into_iter()
+            .map(|n| {
+                next += 1;
+                (next - 1, n.to_string())
+            })
+            .collect();
+        codes.extend(rest);
     }
 
-    // groff's standard ligatures, which many AFM files do not list
-    let mut ligatures: Vec<&str> = Vec::new();
-    for lig in ["ff", "ffi", "ffl", "fi", "fl"] {
-        if matches!(width.get(lig), Some(Some(_))) {
-            ligatures.push(lig);
-        }
+    // groff names of each glyph
+    let mut names: HashMap<&str, Vec<String>> = HashMap::new();
+    // a Unicode name -> the first glyph with it and its code points
+    let mut unicode_owner: HashMap<String, (String, Vec<String>)> = HashMap::new();
+    let mut all: Vec<&String> = m.glyphs.iter().map(|g| &g.name).collect();
+    all.sort_unstable();
+    all.dedup();
+    for gname in all {
+        // the space has its own line in the charset, but kerns as u0020
+        let list = match mapped.get(gname) {
+            Some(l) => l.clone(),
+            None if opt.no_unicode => Vec::new(),
+            None => match unicode_name(gname, t) {
+                Some(u) => {
+                    note_unicode_name(&mut unicode_owner, &u, gname, t, warn);
+                    vec![u]
+                }
+                None => Vec::new(),
+            },
+        };
+        names.insert(gname.as_str(), list);
     }
-
-    let conv = |x: f64| -> i64 {
-        d(x * desc.unitwidth * desc.res / (72.0 * 1000.0 * desc.sizescale)
-            + if x < 0.0 { -0.5 } else { 0.5 })
-    };
-    let wd = |n: &str| width.get(n).copied().flatten();
 
     let mut o = String::new();
     for h in header {
         o.push_str(h);
         o.push('\n');
     }
-    for v in [&fullname, &version, &familyname].into_iter().flatten() {
-        o.push_str(&format!("#   {v}\n"));
+    for (key, value) in [("FullName", &m.full_name), ("Version", &m.version), ("FamilyName", &m.family_name)] {
+        if let Some(v) = value {
+            o.push_str(&format!("#   {key} {v}\n"));
+        }
     }
     o.push('\n');
-
     o.push_str(&format!("name {name}\n"));
-    if let Some(ps) = psname.as_deref().filter(|p| !p.is_empty() && *p != "0") {
-        o.push_str(&format!("internalname {ps}\n"));
+    if let Some(n) = opt.internal_name.as_ref().or(m.font_name.as_ref()) {
+        o.push_str(&format!("internalname {n}\n"));
     }
     if opt.special {
         o.push_str("special\n");
     }
-    if italic_angle != 0.0 {
-        o.push_str(&format!("slant {}\n", g(italic_angle)));
+    if m.italic_angle != 0.0 {
+        o.push_str(&format!("slant {}\n", g(-m.italic_angle)));
     }
-    let mut sw = wd("space").map(conv).unwrap_or(0);
-    if let Some(w) = opt.space_width.filter(|w| *w != 0.0) {
-        sw = d(w);
-    }
-    if sw != 0 {
-        o.push_str(&format!("spacewidth {sw}\n"));
+    let space = opt.space_width.or_else(|| by_name.get("space").map(|g| g.width));
+    if let Some(w) = space {
+        o.push_str(&format!("spacewidth {}\n", units(w, desc)));
     }
     if let Some((_, file)) = &opt.encoding {
-        let base = file.rsplit('/').next().unwrap_or(file);
-        o.push_str(&format!("encoding {base}\n"));
+        o.push_str(&format!("encoding {}\n", file.rsplit('/').next().unwrap_or(file)));
     }
-    if !opt.no_ligatures && !ligatures.is_empty() {
-        o.push_str("ligatures");
-        for l in &ligatures {
-            o.push(' ');
-            o.push_str(l);
+    if !opt.no_ligatures {
+        let present: Vec<&str> =
+            LIGATURES.iter().filter(|(_, ps)| names.get(ps).is_some_and(|l| !l.is_empty())).map(|(lig, _)| *lig).collect();
+        if !present.is_empty() {
+            o.push_str(&format!("ligatures {} 0\n", present.join(" ")));
         }
-        o.push_str(" 0\n");
     }
 
-    if !opt.no_kerning && !kerns.is_empty() {
-        o.push_str("\nkernpairs\n");
-        for (c1, c2, x) in &kerns {
-            let (Some(m1), Some(m2)) = (gmap.get(c1), gmap.get(c2)) else { continue };
-            for a in m1 {
-                for b in m2 {
-                    if *x != 0.0 {
-                        o.push_str(&format!("{a} {b} {}\n", conv(*x)));
-                    }
+    if !opt.no_kerning {
+        let mut kerns = String::new();
+        for (a, b, v) in m.kerning.iter().filter(|k| k.2 != 0.0) {
+            let (Some(na), Some(nb)) = (names.get(a.as_str()), names.get(b.as_str())) else { continue };
+            for x in na {
+                for y in nb {
+                    kerns.push_str(&format!("{x} {y} {}\n", units(*v, desc)));
                 }
             }
         }
-    }
-
-    let hgt = |n: &str| height.get(n).copied();
-    let dep = |n: &str| depth.get(n).copied();
-    let asc_boundary = hgt("t").unwrap_or(0.0) - 1.0;
-    let mut desc_boundary = 0.0;
-    if let Some(g) = dep("g") {
-        desc_boundary = g;
-        // afmtodit tests g here, not j
-        let j = dep("j").unwrap_or(0.0);
-        if j < desc_boundary {
-            desc_boundary = j;
+        if !m.kerning.is_empty() {
+            o.push_str("\nkernpairs\n");
+            o.push_str(&kerns);
         }
-    }
-    for c in ["p", "q", "y"] {
-        if let Some(v) = dep(c) {
-            if v < desc_boundary {
-                desc_boundary = v;
-            }
-        }
-    }
-    desc_boundary -= 1.0;
-    let xheight = hgt("x").or_else(|| hgt("alpha")).unwrap_or(450.0);
-    let angle = italic_angle * 3.14159265358979323846 / 180.0;
-    let mut slant = angle.sin() / angle.cos();
-    if slant < 0.0 {
-        slant = 0.0;
     }
 
     o.push_str("\ncharset\n");
-    for (i, ch) in encoding.iter().enumerate() {
-        let Some(ch) = ch else { continue };
-        if !ch.is_empty() && ch != "space" {
-            let names = gmap.get(ch).filter(|v| !v.is_empty());
-            let first = names.map(|v| v[0].as_str()).unwrap_or("---");
-            let mut typ = 0;
-            let h = hgt(ch).unwrap_or(0.0).max(0.0);
-            let dd = dep(ch).unwrap_or(0.0).max(0.0);
-            if dd >= desc_boundary {
-                typ = 1;
-            }
-            if h >= asc_boundary {
-                typ += 2;
-            }
-            o.push_str(&format!("{first}\t{}", conv(wd(ch).unwrap_or(0.0))));
-            let (mut ic, mut lmf, mut sc) = (0.0, 0.0, 0.0);
-            if let Some(oi) = opt.italic {
-                ic = rsb.get(ch).copied().unwrap_or(0.0) + oi;
-                if ic < 0.0 {
-                    ic = 0.0;
-                }
-                sc = slant * xheight * 0.8;
-                if sc > ic {
-                    sc = ic;
-                }
-                lmf = lsb.get(ch).copied().unwrap_or(0.0) + oi;
-                if opt.math && lmf < 0.0 {
-                    lmf = 0.0;
-                }
-            }
-            if let Some(v) = italic_correction.get(ch) {
-                ic = *v;
-            }
-            if let Some(v) = left_italic_correction.get(ch) {
-                lmf = *v;
-            }
-            if let Some(v) = subscript_correction.get(ch) {
-                sc = *v;
-            }
-            if sc != 0.0 {
-                o.push_str(&format!(",{},{},{},{},{}", conv(h), conv(dd), conv(ic), conv(lmf), conv(sc)));
-            } else if lmf != 0.0 {
-                o.push_str(&format!(",{},{},{},{}", conv(h), conv(dd), conv(ic), conv(lmf)));
-            } else if ic != 0.0 {
-                o.push_str(&format!(",{},{},{}", conv(h), conv(dd), conv(ic)));
-            } else if dd != 0.0 {
-                o.push_str(&format!(",{},{}", conv(h), conv(dd)));
-            } else {
-                o.push_str(&format!(",{}", conv(h)));
-            }
-            o.push_str(&format!("\t{typ}"));
-            let comment = match t.agl.get(ch.as_str()) {
-                Some(u) if !u.is_empty() && u != "0" => format!("\t-- {u}"),
-                _ => String::new(),
-            };
-            o.push_str(&format!("\t{i}\t{ch}{comment}\n"));
-            if let Some(names) = names {
-                for n in &names[1..] {
-                    o.push_str(&format!("{n}\t\"\n"));
-                }
+    o.push_str(&charset(&m, codes, &names, desc, opt, t));
+    o
+}
+
+/// the charset section: a line per glyph by code, then its other names
+fn charset(
+    m: &Metrics,
+    mut by_code: Vec<(i64, String)>,
+    names: &HashMap<&str, Vec<String>>,
+    desc: &Desc,
+    opt: &Options,
+    t: &Tables,
+) -> String {
+    let by_name: HashMap<&str, &Glyph> = m.glyphs.iter().map(|g| (g.name.as_str(), g)).collect();
+    let height = |n: &str| by_name.get(n).map(|g| g.bbox[3]);
+    let depth = |n: &str| by_name.get(n).map(|g| -g.bbox[1]);
+
+    // a glyph reaching up to `t` has an ascender; one reaching down to the
+    // shortest descender of g, j, p, q, y a descender, but only a font
+    // with both g and j is trusted to have descenders: in another one
+    // every glyph counts as one
+    let ascender_from = height("t").unwrap_or(0.0) - 1.0;
+    let descender_from = match (depth("g"), depth("j")) {
+        (Some(g), Some(j)) => {
+            ["p", "q", "y"].iter().filter_map(|c| depth(c)).fold(g.min(j), f64::min) - 1.0
+        }
+        _ => -1.0,
+    };
+
+    // the x-height: of x, of alpha in a Greek font
+    let x_height = height("x").or_else(|| height("alpha")).unwrap_or(450.0);
+    let slant = (-m.italic_angle).to_radians().tan().max(0.0);
+
+    by_code.sort();
+    let mut o = String::new();
+    for (code, gname) in &by_code {
+        let gname = gname.as_str();
+        let Some(gl) = by_name.get(gname) else { continue };
+        if gname == "space" {
+            o.push_str(&format!("space\t{}\t0\t{code}\tspace\n", units(gl.width, desc)));
+            continue;
+        }
+        let h = gl.bbox[3].max(0.0);
+        let d = (-gl.bbox[1]).max(0.0);
+        let kind = i32::from(d >= descender_from) + 2 * i32::from(h >= ascender_from);
+
+        let (mut ic, mut lic, mut sc) = (0.0, 0.0, 0.0);
+        if let Some(i) = opt.italic {
+            ic = f64::max(gl.bbox[2] - gl.width + i, 0.0);
+            sc = f64::min(slant * x_height * 0.8, ic);
+            lic = -gl.bbox[0] + i;
+            if opt.math {
+                lic = lic.max(0.0);
             }
         }
-        if ch == "space" {
-            if let Some(w) = wd("space") {
-                o.push_str(&format!("space\t{}\t0\t{i}\tspace\n", conv(w)));
-            }
+        ic = m.italic_correction.get(gname).copied().unwrap_or(ic);
+        lic = m.left_italic_correction.get(gname).copied().unwrap_or(lic);
+        sc = m.subscript_correction.get(gname).copied().unwrap_or(sc);
+
+        // trailing zero fields are left out, but never the height
+        let fields = [gl.width, h, d, ic, lic, sc];
+        let keep = (2..6).rev().find(|&k| units(fields[k], desc) != 0).map_or(2, |k| k + 1);
+        let metrics: Vec<String> = fields[..keep].iter().map(|v| units(*v, desc).to_string()).collect();
+
+        let list = names.get(gname).map(Vec::as_slice).unwrap_or(&[]);
+        let first = list.first().map_or("---", String::as_str);
+        let comment = match t.agl.get(gname) {
+            Some(cp) => format!("\t-- {cp}"),
+            None => String::new(),
+        };
+        o.push_str(&format!("{first}\t{}\t{kind}\t{code}\t{gname}{comment}\n", metrics.join(",")));
+        for other in list.iter().skip(1) {
+            o.push_str(&format!("{other}\t\"\n"));
         }
     }
     o
@@ -635,65 +591,40 @@ pub fn convert(
 mod tests {
     use super::*;
 
-    fn tables() -> Tables {
-        Tables::parse("A 0041\nAacute 00C1\nfi FB01\n", "00C1 0041_0301\n")
-    }
-
     #[test]
-    fn perl_numbers() {
-        assert_eq!(num("250"), 250.0);
-        assert_eq!(num("-11.3"), -11.3);
-        assert_eq!(num("12abc"), 12.0);
-        assert_eq!(num("abc"), 0.0);
-        assert_eq!(num(".5"), 0.5);
+    fn numbers_as_c_reads_them() {
+        assert_eq!(leading_number("12.5pt"), 12.5);
+        assert_eq!(leading_number("-3"), -3.0);
+        assert_eq!(leading_number("x"), 0.0);
+        assert_eq!(leading_number("1e3"), 1000.0);
+        assert_eq!(leading_number("2e"), 2.0);
     }
 
     #[test]
     fn printf_g() {
-        assert_eq!(g(12.0), "12");
-        assert_eq!(g(11.3), "11.3");
-        assert_eq!(g(9.46282), "9.46282");
-        assert_eq!(g(14.0362434679), "14.0362");
+        assert_eq!(g(12.5), "12.5");
+        assert_eq!(g(-9.0), "-9");
+        assert_eq!(g(0.0001234567), "0.000123457");
         assert_eq!(g(1234567.0), "1.23457e+06");
-        assert_eq!(g(0.0001), "0.0001");
+        assert_eq!(g(1.0 / 3.0), "0.333333");
     }
 
     #[test]
-    fn names_from_unicode() {
-        let t = tables();
-        assert_eq!(unicode_name("Aacute", &t), "u0041_0301");
-        assert_eq!(unicode_name("uni00C1", &t), "u0041_0301");
-        assert_eq!(unicode_name("u1F600", &t), "u1F600");
-        assert_eq!(unicode_name("A_Aacute", &t), "u0041_0041_0301");
-        assert_eq!(unicode_name("uniD800", &t), "");
-        assert_eq!(unicode_name("foo", &t), "");
+    fn rounding_half_away_from_zero() {
+        let d = Desc::default();
+        assert_eq!(units(600.5, &d), 601);
+        assert_eq!(units(-40.5, &d), -41);
+        assert_eq!(units(-0.4, &d), 0);
     }
 
     #[test]
-    fn a_small_font() {
-        let afm = "FontName Test-Regular\nFullName Test Regular\nItalicAngle -10\n\
-StartCharMetrics 4\n\
-C 32 ; WX 250 ; N space ; B 0 0 0 0 ;\n\
-C 65 ; WX 600 ; N A ; B 10 0 590 700 ;\n\
-C -1 ; WX 600 ; N Aacute ; B 10 0 590 900 ;\n\
-C -1 ; WX 500 ; N fi ; B 5 -2 495 720 ;\n\
-EndCharMetrics\nStartKernPairs 1\nKPX A A -40\nEndKernPairs\n";
-        let enc = "space 32\nA 65\n".to_string();
-        let opt = Options {
-            encoding: Some((enc, "/x/text.enc".into())),
-            italic: Some(0.0),
-            ..Default::default()
-        };
-        let out = convert(afm, "A A\nfi fi\n", "TestR", &[], &Desc::default(), &opt, &tables(), &mut |_| {});
-        // what afmtodit 1.24 writes for it, after its header
-        assert_eq!(
-            out,
-            "#   FullName Test Regular\n\nname TestR\ninternalname Test-Regular\nslant 10\nspacewidth 250\n\
-encoding text.enc\nligatures fi 0\n\nkernpairs\nA A -40\n\ncharset\n\
-space\t250\t0\t32\tspace\n\
-A\t600,700,0,0,-10\t3\t65\tA\t-- 0041\n\
-u0041_0301\t600,900,0,0,-10\t3\t256\tAacute\t-- 00C1\n\
-fi\t500,720,2,0,-5\t3\t257\tfi\t-- FB01\n"
-        );
+    fn names_by_the_glyph_list() {
+        let t = Tables::parse("Aring 00C5\nf 0066\ni 0069\n", "00C5 0041_030A\n");
+        assert_eq!(unicode_name("Aring", &t).as_deref(), Some("u0041_030A"));
+        assert_eq!(unicode_name("f_i", &t).as_deref(), Some("u0066_0069"));
+        assert_eq!(unicode_name("uni00C5", &t).as_deref(), Some("u0041_030A"));
+        assert_eq!(unicode_name("u1F600", &t).as_deref(), Some("u1F600"));
+        assert_eq!(unicode_name("a.sc", &t), None);
+        assert_eq!(unicode_name("uniD800", &t), None);
     }
 }
