@@ -22,12 +22,15 @@ mato hello.md           # writes hello.pdf
 mato -w hello.md        # ... and again whenever hello.md is saved
 ```
 
-`mato fonts install` builds mato's fonts from font files installed on
-your system: [Alegreya](https://www.huertatipografica.com/en/fonts/alegreya-ht-pro),
-[Iosevka Curly Slab](https://github.com/be5invis/Iosevka) and
-[Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch), all
-free (SIL Open Font License). If one is missing, it tells you which
-package to install. (Downloading them by itself is planned.)
+`mato fonts install` downloads the free fonts mato's styles use
+([Alegreya](https://github.com/huertatipografica/Alegreya),
+[IBM Plex](https://github.com/IBM/plex) Sans, Serif and Mono,
+[Source Serif](https://github.com/adobe-fonts/source-serif) and
+[Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch), all under
+the SIL Open Font License), pinned to fixed versions and checked by SHA-256,
+and makes mato's font files from them. Fonts already installed on your system
+are used instead; `--no-download` uses only those. It needs `curl`, which
+Linux, macOS and Windows 10 and later have.
 
 ## What you write
 
@@ -52,8 +55,8 @@ themselves.
 
 ## Page setup
 
-Without any setup, mato sets an A4 page in Alegreya 11 pt with English
-hyphenation; `--lang de` switches to German hyphenation and quotes.
+Without any setup, mato sets an A4 page in Alegreya 11 pt, code in IBM
+Plex Mono, with English hyphenation; `--lang de` switches to German hyphenation and quotes.
 
 The page, fonts, sizes, headings and colours come from a `preamble.mom`
 next to your document (or `~/.config/mato/preamble.mom`), written with

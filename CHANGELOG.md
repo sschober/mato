@@ -4,6 +4,19 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.2.72
+
+- `mato fonts install` downloads the free fonts it does not find on the
+  system (Alegreya, IBM Plex Sans/Serif/Mono, Source Serif 4, Grenze
+  Gotisch; pinned versions, SHA-256 checked, licence file alongside) into
+  the data directory's `sources/`. `--no-download` turns it off.
+- `mato`'s default layout sets code in IBM Plex Mono (Iosevka is not
+  downloaded); `mato check` checks that layout's fonts.
+- Fixed: a ligature the font keeps above code 255 (IBM Plex's `fi`) came
+  out as the glyph StandardEncoding has at that name's code (`®`).
+- The compiled-in placeholder PDF of `mato edit` no longer embeds a
+  subset of Minion Pro.
+
 ## 0.2.71
 
 - One program, `mato`: `mato doc.md` writes `doc.pdf`; everything else is a

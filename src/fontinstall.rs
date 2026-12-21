@@ -32,6 +32,56 @@ pub const IOSEVKA_UNICODE: &str =
 /// a.sc, old style figures two.tosf have no code point of their own)
 pub const ALEGREYA_UNICODE: &str = "0-24F,2B0-36F,2000-209F,20A0-20CF,2100-22FF,25A0-25FF,FB00-FB06,FFFD";
 
+/// a file to download (see `DL_*`)
+pub struct Download {
+    pub file: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+}
+
+/// where `install` downloads a family that is not installed: file name,
+/// URL (pinned to a commit) and SHA-256. All under the SIL Open Font
+/// License; the licence file is downloaded with the fonts.
+const DL_ALEGREYA: &[Download] = &[
+    Download { file: "Alegreya-Regular.otf", url: "https://raw.githubusercontent.com/huertatipografica/Alegreya/254c16b651af6926154b9af159c7af8eb908a6ea/fonts/otf/Alegreya-Regular.otf", sha256: "a19a3a5de693727692ca6616ae497bd6ddc9b16bcbb8a80ab0d022ace34d6b1e" },
+    Download { file: "Alegreya-Italic.otf", url: "https://raw.githubusercontent.com/huertatipografica/Alegreya/254c16b651af6926154b9af159c7af8eb908a6ea/fonts/otf/Alegreya-Italic.otf", sha256: "a309df39a1dd414bce7473977e73c97995f8bd5fa055f82730568027b43ef090" },
+    Download { file: "Alegreya-Bold.otf", url: "https://raw.githubusercontent.com/huertatipografica/Alegreya/254c16b651af6926154b9af159c7af8eb908a6ea/fonts/otf/Alegreya-Bold.otf", sha256: "76cc505bbd6d3d611451082b16224196b5be3c9e127d5dec8e2311a9792f7496" },
+    Download { file: "Alegreya-BoldItalic.otf", url: "https://raw.githubusercontent.com/huertatipografica/Alegreya/254c16b651af6926154b9af159c7af8eb908a6ea/fonts/otf/Alegreya-BoldItalic.otf", sha256: "bbce71963f29f954b60d2eacfecf6f5bbc56d4a58549a91d2d58d1cdc99d704f" },
+    Download { file: "OFL.txt", url: "https://raw.githubusercontent.com/huertatipografica/Alegreya/254c16b651af6926154b9af159c7af8eb908a6ea/OFL.txt", sha256: "f6f60d5d4cf4f4b1fc4e41353c897a2f5a16e6396c0cd8fa8bdfd2f4586a9a68" },
+];
+const DL_GRENZE: &[Download] = &[
+    Download { file: "GrenzeGotisch[wght].ttf", url: "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/grenzegotisch/GrenzeGotisch%5Bwght%5D.ttf", sha256: "701b299d8dc002a2b4bea2ff0f1272c0e4081a2835914354804565c410d0c637" },
+    Download { file: "OFL.txt", url: "https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/grenzegotisch/OFL.txt", sha256: "bca29af2c3c9e142d11f523f414902ab8fb9ab8ffa3c34c63b6b72aa4e7d6acc" },
+];
+const DL_PLEX_SANS: &[Download] = &[
+    Download { file: "IBMPlexSans-Regular.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/fonts/complete/otf/IBMPlexSans-Regular.otf", sha256: "ddbbb4cf24c2d4297cb9ba36dd00c27cea3e9065bfb1777809c49ae18809da93" },
+    Download { file: "IBMPlexSans-Italic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/fonts/complete/otf/IBMPlexSans-Italic.otf", sha256: "d53c7dd829098aba22956eb51d502d5df459b3b241827fc6c05ecfa3c4578f35" },
+    Download { file: "IBMPlexSans-Bold.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/fonts/complete/otf/IBMPlexSans-Bold.otf", sha256: "ccc611754dfd57859d66e75cd530e3d23aa94bba1a6ce34913ee6d98818b4899" },
+    Download { file: "IBMPlexSans-BoldItalic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/fonts/complete/otf/IBMPlexSans-BoldItalic.otf", sha256: "ca79a477072cd68cfd97977929a12b469b4db01f523a479da80202e3a80df2eb" },
+    Download { file: "LICENSE.txt", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/LICENSE.txt", sha256: "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da" },
+];
+const DL_PLEX_SERIF: &[Download] = &[
+    Download { file: "IBMPlexSerif-Regular.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-Regular.otf", sha256: "7c4b1adfb874ac4190cc8cb68c2dd282e7a73f8ac6c7822d98bd89b9a534633e" },
+    Download { file: "IBMPlexSerif-Italic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-Italic.otf", sha256: "cf47ee3d19497d67f73a20578a8ab915cbfc107b68c07197b8bf4e1f0af47df0" },
+    Download { file: "IBMPlexSerif-Bold.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-Bold.otf", sha256: "d1f84bef08b08400c45db0bd937e6014953f2561e8f140ec7a747484d8b1e56c" },
+    Download { file: "IBMPlexSerif-BoldItalic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-BoldItalic.otf", sha256: "977d902a36ad0ddd0e363241115a5da0ce807177b2a40d3430b870592583b7ca" },
+    Download { file: "LICENSE.txt", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/LICENSE.txt", sha256: "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da" },
+];
+const DL_PLEX_MONO: &[Download] = &[
+    Download { file: "IBMPlexMono-Regular.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/fonts/complete/otf/IBMPlexMono-Regular.otf", sha256: "372fe8f8a459baef84ee346b0a478084e80c46bd299a0c27bcb0f3412f5a9d28" },
+    Download { file: "IBMPlexMono-Italic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/fonts/complete/otf/IBMPlexMono-Italic.otf", sha256: "71a52792168111d6ed4263151fee8a2de652bd3623846ac14ad9d4234294d119" },
+    Download { file: "IBMPlexMono-Bold.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/fonts/complete/otf/IBMPlexMono-Bold.otf", sha256: "27a69e26eb871f52431f45fef5e938acd45e752d9132faaf38aa4a045168b3b6" },
+    Download { file: "IBMPlexMono-BoldItalic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/fonts/complete/otf/IBMPlexMono-BoldItalic.otf", sha256: "f94a7d994e5aed3364744a9f9b047f1151a5bf69e380d2ff9abd4da51412f726" },
+    Download { file: "LICENSE.txt", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/LICENSE.txt", sha256: "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da" },
+];
+const DL_SOURCE_SERIF: &[Download] = &[
+    Download { file: "SourceSerif4-Regular.otf", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/OTF/SourceSerif4-Regular.otf", sha256: "edf160d0d584deee8a3bb2c3371b2a7624ca63580fbe02c57c1f4c91e84d8787" },
+    Download { file: "SourceSerif4-It.otf", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/OTF/SourceSerif4-It.otf", sha256: "f8062257f4693e438a8e317c9fe2b4393f0d4eed84d897edcbfd733c30a1c1a1" },
+    Download { file: "SourceSerif4-Bold.otf", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/OTF/SourceSerif4-Bold.otf", sha256: "f5fb9a7b1611353fdfebcf8b1e46c7d9108470f25999b841816d8b643b1856ff" },
+    Download { file: "SourceSerif4-BoldIt.otf", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/OTF/SourceSerif4-BoldIt.otf", sha256: "ebb5394e1e11e09480619c9bb10f020aded9530833edcbdb735a4702ae6fa09e" },
+    Download { file: "LICENSE.md", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/LICENSE.md", sha256: "c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464" },
+];
+
 /// one face: the groff name's suffix and the file names it may have
 struct Face {
     suffix: &'static str,
@@ -60,6 +110,9 @@ struct Family {
     /// extra search directories on macOS
     mac_dirs: &'static [&'static str],
     hint: &'static str,
+    /// fetched into the data directory's `sources/` when no font files
+    /// are found (empty: the family must be installed by hand)
+    download: &'static [Download],
 }
 
 const FACES4: [&str; 4] = ["R", "I", "B", "BI"];
@@ -87,6 +140,7 @@ const FAMILIES: &[Family] = &[
             "~/Downloads/Dev-Tools/minion-pro",
         ],
         hint: "Minion Pro is a commercial font: put MinionPro-*.otf into ~/.local/share/fonts and run again.",
+        download: &[],
     },
     Family {
         title: "Iosevka Curly Slab",
@@ -111,6 +165,7 @@ const FAMILIES: &[Family] = &[
         ],
         mac_dirs: &[],
         hint: "Install it (e.g. sudo pacman -S ttf-iosevka-curly-slab) and run again.",
+        download: &[],
     },
     Family {
         title: "Alegreya",
@@ -130,6 +185,7 @@ const FAMILIES: &[Family] = &[
         collections: &[],
         mac_dirs: &[],
         hint: "Install it (e.g. sudo pacman -S otf-alegreya) and run again.",
+        download: DL_ALEGREYA,
     },
     Family {
         title: "Grenze Gothisch",
@@ -161,6 +217,87 @@ const FAMILIES: &[Family] = &[
         collections: &[],
         mac_dirs: &[],
         hint: "Install it (e.g. sudo pacman -S otf-grenze-gotisch) and run again.",
+        download: DL_GRENZE,
+    },
+    Family {
+        title: "IBM Plex Sans",
+        prefix: "IBMPlexSans",
+        faces: &[
+            Face { suffix: "R", files: &["IBMPlexSans-Regular.otf"] },
+            Face { suffix: "I", files: &["IBMPlexSans-Italic.otf"] },
+            Face { suffix: "B", files: &["IBMPlexSans-Bold.otf"] },
+            Face { suffix: "BI", files: &["IBMPlexSans-BoldItalic.otf"] },
+        ],
+        expected: &FACES4,
+        upright_math: false,
+        italic_upright: 0.0,
+        italic_italic: 50.0,
+        italic_math: false,
+        subset: None,
+        collections: &[],
+        mac_dirs: &[],
+        hint: "Run again with a network connection, or install the family yourself.",
+        download: DL_PLEX_SANS,
+    },
+    Family {
+        title: "IBM Plex Serif",
+        prefix: "IBMPlexSerif",
+        faces: &[
+            Face { suffix: "R", files: &["IBMPlexSerif-Regular.otf"] },
+            Face { suffix: "I", files: &["IBMPlexSerif-Italic.otf"] },
+            Face { suffix: "B", files: &["IBMPlexSerif-Bold.otf"] },
+            Face { suffix: "BI", files: &["IBMPlexSerif-BoldItalic.otf"] },
+        ],
+        expected: &FACES4,
+        upright_math: false,
+        italic_upright: 0.0,
+        italic_italic: 50.0,
+        italic_math: false,
+        subset: None,
+        collections: &[],
+        mac_dirs: &[],
+        hint: "Run again with a network connection, or install the family yourself.",
+        download: DL_PLEX_SERIF,
+    },
+    Family {
+        title: "IBM Plex Mono",
+        prefix: "IBMPlexMono",
+        faces: &[
+            Face { suffix: "R", files: &["IBMPlexMono-Regular.otf"] },
+            Face { suffix: "I", files: &["IBMPlexMono-Italic.otf"] },
+            Face { suffix: "B", files: &["IBMPlexMono-Bold.otf"] },
+            Face { suffix: "BI", files: &["IBMPlexMono-BoldItalic.otf"] },
+        ],
+        expected: &FACES4,
+        upright_math: false,
+        italic_upright: 0.0,
+        italic_italic: 50.0,
+        italic_math: false,
+        subset: None,
+        collections: &[],
+        mac_dirs: &[],
+        hint: "Run again with a network connection, or install the family yourself.",
+        download: DL_PLEX_MONO,
+    },
+    Family {
+        title: "Source Serif 4",
+        prefix: "SourceSerif",
+        faces: &[
+            Face { suffix: "R", files: &["SourceSerif4-Regular.otf"] },
+            Face { suffix: "I", files: &["SourceSerif4-It.otf"] },
+            Face { suffix: "B", files: &["SourceSerif4-Bold.otf"] },
+            Face { suffix: "BI", files: &["SourceSerif4-BoldIt.otf"] },
+        ],
+        expected: &FACES4,
+        upright_math: false,
+        italic_upright: 0.0,
+        italic_italic: 50.0,
+        italic_math: false,
+        subset: None,
+        collections: &[],
+        mac_dirs: &[],
+        hint: "Run again with a network connection, or install the family yourself.",
+        download: DL_SOURCE_SERIF,
     },
 ];
 
@@ -175,6 +312,8 @@ pub struct InstallOptions {
     /// first copy the fonts an older version installed into groff's
     /// site-font (same files, so the same metrics)
     pub from_groff: bool,
+    /// download a family that is not installed (see `Family::download`)
+    pub download: bool,
 }
 
 fn home() -> PathBuf {
@@ -227,8 +366,11 @@ fn norm(ps: &str) -> String {
 }
 
 /// the faces of a family found, suffix -> (file, index in a collection)
-fn find_family(fam: &Family, log: &mut dyn FnMut(String)) -> Vec<(&'static str, PathBuf, u32)> {
-    for dir in search_dirs(fam) {
+fn find_family(fam: &Family, sources: &Path, log: &mut dyn FnMut(String)) -> Vec<(&'static str, PathBuf, u32)> {
+    // the system's fonts first; what `fetch` downloaded last
+    let mut dirs = search_dirs(fam);
+    dirs.push(sources.join(fam.prefix));
+    for dir in dirs {
         if !dir.is_dir() {
             continue;
         }
@@ -399,6 +541,37 @@ fn apply_forms(desc: &str, forms: &otf::Forms) -> String {
 }
 
 /// put `ps -> pfa` into the download file (replacing an entry for `ps`)
+/// downloads a family's files into `dir` with curl (there on Linux,
+/// macOS and Windows 10 and later), each checked against its SHA-256
+fn fetch(fam: &Family, dir: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    log(format!("downloading {} ({} files, SIL Open Font License) into {}", fam.title, fam.download.len(), dir.display()));
+    for d in fam.download {
+        let dest = dir.join(d.file);
+        let tmp = dir.join(format!("{}.part", d.file));
+        let status = std::process::Command::new("curl")
+            .args(["-fsSL", "--retry", "2", "-o"])
+            .arg(&tmp)
+            .arg(d.url)
+            .status()
+            .map_err(|e| format!("cannot run curl: {e}"))?;
+        if !status.success() {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("curl failed for {}", d.url));
+        }
+        let bytes = fs::read(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let sum: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        if sum != d.sha256 {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("{}: checksum {sum}, expected {}", d.file, d.sha256));
+        }
+        fs::rename(&tmp, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        log(format!("  {} ({} kB)", d.file, bytes.len() / 1024));
+    }
+    Ok(())
+}
+
 fn set_download(download: &Path, ps: &str, pfa: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
     let text = fs::read_to_string(download).unwrap_or_default();
     let entry = format!("\t{ps}\t{}", pfa.display());
@@ -460,7 +633,14 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
     for fam in FAMILIES {
         log(String::new());
         log(format!("── {} ──", fam.title));
-        let found = find_family(fam, log);
+        let sources = o.target.join("sources");
+        let mut found = find_family(fam, &sources, log);
+        if found.is_empty() && o.download && !fam.download.is_empty() {
+            match fetch(fam, &sources.join(fam.prefix), log) {
+                Ok(()) => found = find_family(fam, &sources, log),
+                Err(e) => log(format!("{}: download failed: {e}", fam.title)),
+            }
+        }
         if found.is_empty() {
             log(format!("{}: no font files found, skipping. {}", fam.title, fam.hint));
             continue;

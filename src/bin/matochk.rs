@@ -7,20 +7,27 @@ use std::path::{Path, PathBuf};
 use mato::data;
 use mato::render::grout::font::Font;
 
-/// the fonts grout's default layout (the diary's) uses: without a preamble
-/// naming others, a document cannot be set without them
+/// the fonts of `mato`'s default layout (`topdf::NEUTRAL_PREAMBLE`):
+/// without a preamble naming others, a document cannot be set without
+/// them. `mato fonts install` downloads them.
 const REQUIRED_FONTS: &[&str] =
-    &["AlegreyaR", "AlegreyaI", "AlegreyaB", "AlegreyaBI", "IosevkaCurlySlabR", "GrenzeGothisch"];
+    &["AlegreyaR", "AlegreyaI", "AlegreyaB", "AlegreyaBI", "IBMPlexMonoR", "GrenzeGothisch"];
 
-/// families `matofont install` knows, for preambles that use them
+/// families `mato fonts install` knows, for preambles and styles that use
+/// them; IosevkaCurlySlabR is the code font of the diary's layout
+/// (`matogrout` without a preamble)
 const OPTIONAL_FONTS: &[&str] = &[
+    "IosevkaCurlySlabR", "IosevkaCurlySlabI", "IosevkaCurlySlabB", "IosevkaCurlySlabBI",
+    "IBMPlexSansR", "IBMPlexSansI", "IBMPlexSansB", "IBMPlexSansBI",
+    "IBMPlexSerifR", "IBMPlexSerifI", "IBMPlexSerifB", "IBMPlexSerifBI",
+    "IBMPlexMonoI", "IBMPlexMonoB", "IBMPlexMonoBI",
+    "SourceSerifR", "SourceSerifI", "SourceSerifB", "SourceSerifBI",
     "MinionR", "MinionI", "MinionB", "MinionBI",
-    "IosevkaCurlySlabI", "IosevkaCurlySlabB", "IosevkaCurlySlabBI",
     "GrenzeGothischR", "GrenzeGothischB",
 ];
 
-const REQUIRED_HYPHEN: &[&str] = &["hyphen.den"];
-const OPTIONAL_HYPHEN: &[&str] = &["hyphen.en", "hyphenex.en"];
+const REQUIRED_HYPHEN: &[&str] = &["hyphen.en", "hyphen.den"];
+const OPTIONAL_HYPHEN: &[&str] = &["hyphenex.en"];
 
 fn main() {
     cli(std::env::args().collect())
@@ -42,12 +49,12 @@ pub fn cli(_argv: Vec<String>) {
         }
     }
     if dirs.is_empty() {
-        println!("❌ no mato data directory: run matofont install");
+        println!("❌ no mato data directory: run mato fonts install");
         std::process::exit(1);
     }
     println!();
 
-    println!("Fonts for grout's default layout:");
+    println!("Fonts of mato's default layout:");
     for f in REQUIRED_FONTS {
         ok &= check_font(f, &dirs, true);
     }
@@ -67,9 +74,9 @@ pub fn cli(_argv: Vec<String>) {
     println!();
 
     if ok {
-        println!("✅ matogrout has everything it needs");
+        println!("✅ mato has everything it needs");
     } else {
-        println!("❌ something is missing — run matofont install");
+        println!("❌ something is missing — run mato fonts install");
         std::process::exit(1);
     }
 }

@@ -68,12 +68,14 @@ fn install(args: impl Iterator<Item = String>) {
         data_src: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/data")),
         reinstall: false,
         from_groff: false,
+        download: true,
     };
     let mut args = args;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--reinstall" => o.reinstall = true,
             "--from-groff" => o.from_groff = true,
+            "--no-download" => o.download = false,
             "--data" => o.data_src = PathBuf::from(args.next().unwrap_or_else(|| die("--data needs a directory"))),
             "-h" | "--help" => {
                 println!("{INSTALL_USAGE}");
@@ -88,9 +90,11 @@ fn install(args: impl Iterator<Item = String>) {
     }
 }
 
-const INSTALL_USAGE: &str = "usage: matofont install [--reinstall] [--from-groff] [--data DIR]\n\
+const INSTALL_USAGE: &str = "usage: matofont install [--reinstall] [--no-download] [--from-groff] [--data DIR]\n\
   fills mato's data directory (MATO_DATA_DIR, else ~/.local/share/mato) with the\n\
-  hyphenation patterns and the fonts made from the installed font files\n\
+  hyphenation patterns and the fonts made from the installed font files; free\n\
+  fonts that are not installed are downloaded (pinned versions, checked by SHA-256)\n\
+  --no-download only use font files installed on this machine\n\
   --reinstall   make fonts again that are installed already\n\
   --from-groff  first copy fonts an older version installed into groff's site-font\n\
   --data DIR    mato's data/ (tables and patterns; default: the source tree's)";

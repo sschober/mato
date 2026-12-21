@@ -977,11 +977,18 @@ impl Transpiler {
         // the font's own name first, then its Unicode name (troff resolves
         // `\[cq]` to the font's `'`), then StandardEncoding's
         let uni = fonts::glyph_unicode_name(&name);
-        let code = self
+        let low = self
             .cur_font
             .and_then(|f| self.name_maps.get(&f))
-            .and_then(|m| m.get(&name).or_else(|| uni.and_then(|u| m.get(u))))
-            .or_else(|| static_glyph_code(&name));
+            .and_then(|m| m.get(&name).or_else(|| uni.and_then(|u| m.get(u))));
+        // StandardEncoding only for a glyph the font does not have above
+        // code 255: IBM Plex has `fi` at 1081, and StandardEncoding's
+        // `fi` (174) is Plex's `registered`
+        let high = self
+            .cur_font
+            .and_then(|f| self.high_glyphs.get(&f))
+            .is_some_and(|h| h.get(&name).or_else(|| uni.and_then(|u| h.get(u))).is_some());
+        let code = low.or_else(|| if high { None } else { static_glyph_code(&name) });
         // a CID font: the glyph by its PostScript name, whatever its code
         if let Some((num, font)) = self.cur_font.and_then(|f| Some((f, self.cid_font(f)?))) {
             let found = match code {

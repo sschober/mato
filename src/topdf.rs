@@ -44,7 +44,8 @@ pub struct Output {
 }
 
 /// the page setup of the `mato` program when there is no `preamble.mom`:
-/// A4, English hyphenation and quotes. (`matogrout` and the diary keep
+/// A4, Alegreya with IBM Plex Mono for code (both downloaded by
+/// `mato fonts install`), English hyphenation and quotes. (`matogrout` and the diary keep
 /// the diary's A5 setup.) `--lang de` swaps the last two lines.
 pub const NEUTRAL_PREAMBLE: &str = "\
 .PAPER A4
@@ -54,6 +55,7 @@ pub const NEUTRAL_PREAMBLE: &str = "\
 .B_MARGIN 1i
 .PT_SIZE 11
 .AUTOLEAD 2
+.CODE_FAMILY IBMPlexMono
 .hla en
 .hpf hyphen.en
 ";
