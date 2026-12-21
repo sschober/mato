@@ -53,6 +53,18 @@ The whole markup is in [docs/syntax.md](docs/syntax.md); a
 [showcase](docs/showcase/) with one page per feature are mato documents
 themselves.
 
+## Styles
+
+mato comes with nine page styles. `mato styles` lists them; pick one with
+`mato --style modern doc.md`:
+
+![The nine styles: classic, book, diary, modern, swiss, technical, editorial, letter, notes](assets/styles.png)
+
+`mato styles samples DIR` sets this sample page in each style. To change a
+style, start your `preamble.mom` with `.STYLE modern` and add the lines
+you want different (see below), or print it with
+`mato styles show modern > preamble.mom` and edit it.
+
 ## Page setup
 
 Without any setup, mato sets an A4 page in Alegreya 11 pt, code in IBM

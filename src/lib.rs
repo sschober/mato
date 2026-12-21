@@ -30,6 +30,7 @@ pub mod parser;
 pub mod process;
 
 pub mod render;
+pub mod styles;
 pub mod syntax;
 pub mod type1;
 pub mod alacritty_cli;

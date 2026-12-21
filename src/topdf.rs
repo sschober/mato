@@ -22,6 +22,9 @@ pub struct Job {
     /// the page setup; None: `preamble.mom` next to the input, else
     /// ~/.config/mato/preamble.mom, else the diary's built-in setup
     pub preamble_file: Option<String>,
+    /// the page setup itself (mom syntax), instead of any file; `mato
+    /// --style` passes a style here
+    pub preamble_text: Option<String>,
     pub no_preamble: bool,
     /// the setup when no preamble file is found (mom syntax, as a
     /// `preamble.mom`); None: the diary's (`grout::PageStyle::diary`).
@@ -91,10 +94,13 @@ impl Job {
         config.source_file = self.input.clone();
         config.lang = "den".into();
         config.skip_preamble = self.no_preamble;
-        let mut text_preamble = match &self.preamble_file {
-            Some(f) => fs::read_to_string(f).map_err(|e| format!("cannot read preamble '{f}': {e}"))?,
-            None => crate::locate_and_load_preamble(&config, "preamble.mom", ""),
+        let mut text_preamble = match (&self.preamble_text, &self.preamble_file) {
+            (Some(t), _) => t.clone(),
+            (None, Some(f)) => fs::read_to_string(f).map_err(|e| format!("cannot read preamble '{f}': {e}"))?,
+            (None, None) => crate::locate_and_load_preamble(&config, "preamble.mom", ""),
         };
+        // `.STYLE NAME`: a built-in style, changed by the lines after it
+        text_preamble = crate::styles::expand(&text_preamble)?;
         if text_preamble.trim().is_empty() && !self.no_preamble {
             if let Some(d) = &self.default_preamble {
                 text_preamble = d.clone();

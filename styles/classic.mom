@@ -1,0 +1,17 @@
+.\" classic: a quiet book page in Alegreya, justified, indented paragraphs
+.PAPER A4
+.L_MARGIN 1.3i
+.R_MARGIN 1.6i
+.T_MARGIN 1i
+.B_MARGIN 1.1i
+.FAMILY Alegreya
+.PT_SIZE 11.5
+.AUTOLEAD 3
+.PARA_INDENT 1.2m
+.HEADING_STYLE 1 CAPS FONT R SIZE +1
+.HEADING_STYLE 2 CAPS FONT B SIZE -3
+.HEADING_STYLE 3 FONT I
+.CODE_FAMILY IBMPlexMono
+.MN_INIT L_WIDTH 6P FAMILY Alegreya SIZE -2
+.hla en
+.hpf hyphen.en

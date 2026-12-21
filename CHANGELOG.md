@@ -6,6 +6,12 @@ lists the changes that matter to users.
 
 ## 0.2.72
 
+- Nine page styles built in: classic, book, diary, modern, swiss,
+  technical, editorial, letter, notes. `mato --style NAME doc.md`;
+  `mato styles` lists them, `mato styles show NAME` prints one,
+  `mato styles samples DIR` sets a sample page in each. A
+  `preamble.mom` can start from one with `.STYLE NAME`.
+
 - New in the preamble, for modern page styles: flush left text
   (`.QUAD LEFT`, broken by Knuth-Plass with a cost for a good rag and
   dearer hyphens), space between paragraphs (`.PARA_SPACE`), and for

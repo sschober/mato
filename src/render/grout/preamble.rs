@@ -286,7 +286,12 @@ pub fn parse(text: &str) -> Setup {
                 while i < a.len() {
                     match a[i] {
                         "CAPS" => st.headings[h].caps = true,
-                        "NO_CAPS" => st.headings[h].caps = false,
+                        // without capitals no letter spacing either (the diary's second
+                        // level spaces its capitals)
+                        "NO_CAPS" => {
+                            st.headings[h].caps = false;
+                            st.headings[h].tracking = 0;
+                        }
                         "FONT" => {
                             match a.get(i + 1).and_then(|f| face(f)) {
                                 Some(f) => st.headings[h].face = f,
