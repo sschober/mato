@@ -12,8 +12,8 @@ not part of mato's code, and keep the licences of where they come from:
 | `agl.txt` | glyph name -> Unicode | made by [make-tables.py](make-tables.py) from the Adobe Glyph List (agl-aglfn) | BSD-3-Clause ([sources/agl-aglfn-LICENSE.md](sources/agl-aglfn-LICENSE.md)) |
 | `decomposed.txt` | Unicode -> canonical decomposition | made by [make-tables.py](make-tables.py) from Unicode 17.0.0's `UnicodeData.txt` | Unicode-3.0 ([sources/unicode-LICENSE.txt](sources/unicode-LICENSE.txt)) |
 
-`text.map` and `text.enc` are the only files in mato under the GPL; they
-are read, not compiled in, so mato's code stays MIT. Font descriptions
+`text.map` and `text.enc` are read at run time. Besides them, `src/afm.rs`
+follows groff's afmtodit step by step and is GPL-3.0-or-later as well. Font descriptions
 must use groff's character names and encoding to be read by groff as
 well, which is why they are groff's own tables.
 

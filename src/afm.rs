@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// This file follows groff's afmtodit (GPL-3.0-or-later) closely, step by
+// step, so it is under afmtodit's licence; the rest of mato is MIT.
 //! Font descriptions for groff's `devpdf` (as `matogrout` and
 //! `mato::gropdf` read them) from Adobe Font Metrics: what groff's `afmtodit` does, for
 //! the options mato uses (`-e`, `-i`, `-m`, `-n`, `-k`, `-s`, `-w`, `-x`),
