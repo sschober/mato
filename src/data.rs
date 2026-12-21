@@ -60,5 +60,5 @@ pub fn groff_args() -> Vec<String> {
 /// a hint for error messages: where mato looked, and how to fill it
 pub fn missing_hint() -> String {
     let looked: Vec<String> = candidate_dirs().iter().map(|d| d.display().to_string()).collect();
-    format!("looked in {}; run matofont install to install fonts and hyphenation patterns", looked.join(", "))
+    format!("looked in {}; run `mato fonts install` to install fonts and hyphenation patterns", looked.join(", "))
 }
