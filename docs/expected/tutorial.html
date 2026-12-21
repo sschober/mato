@@ -545,23 +545,26 @@ typography: justified lines broken as whole paragraphs, hyphenation,
 old-style figures, footnotes, notes in the margin and large initials.
 This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, <code>docs/tutorial/tutorial.md</code>.
-<h2 class="heading-2">The programs</h2><span class="vspace"></span>
+<h2 class="heading-2">The mato command</h2><span class="vspace"></span>
 </p>
-<p>mato is a family of small programs that share one parser:
-</p>
-<p><ul><li><code>matogrout</code> sets a document itself and writes the PDF. No troff is
-involved.</li><li><code>matogro</code> writes groff source with the mom macros, to compare
-<code>matogrout</code> with groff.</li><li><code>matohtml</code> writes an HTML page.</li><li><code>matolint</code> checks a document without setting it.</li><li><code>matofmt</code> writes the document back in a normalized form, and
-<code>matoedit</code> opens an editor next to a live PDF preview.</li></ul>
-Install them all from mato's repository with
+<p>Everything is one program, <code>mato</code>. Install it from mato's repository
+and fetch its fonts and hyphenation patterns:
 </p>
 <p><pre><code>cargo install --path .
+mato fonts install
+mato check
 </code></pre>
 </p>
-<p><code>matogrout</code> takes the fonts (as
-groff font descriptions) and the hyphenation patterns from mato's data
-directory, <code>~/.local/share/mato</code>, which
-<code>matofont install</code> fills. <code>matochk</code> checks what is there.
+<p>The second line downloads the free fonts your system does not have and
+puts them, together with the hyphenation patterns, into mato's data
+directory, <code>~/.local/share/mato</code>. The third says whether everything is
+there.
+</p>
+<p>Besides setting documents, <code>mato</code> has a few commands:
+</p>
+<p><ul><li><code>mato html</code> writes an HTML page.</li><li><code>mato lint</code> checks a document without setting it.</li><li><code>mato fmt</code> writes it back in a normalized form.</li><li><code>mato edit</code> opens an editor next to a live PDF preview.</li><li><code>mato groff</code> writes groff source with the mom macros, to compare
+mato's typesetter with groff.</li></ul>
+<code>mato help</code> lists them all.
 <h2 class="heading-2">A first document</h2><span class="vspace"></span>
 </p>
 <p>Write a file <code>hello.md</code>:
@@ -576,14 +579,14 @@ Here the second paragraph begins.
 </p>
 <p>and set it:
 </p>
-<p><pre><code>matogrout hello.md -o hello.pdf
-matohtml hello.md
+<p><pre><code>mato hello.md
+mato html hello.md &gt; hello.html
 </code></pre>
 </p>
 <p>The first line makes <code>hello.pdf</code> with mato's own typesetter, the second
-writes <code>hello.html</code>. All
-programs read the same text and know the same markup, with a few
-exceptions that the showcase lists.
+an HTML page. Both read the same text and know the same markup, with a
+few exceptions that the showcase lists. <code>mato -w hello.md</code> sets the file
+again whenever you save it.
 </p>
 <p>A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.
@@ -646,11 +649,20 @@ abbreviations are written, becomes small capitals throughout: <code>{USB}</code>
 <p>Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: <span class="oldstyle-nums">1984</span> or <span class="oldstyle-nums">3</span>.<span class="oldstyle-nums">14159</span>. Headings and code
 are left as they are and show the font's default figures.
-<h2 class="heading-2">The preamble</h2><span class="vspace"></span>
+<h2 class="heading-2">Styles and the preamble</h2><span class="vspace"></span>
 </p>
-<p>The look of a document lives in a preamble next to it. <code>preamble.mom</code>
-is written in groff's mom macros and read by <code>matogrout</code>, for the part
-it understands, and by <code>matogro</code>:
+<p>mato comes with page styles: <code>mato styles</code> lists them, and
+</p>
+<p><pre><code>mato --style modern hello.md
+</code></pre>
+</p>
+<p>sets the document in one of them, here flush left in a sans serif with
+space between the paragraphs. <code>classic</code>, <code>book</code>, <code>diary</code>, <code>swiss</code>,
+<code>technical</code>, <code>editorial</code>, <code>letter</code> and <code>notes</code> are the others.
+</p>
+<p>The look of a document can also live in a preamble next to it.
+<code>preamble.mom</code> is written in groff's mom macros, of which mato
+understands those for the page, fonts, headings and colors:
 </p>
 <p><pre><code>.PAPER A5
 .FAMILY Alegreya
@@ -664,9 +676,11 @@ it understands, and by <code>matogro</code>:
 </p>
 <p>It sets the paper, the font and its size, the leading, the style of the
 headings, the paragraph indent and named colors. <code>.hla</code> chooses the
-hyphenation language. <code>matogrout</code> also looks in
+hyphenation language. mato also looks in
 <code>~/.config/mato/preamble.mom</code>, and <code>--preamble FILE</code> names another one.
-<code>matohtml</code> reads <code>preamble.css</code> next to the document in the same way.
+A preamble can start from a style with a line <code>.STYLE modern</code> and change
+the rest below it. <code>mato html</code> reads <code>preamble.css</code> next to the document
+in the same way.
 <h2 class="heading-2">A diary entry</h2><span class="vspace"></span>
 </p>
 <p>Everything together, as the diary uses it:
@@ -699,7 +713,7 @@ on stderr, with file, line and column:
 <p><pre><code>entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
 </code></pre>
 </p>
-<p><code>matolint</code> prints the same warnings without setting anything, and also
+<p><code>mato lint</code> prints the same warnings without setting anything, and also
 finds links to anchors that do not exist and colors outside chapter
 marks. It exits with <span class="oldstyle-nums">1</span> if it found something, which makes it useful in
 scripts and editors.

@@ -12,29 +12,32 @@ old-style figures, footnotes, notes in the margin and large initials.
 This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, `docs/tutorial/tutorial.md`.
 
-## The programs
+## The mato command
 
-mato is a family of small programs that share one parser:
-
-- `matogrout` sets a document itself and writes the PDF. No troff is
-  involved.
-- `matogro` writes groff source with the mom macros, to compare
-  `matogrout` with groff.
-- `matohtml` writes an HTML page.
-- `matolint` checks a document without setting it.
-- `matofmt` writes the document back in a normalized form, and
-  `matoedit` opens an editor next to a live PDF preview.
-
-Install them all from mato's repository with
+Everything is one program, `mato`. Install it from mato's repository
+and fetch its fonts and hyphenation patterns:
 
 ```
 cargo install --path .
+mato fonts install
+mato check
 ```
 
-`matogrout` takes the fonts (as
-groff font descriptions) and the hyphenation patterns from mato's data
-directory, `~/.local/share/mato`, which
-`matofont install` fills. `matochk` checks what is there.
+The second line downloads the free fonts your system does not have and
+puts them, together with the hyphenation patterns, into mato's data
+directory, `~/.local/share/mato`. The third says whether everything is
+there.
+
+Besides setting documents, `mato` has a few commands:
+
+- `mato html` writes an HTML page.
+- `mato lint` checks a document without setting it.
+- `mato fmt` writes it back in a normalized form.
+- `mato edit` opens an editor next to a live PDF preview.
+- `mato groff` writes groff source with the mom macros, to compare
+  mato's typesetter with groff.
+
+`mato help` lists them all.
 
 ## A first document
 
@@ -52,14 +55,14 @@ Here the second paragraph begins.
 and set it:
 
 ```
-matogrout hello.md -o hello.pdf
-matohtml hello.md
+mato hello.md
+mato html hello.md > hello.html
 ```
 
 The first line makes `hello.pdf` with mato's own typesetter, the second
-writes `hello.html`. All
-programs read the same text and know the same markup, with a few
-exceptions that the showcase lists.
+an HTML page. Both read the same text and know the same markup, with a
+few exceptions that the showcase lists. `mato -w hello.md` sets the file
+again whenever you save it.
 
 A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.
@@ -130,11 +133,21 @@ Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: 1984 or 3.14159. Headings and code
 are left as they are and show the font's default figures.
 
-## The preamble
+## Styles and the preamble
 
-The look of a document lives in a preamble next to it. `preamble.mom`
-is written in groff's mom macros and read by `matogrout`, for the part
-it understands, and by `matogro`:
+mato comes with page styles: `mato styles` lists them, and
+
+```
+mato --style modern hello.md
+```
+
+sets the document in one of them, here flush left in a sans serif with
+space between the paragraphs. `classic`, `book`, `diary`, `swiss`,
+`technical`, `editorial`, `letter` and `notes` are the others.
+
+The look of a document can also live in a preamble next to it.
+`preamble.mom` is written in groff's mom macros, of which mato
+understands those for the page, fonts, headings and colors:
 
 ```
 .PAPER A5
@@ -149,9 +162,11 @@ it understands, and by `matogro`:
 
 It sets the paper, the font and its size, the leading, the style of the
 headings, the paragraph indent and named colors. `.hla` chooses the
-hyphenation language. `matogrout` also looks in
+hyphenation language. mato also looks in
 `~/.config/mato/preamble.mom`, and `--preamble FILE` names another one.
-`matohtml` reads `preamble.css` next to the document in the same way.
+A preamble can start from a style with a line `.STYLE modern` and change
+the rest below it. `mato html` reads `preamble.css` next to the document
+in the same way.
 
 ## A diary entry
 
@@ -188,7 +203,7 @@ on stderr, with file, line and column:
 entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
 ```
 
-`matolint` prints the same warnings without setting anything, and also
+`mato lint` prints the same warnings without setting anything, and also
 finds links to anchors that do not exist and colors outside chapter
 marks. It exits with 1 if it found something, which makes it useful in
 scripts and editors.

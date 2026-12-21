@@ -65,13 +65,29 @@ page itself is a mato document, \*[CODE]docs/tutorial/tutorial.md\*[CODE OFF]\&.
 .FT B
 .EW 2
 .WS +12
-.HEADING 2 "The programs"
+.HEADING 2 "The mato command"
 .WS -12
 .EW 0
 .FT R
 .SP 1v
 .PP
-mato is a family of small programs that share one parser:
+Everything is one program, \*[CODE]mato\*[CODE OFF]\&. Install it from mato's repository
+and fetch its fonts and hyphenation patterns:
+.PP
+.QUOTE_STYLE INDENT 1
+.QUOTE
+.CODE
+cargo install --path .
+mato fonts install
+mato check
+.QUOTE OFF
+.PP
+The second line downloads the free fonts your system does not have and
+puts them, together with the hyphenation patterns, into mato's data
+directory, \*[CODE]~/.local/share/mato\*[CODE OFF]\&. The third says whether everything is
+there.
+.PP
+Besides setting documents, \*[CODE]mato\*[CODE OFF] has a few commands:
 .PP
 .nr mato-pp-indent \n[#PP_INDENT]
 .LIST
@@ -79,37 +95,24 @@ mato is a family of small programs that share one parser:
 .PARA_INDENT 0
 .ITEM
 .PP
-\*[CODE]matogrout\*[CODE OFF] sets a document itself and writes the PDF. No troff is
-involved.
+\*[CODE]mato html\*[CODE OFF] writes an HTML page.
 .ITEM
 .PP
-\*[CODE]matogro\*[CODE OFF] writes groff source with the mom macros, to compare
-\*[CODE]matogrout\*[CODE OFF] with groff.
+\*[CODE]mato lint\*[CODE OFF] checks a document without setting it.
 .ITEM
 .PP
-\*[CODE]matohtml\*[CODE OFF] writes an HTML page.
+\*[CODE]mato fmt\*[CODE OFF] writes it back in a normalized form.
 .ITEM
 .PP
-\*[CODE]matolint\*[CODE OFF] checks a document without setting it.
+\*[CODE]mato edit\*[CODE OFF] opens an editor next to a live PDF preview.
 .ITEM
 .PP
-\*[CODE]matofmt\*[CODE OFF] writes the document back in a normalized form, and
-\*[CODE]matoedit\*[CODE OFF] opens an editor next to a live PDF preview.
+\*[CODE]mato groff\*[CODE OFF] writes groff source with the mom macros, to compare
+mato's typesetter with groff.
 .LIST OFF
 .PARA_INDENT \n[mato-pp-indent]u
 
-Install them all from mato's repository with
-.PP
-.QUOTE_STYLE INDENT 1
-.QUOTE
-.CODE
-cargo install --path .
-.QUOTE OFF
-.PP
-\*[CODE]matogrout\*[CODE OFF] takes the fonts (as
-groff font descriptions) and the hyphenation patterns from mato's data
-directory, \*[CODE]~/.local/share/mato\*[CODE OFF], which
-\*[CODE]matofont install\*[CODE OFF] fills. \*[CODE]matochk\*[CODE OFF] checks what is there.
+\*[CODE]mato help\*[CODE OFF] lists them all.
 .FT B
 .EW 2
 .WS +12
@@ -137,14 +140,14 @@ and set it:
 .QUOTE_STYLE INDENT 1
 .QUOTE
 .CODE
-matogrout hello.md -o hello.pdf
-matohtml hello.md
+mato hello.md
+mato html hello.md > hello.html
 .QUOTE OFF
 .PP
 The first line makes \*[CODE]hello.pdf\*[CODE OFF] with mato's own typesetter, the second
-writes \*[CODE]hello.html\*[CODE OFF]\&. All
-programs read the same text and know the same markup, with a few
-exceptions that the showcase lists.
+an HTML page. Both read the same text and know the same markup, with a
+few exceptions that the showcase lists. \*[CODE]mato -w hello.md\*[CODE OFF] sets the file
+again whenever you save it.
 .PP
 A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.
@@ -252,15 +255,27 @@ are left as they are and show the font's default figures.
 .FT B
 .EW 2
 .WS +12
-.HEADING 2 "The preamble"
+.HEADING 2 "Styles and the preamble"
 .WS -12
 .EW 0
 .FT R
 .SP 1v
 .PP
-The look of a document lives in a preamble next to it. \*[CODE]preamble.mom\*[CODE OFF]
-is written in groff's mom macros and read by \*[CODE]matogrout\*[CODE OFF], for the part
-it understands, and by \*[CODE]matogro\*[CODE OFF]:
+mato comes with page styles: \*[CODE]mato styles\*[CODE OFF] lists them, and
+.PP
+.QUOTE_STYLE INDENT 1
+.QUOTE
+.CODE
+mato --style modern hello.md
+.QUOTE OFF
+.PP
+sets the document in one of them, here flush left in a sans serif with
+space between the paragraphs. \*[CODE]classic\*[CODE OFF], \*[CODE]book\*[CODE OFF], \*[CODE]diary\*[CODE OFF], \*[CODE]swiss\*[CODE OFF],
+\*[CODE]technical\*[CODE OFF], \*[CODE]editorial\*[CODE OFF], \*[CODE]letter\*[CODE OFF] and \*[CODE]notes\*[CODE OFF] are the others.
+.PP
+The look of a document can also live in a preamble next to it.
+\*[CODE]preamble.mom\*[CODE OFF] is written in groff's mom macros, of which mato
+understands those for the page, fonts, headings and colors:
 .PP
 .QUOTE_STYLE INDENT 1
 .QUOTE
@@ -277,9 +292,11 @@ it understands, and by \*[CODE]matogro\*[CODE OFF]:
 .PP
 It sets the paper, the font and its size, the leading, the style of the
 headings, the paragraph indent and named colors. \*[CODE]\&.hla\*[CODE OFF] chooses the
-hyphenation language. \*[CODE]matogrout\*[CODE OFF] also looks in
+hyphenation language. mato also looks in
 \*[CODE]~/.config/mato/preamble.mom\*[CODE OFF], and \*[CODE]--preamble FILE\*[CODE OFF] names another one.
-\*[CODE]matohtml\*[CODE OFF] reads \*[CODE]preamble.css\*[CODE OFF] next to the document in the same way.
+A preamble can start from a style with a line \*[CODE]\&.STYLE modern\*[CODE OFF] and change
+the rest below it. \*[CODE]mato html\*[CODE OFF] reads \*[CODE]preamble.css\*[CODE OFF] next to the document
+in the same way.
 .FT B
 .EW 2
 .WS +12
@@ -332,7 +349,7 @@ on stderr, with file, line and column:
 entry.md:7:41: warning: footnote '\[ha](' without closing ')', taken as text
 .QUOTE OFF
 .PP
-\*[CODE]matolint\*[CODE OFF] prints the same warnings without setting anything, and also
+\*[CODE]mato lint\*[CODE OFF] prints the same warnings without setting anything, and also
 finds links to anchors that do not exist and colors outside chapter
 marks. It exits with \[one.oldstyle] if it found something, which makes it useful in
 scripts and editors.
