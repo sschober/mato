@@ -17,8 +17,8 @@ use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// bumped whenever an encoding changes
-const FORMAT: u32 = 2;
+/// bumped whenever an encoding, or what is cached, changes
+const FORMAT: u32 = 3;
 const MAGIC: &[u8; 8] = b"MATOBIN\0";
 
 /// the cache directory, None when the cache is off

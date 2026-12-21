@@ -6,6 +6,12 @@ lists the changes that matter to users.
 
 ## 0.2.72
 
+- Ligatures that come from a font's own OpenType features under a
+  Unicode sequence name (ff, ft, Th as `u0066_0066`, ...) were left out
+  of the PDF: "Stoffwechsel" came out as "Sto wechsel". The PDF writer
+  now finds them. The binary cache format is bumped, so old caches are
+  rebuilt.
+
 - `mato::afm` (font descriptions from font metrics) is written anew from
   groff's documentation and checked against the old version's output
   (2,640 fonts and option sets, byte for byte the same descriptions), so

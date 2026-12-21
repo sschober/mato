@@ -468,14 +468,12 @@ impl FontDirs {
                 }
                 m.name_map.entry(groff).or_insert(code as u8);
             } else {
-                // leave out Unicode sequences (u0041_0306) and math names
-                // (*A); a single code point (u276F) stays: troff writes it
-                // for a character the font has under no other name
+                // leave out math names (*A). Unicode names stay, single
+                // code points (u276F: troff writes it for a character the
+                // font has under no other name) and sequences alike: the
+                // ligatures of a font's own (u0054_0068, `Th`) are set so
                 let g = groff.as_bytes();
-                let is_unicode = g.len() >= 5 && g[0] == b'u' && g[1..5].iter().all(u8::is_ascii_hexdigit);
-                let is_math = g.len() >= 2 && g[0] == b'*';
-                let single = is_unicode && g.len() <= 7 && !g.contains(&b'_');
-                if (is_unicode && !single) || is_math {
+                if g.len() >= 2 && g[0] == b'*' {
                     continue;
                 }
                 m.high_glyphs.entry(groff).or_insert(ps);
