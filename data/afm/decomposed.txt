@@ -1,6 +1,6 @@
-# Unicode code point -> its decomposition as groff names it (hex, '_').
-# Taken from groff's afmtodit 1.24, derived there from UnicodeData.txt
-# (Unicode 17.0.0).
+# Unicode code point -> its canonical decomposition, fully expanded
+# (hex, '_'). Made by make-tables.py from UnicodeData.txt of Unicode
+# 17.0.0 (Unicode-3.0, see sources/unicode-LICENSE.txt).
 00C0 0041_0300
 00C1 0041_0301
 00C2 0041_0302

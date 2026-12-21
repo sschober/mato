@@ -1,6 +1,7 @@
 # PostScript glyph name -> Unicode (hex, '_' between code points).
-# Taken from groff's afmtodit 1.24, which derived it from the Adobe Glyph
-# List (glyphlist.txt, agl-aglfn, BSD-3-Clause) with a few groff changes.
+# Made by make-tables.py from the Adobe Glyph List (agl-aglfn,
+# BSD-3-Clause, see sources/agl-aglfn-LICENSE.md); Delta, Omega and mu
+# are the Greek letters.
 A 0041
 AE 00C6
 AEacute 01FC

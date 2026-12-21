@@ -107,5 +107,9 @@ The [CHANGELOG](CHANGELOG.md) lists what changed.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The fonts mato installs keep their own
-licences.
+mato's code is MIT, see [LICENSE](LICENSE). Two data tables from GNU
+groff that mato reads at run time are GPL-3.0-or-later; the other tables
+and the hyphenation patterns have permissive licences, see
+[data/afm/README.md](data/afm/README.md) and
+[data/hyphen/README.md](data/hyphen/README.md). The fonts mato downloads
+are under the SIL Open Font License, which comes with them.
