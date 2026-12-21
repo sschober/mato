@@ -1524,6 +1524,12 @@ impl Renderer {
                 }
                 Block::Blank => {
                     rule_space |= prev_rule;
+                    // a list right below a heading starts on the next
+                    // line, as text does (mom left a blank line)
+                    let after_heading = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space)).is_some_and(|b| matches!(b, Block::Heading { .. }));
+                    if after_heading && matches!(blocks.get(bi + 1), Some(Block::Para { item: Some(_), .. })) {
+                        continue;
+                    }
                     // the trap sprang after the last line: the blank line
                     // goes to the top of the next page
                     if !p.fits(p.n, 0) {
