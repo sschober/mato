@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 
 use mato::config::Config;
@@ -16,6 +15,12 @@ use mato::{render::html, watch};
 const TARGET_FILE_EXTENSION_HTML: &str = "html";
 
 fn main() -> std::io::Result<()> {
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
     let mut config = Config::default();
     let mut p = opts::Parser::new();
 
@@ -26,7 +31,7 @@ fn main() -> std::io::Result<()> {
         "watch file for changes and retransform"
     ));
 
-    let parsed_opts = p.parse(env::args().collect());
+    let parsed_opts = p.parse(argv);
     parsed_opts.handle_standard_flags("matohtml", env!("CARGO_PKG_VERSION"));
     mato::log::set_log_level(establish_log_level(&parsed_opts));
 

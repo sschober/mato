@@ -19,7 +19,21 @@ fn render(md: &Path, html_out: bool) -> String {
     let input = std::fs::read_to_string(md).unwrap();
     let mut chain = if html_out { create_html_chain(true) } else { create_default_chain(&config, true) };
     let mut r: Box<dyn Render + '_> = if html_out { Box::new(html::new(&config)) } else { Box::new(groff::mom::new(&config)) };
-    transform(&mut r, &mut chain, &config, &input)
+    without_cache_dir(&transform(&mut r, &mut chain, &config, &input))
+}
+
+/// a diagram is a PDF in the user's cache directory: its path is written
+/// as `CACHE/mato/diagrams/...`, so the expected output is the same on
+/// every machine
+fn without_cache_dir(out: &str) -> String {
+    out.lines()
+        .map(|l| match (l.strip_prefix(".PDF_IMAGE "), l.find("/mato/diagrams/")) {
+            (Some(_), Some(i)) => format!(".PDF_IMAGE CACHE{}", &l[i..]),
+            _ => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if out.ends_with('\n') { "\n" } else { "" }
 }
 
 fn sources() -> Vec<PathBuf> {

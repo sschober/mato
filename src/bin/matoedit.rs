@@ -1,4 +1,3 @@
-use std::env;
 
 use mato::term_cli::TermCli;
 use mato::{die, establish_log_level, mato_dbg, opts};
@@ -10,8 +9,14 @@ const PROG_NAME: &str = "matoedit";
 /// the PDF to the right and, below the editor, `matogrout -w` setting
 /// the file again after every save (mato's own typesetter, no groff).
 fn main() -> std::io::Result<()> {
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
     let p = opts::Parser::new();
-    let parsed_opts = p.parse(env::args().collect());
+    let parsed_opts = p.parse(argv);
 
     // handle version and help
     parsed_opts.handle_standard_flags(PROG_NAME, VERSION);

@@ -23,6 +23,10 @@ pub struct Job {
     /// ~/.config/mato/preamble.mom, else the diary's built-in setup
     pub preamble_file: Option<String>,
     pub no_preamble: bool,
+    /// the setup when no preamble file is found (mom syntax, as a
+    /// `preamble.mom`); None: the diary's (`grout::PageStyle::diary`).
+    /// The `mato` program passes `NEUTRAL_PREAMBLE`
+    pub default_preamble: Option<String>,
     /// the typography debug view: None off, Some(false) on, Some(true)
     /// with kerns (`grout::typo_from_env` reads MATO_DEBUG_TYPO)
     pub typo: Option<bool>,
@@ -38,6 +42,21 @@ pub struct Output {
     /// the view is off)
     pub typography: Vec<String>,
 }
+
+/// the page setup of the `mato` program when there is no `preamble.mom`:
+/// A4, English hyphenation and quotes. (`matogrout` and the diary keep
+/// the diary's A5 setup.) `--lang de` swaps the last two lines.
+pub const NEUTRAL_PREAMBLE: &str = "\
+.PAPER A4
+.L_MARGIN 1.25i
+.R_MARGIN 1.25i
+.T_MARGIN 1i
+.B_MARGIN 1i
+.PT_SIZE 11
+.AUTOLEAD 2
+.hla en
+.hpf hyphen.en
+";
 
 impl Job {
     /// a job for `input` writing `pdf`
@@ -70,10 +89,15 @@ impl Job {
         config.source_file = self.input.clone();
         config.lang = "den".into();
         config.skip_preamble = self.no_preamble;
-        let text_preamble = match &self.preamble_file {
+        let mut text_preamble = match &self.preamble_file {
             Some(f) => fs::read_to_string(f).map_err(|e| format!("cannot read preamble '{f}': {e}"))?,
             None => crate::locate_and_load_preamble(&config, "preamble.mom", ""),
         };
+        if text_preamble.trim().is_empty() && !self.no_preamble {
+            if let Some(d) = &self.default_preamble {
+                text_preamble = d.clone();
+            }
+        }
         let style = if text_preamble.trim().is_empty() {
             grout::PageStyle::diary()
         } else {

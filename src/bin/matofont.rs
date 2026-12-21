@@ -96,8 +96,14 @@ const INSTALL_USAGE: &str = "usage: matofont install [--reinstall] [--from-groff
   --data DIR    mato's data/ (tables and patterns; default: the source tree's)";
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("install") {
-        install(std::env::args().skip(2));
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) {
+    if argv.get(1).map(String::as_str) == Some("install") {
+        install(argv.into_iter().skip(2));
         return;
     }
     let mut opt = Options::default();
@@ -111,7 +117,7 @@ fn main() {
     let mut variants = false;
     // as Perl's getopts: flags may be bundled (-km), a value may follow
     // its letter directly (-i50) or come as the next argument (-i 50)
-    let mut args = std::env::args().skip(1);
+    let mut args = argv.into_iter().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "-h" | "--help" => {

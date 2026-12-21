@@ -1,9 +1,19 @@
 [package]
-name = "mato"
-version = "0.2.70"
+# the crate is called matoset (`mato` on crates.io is someone else's);
+# the program and the library keep the name mato
+name = "matoset"
+version = "0.2.71"
 edition = "2021"
+description = "mato: typesets Markdown into PDF itself, with its own line breaking, hyphenation and PDF writer (no TeX, no groff)"
+license = "MIT"
+repository = "https://github.com/sschober/mato"
+readme = "README.md"
+keywords = ["markdown", "pdf", "typesetting", "typography", "hyphenation"]
+categories = ["command-line-utilities", "text-processing"]
+default-run = "mato"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[lib]
+name = "mato"
 
 [dependencies]
 pikchr-rs = "0.1.0"

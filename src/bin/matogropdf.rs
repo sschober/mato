@@ -21,8 +21,14 @@ Options:
 ";
 
 fn main() -> ExitCode {
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) -> ExitCode {
     let mut opts = Options { font_dirs: Vec::new(), log: Log::default() };
-    let mut args = std::env::args().skip(1);
+    let mut args = argv.into_iter().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-F" => {

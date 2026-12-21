@@ -15,7 +15,6 @@
 //! The page setup (paper, margins, fonts, sizes, colors) comes from the
 //! same `preamble.mom` the groff back-end uses: next to the input file,
 //! else ~/.config/mato/preamble.mom, else the diary's built-in setup.
-use std::env;
 use std::io::Write;
 use std::time::Instant;
 
@@ -24,7 +23,13 @@ use mato::topdf::Job;
 use mato::{die, watch};
 
 fn main() -> std::io::Result<()> {
-    let args: Vec<String> = env::args().skip(1).collect();
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
+    let args: Vec<String> = argv.into_iter().skip(1).collect();
     let mut job = Job { typo: grout::typo_from_env(), ..Job::default() };
     let mut input = None;
     let mut watch = false;

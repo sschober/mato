@@ -8,7 +8,13 @@ use mato::lint::lint;
 use std::io::Read;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) {
+    let args: Vec<String> = argv.into_iter().skip(1).collect();
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("usage: matolint [FILE...]   (no FILE or '-': stdin)\n");
         println!("Reports unclosed markup (_ * \" {{ ^( >( [ ` \\{{), broken images, '---' lines");

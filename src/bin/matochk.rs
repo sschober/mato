@@ -23,6 +23,12 @@ const REQUIRED_HYPHEN: &[&str] = &["hyphen.den"];
 const OPTIONAL_HYPHEN: &[&str] = &["hyphen.en", "hyphenex.en"];
 
 fn main() {
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(_argv: Vec<String>) {
     let mut ok = true;
 
 

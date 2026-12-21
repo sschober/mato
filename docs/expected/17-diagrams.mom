@@ -40,7 +40,7 @@
 .PP
 A code block of type \*[CODE]pikchr\*[CODE OFF] is drawn as a diagram:
 .PP
-.PDF_IMAGE /home/sven/.cache/mato/diagrams/7f795c9c8bdfb75a.pdf 190.34p 27.36p
+.PDF_IMAGE CACHE/mato/diagrams/7f795c9c8bdfb75a.pdf 190.34p 27.36p
 .PP
 Pikchr is a language for line drawings in the spirit of pic. Shapes
 are placed one after another, and labels use the text font.

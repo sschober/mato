@@ -9,6 +9,12 @@ use mato::{
 /// standard out and is configured via `-T<device>`, with
 /// a default of `mom`.
 fn main() -> std::io::Result<()> {
+    cli(std::env::args().collect())
+}
+
+/// the program with its arguments (`argv[0]` is the program name);
+/// `mato` calls it for its subcommand
+pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
     let mut config = Config::default();
     let mut p = opts::Parser::new();
     let opt_dump_dot_file = p.add_opt(opt_flag!(
@@ -24,7 +30,7 @@ fn main() -> std::io::Result<()> {
         "mom"
     ));
 
-    let parsed_opts = p.parse(env::args().collect());
+    let parsed_opts = p.parse(argv);
     parsed_opts.handle_standard_flags("mato", env!("CARGO_PKG_VERSION"));
     mato::log::set_log_level(establish_log_level(&parsed_opts));
     if parsed_opts.params.is_empty() {
