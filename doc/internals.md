@@ -62,7 +62,9 @@ macros that shape its layout:
 | `.FAMILY`, `.PT_SIZE`, `.AUTOLEAD`, `.LS` | text font family (`<fam>R/I/B/BI`), size, leading (stretched to fill the page like mom's TYPESET) |
 | `.CODE_FAMILY` / `.CODE_FONT`, `.CODE_SIZE` | code font, size in percent |
 | `.MN_INIT FONTSTYLE f SIZE ±n L_WIDTH w GUTTER g` | margin notes and chapter marks |
-| `.HEADING_STYLE n [CAPS\|NO_CAPS] FONT R\|I\|B\|BI SIZE ±n` | headings |
+| `.HEADING_STYLE n [CAPS\|NO_CAPS] FONT R\|I\|B\|BI SIZE ±n FAMILY f COLOR c SPACE_BEFORE n SPACE_AFTER n [RULE\|NO_RULE]` | headings: spaces in grid lines, color a name or `#rrggbb`; a large heading takes as many grid lines as it needs |
+| `.QUAD LEFT` / `.QUAD JUSTIFY` | flush left (ragged right) or justified text |
+| `.PARA_SPACE [n]` | blank grid lines between paragraphs (default 1), usually with `.PARA_INDENT 0` |
 | `.PARA_INDENT`, `.NEWCOLOR name RGB #rrggbb`, `.hla`, `.hpf` | indent, colors, hyphenation |
 | `.PDF_LINK_COLOR r g b` (0..1), a color name or `#rrggbb` | color of link text (default mom's 0.0 0.3 0.9) |
 

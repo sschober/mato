@@ -666,11 +666,15 @@ pub struct Breaker {
     pub trailing: i32,
     /// troff's `.kp` exactly (see `PageStyle::troff_breaking`)
     pub troff: bool,
+    /// K-P for flush left text (`PageStyle::ragged`): lines are not
+    /// stretched or shrunk, a line costs by how much it falls short of
+    /// the measure, hyphens cost more (see `rag_cost`)
+    pub rag: bool,
 }
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, troff: false }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, troff: false, rag: false }
     }
 }
 
@@ -711,6 +715,9 @@ const SHRINK_DIV: i32 = 5;
 /// font expansion (pdfTeX's, microtype's): a line's glyphs may be set up to
 /// this much wider or narrower, in 1/100000 (2%)
 const MAX_EXPAND: i32 = 2000;
+/// flush left text: a hyphen's penalty (squared), about a line 17% short;
+/// without a measure to fill there is less reason to break a word
+const RAG_HYPHEN_PENALTY: i64 = 300;
 
 fn expand_room(glyphs: i32) -> i32 {
     (i64::from(glyphs.max(0)) * i64::from(MAX_EXPAND) / 100_000) as i32
@@ -724,6 +731,9 @@ impl Breaker {
     /// shrink. Overfull lines without spaces cost as before (a word too
     /// long for the measure has to go somewhere).
     fn line_cost(&self, nat: i32, nsp: i64, stw: i32, tlen: i32, last: bool) -> Option<(i64, usize)> {
+        if self.rag && !self.troff {
+            return self.rag_cost(nat, nsp, tlen, last);
+        }
         // the glyphs can give a little too (font expansion)
         let ex = if self.troff { 0 } else { expand_room(nat - stw) };
         let pen = self.line_penalty;
@@ -776,6 +786,27 @@ impl Breaker {
         }
         let b = badness(f64::from(-short) / f64::from(shrink.max(1)));
         Some(((pen + b) * (pen + b), if b > 12 { 3 } else { 2 }))
+    }
+
+    /// a flush left line's demerits: the square of its shortfall in
+    /// percent of the measure (10% costs 100, a third the most, 10000),
+    /// plus the line penalty, squared as TeX's; one class, since nothing
+    /// is stretched. A line longer than the measure only when it is a
+    /// single word that cannot be broken.
+    fn rag_cost(&self, nat: i32, nsp: i64, tlen: i32, last: bool) -> Option<(i64, usize)> {
+        let pen = self.line_penalty;
+        if nat > tlen {
+            return (nsp == 0).then(|| {
+                let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
+                (f * f + pen * pen + 100_000_000, 2)
+            });
+        }
+        if last {
+            return Some((pen * pen, 2));
+        }
+        let pct = if tlen > 0 { i64::from(tlen - nat) * 100 / i64::from(tlen) } else { 0 };
+        let b = (pct * pct).min(10_000);
+        Some(((pen + b) * (pen + b), 2))
     }
 
     /// break `items` into lines. `first` = (number of lines, their indent)
@@ -878,7 +909,7 @@ impl Breaker {
                 _ => {}
             }
         }
-        if self.greedy {
+        if self.greedy || self.rag {
             for b in &mut bps {
                 b.rp = 0;
             }
@@ -951,7 +982,8 @@ impl Breaker {
                 let mut extra = 0;
                 if self.troff {
                 } else if hyphen_at(j) {
-                    extra += HYPHEN_PENALTY * HYPHEN_PENALTY;
+                    let hp = if self.rag { RAG_HYPHEN_PENALTY } else { HYPHEN_PENALTY };
+                    extra += hp * hp;
                     if bps[j - 1].edge {
                         extra += EDGE_HYPHEN_DEMERITS;
                     }
@@ -1093,7 +1125,7 @@ impl Breaker {
             let mut extra = tlen - (pre_w - rp) + lp;
             // stretched to the measure, or shrunk to it (K-P only; a last
             // line is set at its natural width unless it has to shrink)
-            let justified = nsp > 0 && !self.ragged && ((!last && extra > 0) || (!self.greedy && !self.troff && extra < 0));
+            let justified = nsp > 0 && !self.ragged && !self.rag && ((!last && extra > 0) || (!self.greedy && !self.troff && extra < 0));
             let mut expand = 0;
             if justified && !self.greedy && !self.troff {
                 // glyphs and spaces share the adjustment by their room

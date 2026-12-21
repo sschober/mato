@@ -60,6 +60,10 @@ pub struct PageStyle {
     /// German quotes „…“ instead of English “…” (mom's `.SMARTQUOTES DE`,
     /// or a German `.hla`)
     pub german_quotes: bool,
+    /// flush left, ragged right (mom's `.QUAD LEFT`) instead of justified
+    pub ragged: bool,
+    /// blank grid lines between paragraphs (`.PARA_SPACE`)
+    pub para_space: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +73,22 @@ pub struct HeadingStyle {
     pub size: i32,
     pub caps: bool,
     pub tracking: i32,
+    /// a family of its own (`FAMILY`), else the text's
+    pub family: Option<String>,
+    /// text color (`COLOR`)
+    pub color: Option<(u16, u16, u16)>,
+    /// grid lines before and after (`SPACE_BEFORE`, `SPACE_AFTER`); None
+    /// before: one line, none at the top of a page
+    pub space_before: Option<i32>,
+    pub space_after: i32,
+    /// a rule below (`RULE`, `NO_RULE`); the diary's date heading has one
+    pub rule: bool,
+}
+
+impl HeadingStyle {
+    fn new(face: Face, size: i32, caps: bool, tracking: i32, rule: bool) -> HeadingStyle {
+        HeadingStyle { face, size, caps, tracking, family: None, color: None, space_before: None, space_after: 0, rule }
+    }
 }
 
 impl PageStyle {
@@ -96,9 +116,9 @@ impl PageStyle {
             note_width: 48 * PT,
             note_gutter: 11 * PT,
             headings: [
-                HeadingStyle { face: Face::R, size: -PT, caps: true, tracking: 0 },
-                HeadingStyle { face: Face::B, size: -4 * PT, caps: true, tracking: 2 * PT },
-                HeadingStyle { face: Face::I, size: -PT, caps: false, tracking: 0 },
+                HeadingStyle::new(Face::R, -PT, true, 0, true),
+                HeadingStyle::new(Face::B, -4 * PT, true, 2 * PT, false),
+                HeadingStyle::new(Face::I, -PT, false, 0, false),
             ],
             colors: [
                 ("grey", "dddddd"),
@@ -120,6 +140,8 @@ impl PageStyle {
             // troff turns rgb 0.0 0.3 0.9 into `mr 0 19660 58982`
             link_color: (0, 19660, 58982),
             german_quotes: true,
+            ragged: false,
+            para_space: 0,
         }
     }
 
@@ -138,6 +160,13 @@ impl PageStyle {
     /// line spacing of margin notes: their size (2pt below MN_INIT's) + 2pt
     fn mn_lead(&self) -> i32 {
         self.size + self.note_size
+    }
+
+    /// the width of a margin note: never wider than the margin it is in
+    /// (less its gutter and a little air)
+    fn note_w(&self, left: bool) -> i32 {
+        let margin = if left { self.left } else { self.right };
+        self.note_width.min(margin - self.note_gutter - 6 * PT).max(24 * PT)
     }
 
     pub fn line_length(&self) -> i32 {
@@ -327,6 +356,9 @@ pub struct Renderer {
     style: PageStyle,
     fonts: Fonts,
     font_names: Vec<String>,
+    /// per heading level, the index of its family's roman face; 0 for the
+    /// text's family
+    heading_fam: [usize; 3],
     hyph: Option<std::sync::Arc<Hyphenator>>,
     /// the words of the document and of the word list (`MATO_WORDS`, or
     /// ~/.local/share/mato/words.txt), lower case: a compound's joints
@@ -339,12 +371,26 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
     let mut font_names: Vec<String> = ["R", "I", "B", "BI"].iter().map(|s| format!("{fam}{s}")).collect();
     font_names.push(style.code_font.clone());
     font_names.push(style.note_font.clone());
+    // a heading family of its own: its four faces after these
+    let mut heading_fam = [0usize; 3];
+    for (i, h) in style.headings.iter().enumerate() {
+        let Some(f) = h.family.as_ref().filter(|f| **f != style.family) else { continue };
+        // its four faces in a row (a margin note's family is one face)
+        let faces: Vec<String> = ["R", "I", "B", "BI"].iter().map(|s| format!("{f}{s}")).collect();
+        heading_fam[i] = match (0..font_names.len()).find(|&at| font_names[at..].starts_with(&faces)) {
+            Some(at) => at,
+            None => {
+                font_names.extend(faces);
+                font_names.len() - 4
+            }
+        };
+    }
     let fonts = Fonts::new(&font_names)?;
     let hyph = match &style.hyphenation_file {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, font_names, hyph, lexicon: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, font_names, heading_fam, hyph, lexicon: Default::default(), warnings: Vec::new() })
 }
 
 /// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
@@ -567,6 +613,9 @@ struct Collector<'a> {
     after_heading: bool,
     /// set text in capitals (heading styles with CAPS)
     caps: bool,
+    /// the font index of the roman face R, I, B, BI count from: 0 for the
+    /// text's family, another for a heading's (`HeadingStyle::family`)
+    fam_base: usize,
     /// footnote bodies, indexed by `Item::Mark`
     footnotes: Vec<Vec<Item>>,
     /// right margin notes of the current paragraph
@@ -616,6 +665,7 @@ impl<'a> Collector<'a> {
             dropcap: None,
             after_heading: false,
             caps: false,
+            fam_base: 0,
             footnotes: Vec::new(),
             notes: Vec::new(),
             skip_vspace: false,
@@ -651,10 +701,10 @@ impl<'a> Collector<'a> {
 
     fn style(&self, face: Face, size: i32) -> Style {
         let font = match face {
-            Face::R => 0,
-            Face::I => 1,
-            Face::B => 2,
-            Face::BI => 3,
+            Face::R => self.fam_base,
+            Face::I => self.fam_base + 1,
+            Face::B => self.fam_base + 2,
+            Face::BI => self.fam_base + 3,
             Face::Code => 4,
             Face::Gothic => F_GOTHIC,
         };
@@ -1018,6 +1068,7 @@ impl<'a> Collector<'a> {
                 let (hface, hsize, caps, tracking) = (h.face, size + h.size, h.caps, h.tracking);
                 let mut sub = Collector::new(self.r);
                 sub.caps = caps;
+                sub.fam_base = self.r.heading_fam[(*level as usize).min(2)];
                 let mut pb = ParaBuilder::new(&self.r.fonts, None);
                 pb.tracking = tracking;
                 // mom.rs widens the word space with `.WS +12` wherever it
@@ -1488,17 +1539,22 @@ impl Renderer {
                     // one blank line before a heading; mom starts the
                     // document's first heading on line 3, whatever its level
                     // no blank line right after the date heading's rule
+                    let hs = &s.headings[(*level as usize).min(2)];
                     let before = if first_block {
                         2
                     } else if p.at_top() || prev_rule {
                         0
                     } else {
-                        1
+                        hs.space_before.unwrap_or(1)
                     };
+                    // a heading too large for the grid takes as many grid
+                    // lines per line as its own leading (115%) needs
+                    let hsize = s.size + hs.size;
+                    let step = ((hsize * 115 / 100 + s.leading - 1) / s.leading).max(1);
                     let lines = breaker.break_paragraph(items, ll, 0, (0, 0));
-                    let rule = i32::from(*level == 0);
+                    let rule = i32::from(hs.rule);
                     // NEEDS 4: the heading only stays if 4 more lines fit
-                    let need = before + lines.len() as i32 + rule + 4;
+                    let need = before + lines.len() as i32 * step + rule + hs.space_after + 4;
                     if !p.at_top() && !p.fits(p.n + need - 1, 0) {
                         p.new_page();
                     }
@@ -1512,9 +1568,9 @@ impl Renderer {
                     let y = s.grid(p.n - 1);
                     p.page().push(Mark::Bookmark { y, name, title: title.clone(), level: *level + 2 });
                     for l in lines {
-                        let y = s.grid(p.n) - s.leading / 10;
-                        p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
-                        p.n += 1;
+                        let y = s.grid(p.n + step - 1) - s.leading / 10;
+                        p.page().push(Mark::Line { y, x: s.left, line: l, color: hs.color });
+                        p.n += step;
                     }
                     prev_rule = rule == 1;
                     if rule == 1 {
@@ -1522,6 +1578,7 @@ impl Renderer {
                         p.page().push(Mark::Rule { y, x: s.left, len: ll, thickness: 500 });
                         p.n += 1;
                     }
+                    p.n += hs.space_after;
                 }
                 Block::LeftNote { items } => {
                     rule_space = false;
@@ -1559,7 +1616,7 @@ impl Renderer {
                         p.new_page();
                         note_n = p.n;
                     }
-                    for (i, l) in breaker.break_ragged(items, s.note_width).into_iter().enumerate() {
+                    for (i, l) in breaker.break_ragged(items, s.note_w(true)).into_iter().enumerate() {
                         let n = note_n + i as i32;
                         let x = s.left - s.note_gutter - l.width;
                         if n > lpp {
@@ -1572,6 +1629,15 @@ impl Renderer {
                 Block::Para { items, indent, dropcap, notes, item } => {
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
+                    }
+                    // `.PARA_SPACE`: blank lines between paragraphs, but not
+                    // between the items of a list, nor at the top of a page
+                    if s.para_space > 0 && !p.at_top() {
+                        if let Some(Block::Para { item: prev_item, .. }) = bi.checked_sub(1).and_then(|i| blocks.get(i)) {
+                            if !(prev_item.is_some() && item.is_some()) {
+                                p.n += s.para_space;
+                            }
+                        }
                     }
                     // at the top of a page mom's DROPCAP cannot move up and
                     // just prints the letter; the paragraph gets its indent
@@ -1607,7 +1673,9 @@ impl Renderer {
                         .rev()
                         .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
                         .unwrap_or(0);
+                    breaker.rag = s.ragged;
                     let mut lines = breaker.break_paragraph(items, ll, shift, first);
+                    breaker.rag = false;
                     if typo_on {
                         self.levers(items, &lines, ll, shift, first, breaker.trailing, p.pages.len());
                     }
@@ -1651,7 +1719,7 @@ impl Renderer {
                             }
                         }
                         for note in notes {
-                            for l in breaker.break_ragged(note, s.note_width) {
+                            for l in breaker.break_ragged(note, s.note_w(false)) {
                                 y += s.mn_lead();
                                 p.margin.push((y, s.left + ll + s.note_gutter, l));
                             }

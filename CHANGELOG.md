@@ -6,6 +6,14 @@ lists the changes that matter to users.
 
 ## 0.2.72
 
+- New in the preamble, for modern page styles: flush left text
+  (`.QUAD LEFT`, broken by Knuth-Plass with a cost for a good rag and
+  dearer hyphens), space between paragraphs (`.PARA_SPACE`), and for
+  headings `FAMILY`, `COLOR`, `SPACE_BEFORE`, `SPACE_AFTER` and
+  `RULE`/`NO_RULE`; a heading too large for the baseline grid takes as
+  many grid lines as it needs. Margin notes are never wider than their
+  margin.
+
 - Ligatures that come from a font's own OpenType features under a
   Unicode sequence name (ff, ft, Th as `u0066_0066`, ...) were left out
   of the PDF: "Stoffwechsel" came out as "Sto wechsel". The PDF writer

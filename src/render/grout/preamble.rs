@@ -6,7 +6,7 @@
 //! warning. Values not set in the preamble keep the diary defaults
 //! (`PageStyle::diary()`), except the right margin: without `.PAGE` or
 //! `.R_MARGIN` it is 1i on whatever paper the preamble chose.
-use super::{Face, HeadingStyle, PageStyle, PT};
+use super::{Face, PageStyle, PT};
 
 /// basic units per inch
 const INCH: f64 = 72_000.0;
@@ -106,6 +106,8 @@ pub fn parse(text: &str) -> Setup {
     let mut ll = st.line_length();
     let mut autolead: Option<i32> = Some(2 * PT);
     let mut lead: Option<i32> = None;
+    // `.PARA_SPACE`: in lines, or a length turned into lines at the end
+    let mut para_space: Option<Result<f64, i32>> = None;
     for (no, raw) in text.lines().enumerate() {
         let line = raw.split("\\\"").next().unwrap_or("").trim();
         let Some(rest) = line.strip_prefix('.').or_else(|| line.strip_prefix('\'')) else {
@@ -279,29 +281,53 @@ pub fn parse(text: &str) -> Setup {
                     bad();
                     continue;
                 };
-                let h: &mut HeadingStyle = &mut st.headings[level - 1];
+                let h = level - 1;
                 let mut i = 1;
                 while i < a.len() {
                     match a[i] {
-                        "CAPS" => h.caps = true,
-                        "NO_CAPS" => h.caps = false,
+                        "CAPS" => st.headings[h].caps = true,
+                        "NO_CAPS" => st.headings[h].caps = false,
                         "FONT" => {
                             match a.get(i + 1).and_then(|f| face(f)) {
-                                Some(f) => h.face = f,
+                                Some(f) => st.headings[h].face = f,
                                 None => bad(),
                             }
                             i += 1;
                         }
                         "SIZE" => {
                             match a.get(i + 1).and_then(|v| delta(v)) {
-                                Some(d) => h.size = d,
+                                Some(d) => st.headings[h].size = d,
                                 None => bad(),
                             }
                             i += 1;
                         }
+                        "FAMILY" => {
+                            match a.get(i + 1) {
+                                Some(f) => st.headings[h].family = Some(f.to_string()),
+                                None => bad(),
+                            }
+                            i += 1;
+                        }
+                        "COLOR" | "COLOUR" => {
+                            let c = a.get(i + 1).and_then(|v| v.strip_prefix('#').map_or_else(|| st.color(v), rgb));
+                            match c {
+                                Some(c) => st.headings[h].color = Some(c),
+                                None => bad(),
+                            }
+                            i += 1;
+                        }
+                        "SPACE_BEFORE" | "SPACE_AFTER" => {
+                            match a.get(i + 1).and_then(|v| grid_lines(v)) {
+                                Some(n) if a[i] == "SPACE_BEFORE" => st.headings[h].space_before = Some(n),
+                                Some(n) => st.headings[h].space_after = n,
+                                None => bad(),
+                            }
+                            i += 1;
+                        }
+                        "RULE" => st.headings[h].rule = true,
+                        "NO_RULE" => st.headings[h].rule = false,
                         // keywords with one value that grout ignores
-                        "NEEDS" | "COLOR" | "COLOUR" | "FAMILY" | "QUAD" | "BASELINE_ADJUST"
-                        | "SPACE_BEFORE" | "SPACE_AFTER" => i += 1,
+                        "NEEDS" | "QUAD" | "BASELINE_ADJUST" => i += 1,
                         _ => {}
                     }
                     i += 1;
@@ -338,6 +364,24 @@ pub fn parse(text: &str) -> Setup {
                     None => bad(),
                 }
             }
+            // mom's quad: L(EFT) sets ragged right, J(USTIFY) justified;
+            // grout has no centred or flush right text
+            "QUAD" => match a.first().map(|q| q.to_ascii_uppercase()) {
+                Some(q) if q.starts_with('L') => st.ragged = true,
+                Some(q) if q.starts_with('J') => st.ragged = false,
+                Some(_) => {}
+                None => bad(),
+            },
+            "JUSTIFY" => st.ragged = false,
+            // space between paragraphs: a blank line, or as given (whole
+            // lines: grout keeps every line on the baseline grid)
+            "PARA_SPACE" => match a.first() {
+                None => para_space = Some(Ok(1.0)),
+                Some(v) => match grid_lines(v).map(|n| Ok(f64::from(n))).or_else(|| len(0, 'p').map(Err)) {
+                    Some(x) => para_space = Some(x),
+                    None => bad(),
+                },
+            },
             "hla" => lang = a.first().map(|s| s.to_string()),
             // mom: DE / DEG / ... ; ON or EN for English quotes
             "SMARTQUOTES" => quotes = Some(a.first().is_some_and(|q| q.to_ascii_uppercase().starts_with("DE"))),
@@ -357,8 +401,6 @@ pub fn parse(text: &str) -> Setup {
             | "hys"
             | "hlm"
             | "ss"
-            | "QUAD"
-            | "JUSTIFY"
             | "KERN"
             | "LIGATURES"
             | "PAGINATE"
@@ -381,6 +423,12 @@ pub fn parse(text: &str) -> Setup {
     st.right = st.paper_width - st.left - ll;
     let base = lead.unwrap_or_else(|| st.size + autolead.unwrap_or(2 * PT));
     st.leading = adjust_lead(base, st.paper_height, st.top, st.bottom);
+    st.para_space = match para_space {
+        None => 0,
+        Some(Ok(n)) => n as i32,
+        // at least a line for any space at all
+        Some(Err(len)) => ((f64::from(len) / f64::from(st.leading)).round() as i32).max(i32::from(len > 0)),
+    };
     if st.line_length() <= 0 {
         warnings.push("preamble: margins leave no room for text, using the defaults".into());
         let d = PageStyle::diary();
@@ -392,6 +440,16 @@ pub fn parse(text: &str) -> Setup {
         lang,
         warnings,
     }
+}
+
+/// a number of grid lines: `2`, `1v`, `0.5v` (rounded, at least one
+/// when not zero)
+fn grid_lines(s: &str) -> Option<i32> {
+    let v: f64 = s.strip_suffix('v').unwrap_or(s).parse().ok()?;
+    if v < 0.0 {
+        return None;
+    }
+    Some((v.round() as i32).max(i32::from(v > 0.0)))
 }
 
 fn rgb(hex: &str) -> Option<(u16, u16, u16)> {
@@ -519,6 +577,29 @@ mod tests {
         assert!(!parse(".hla en\n").style.german_quotes);
         assert!(!parse(".hla den\n.SMARTQUOTES EN\n").style.german_quotes);
         assert!(parse(".hla en\n.SMARTQUOTES DE\n").style.german_quotes);
+    }
+
+    #[test]
+    fn modern_settings() {
+        let s = parse(".QUAD LEFT\n.PARA_SPACE\n.NEWCOLOR accent RGB #B0412E\n\
+                       .HEADING_STYLE 1 FAMILY IBMPlexSans FONT B SIZE +8 NO_RULE SPACE_BEFORE 2 SPACE_AFTER 1v COLOR accent\n\
+                       .HEADING_STYLE 2 COLOR #102030 NO_CAPS\n");
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        let st = s.style;
+        assert!(st.ragged);
+        assert_eq!(st.para_space, 1);
+        let h = &st.headings[0];
+        assert_eq!(h.family.as_deref(), Some("IBMPlexSans"));
+        assert_eq!((h.face, h.size, h.rule), (Face::B, 8 * PT, false));
+        assert_eq!((h.space_before, h.space_after), (Some(2), 1));
+        assert_eq!(h.color, Some((0xB0 * 257, 0x41 * 257, 0x2E * 257)));
+        assert_eq!(st.headings[1].color, Some((0x10 * 257, 0x20 * 257, 0x30 * 257)));
+        assert!(!st.headings[1].caps);
+        // the diary's: justified, no paragraph space, a rule under the date
+        let d = parse(".QUAD JUSTIFY\n.PARA_SPACE 0\n").style;
+        assert!(!d.ragged && d.para_space == 0 && d.headings[0].rule);
+        // a length becomes whole grid lines
+        assert_eq!(parse(".PT_SIZE 10\n.AUTOLEAD 2\n.PARA_SPACE 6p\n").style.para_space, 1);
     }
 
     #[test]
