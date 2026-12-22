@@ -7,11 +7,11 @@
 //! no CSL, no journal's own rules.
 use super::canonicalize::replace_old_style_figures;
 use crate::bibtex::{self, Entry, Name, Names};
-use crate::config::Config;
+use crate::config::{Citations, Config};
 use crate::syntax::{lit, Reference, Tree};
 use crate::{m_trc, parent_dir, Process};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const FILES: [&str; 2] = ["references.bib", "quellen.bib"];
 
@@ -142,9 +142,10 @@ fn library(found: &Found, source_file: &str) -> Option<Library> {
 }
 
 /// what is wrong with the document's citations: a piece of its text to
-/// find the place by, and the message
+/// find the place by, and the message; `in_notes`: do the works stand in
+/// notes, so that there may be no list?
 #[must_use]
-pub fn check(tree: &mut Tree, source_file: &str) -> Vec<(String, String)> {
+pub fn check(tree: &mut Tree, source_file: &str, in_notes: impl FnOnce() -> bool) -> Vec<(String, String)> {
     let found = find(tree);
     if found.citations.is_empty() && found.list.is_none() {
         return Vec::new();
@@ -171,7 +172,7 @@ pub fn check(tree: &mut Tree, source_file: &str) -> Vec<(String, String)> {
             }
         }
     }
-    if any && found.list.is_none() {
+    if any && found.list.is_none() && !in_notes() {
         out.push((found.citations[0].clone(), "citations, but no '//bibliography' line for the list of works".into()));
     }
     out
@@ -180,7 +181,7 @@ pub fn check(tree: &mut Tree, source_file: &str) -> Vec<(String, String)> {
 #[derive(Debug)]
 pub struct Bibliography {
     source_file: String,
-    numbers: bool,
+    how: Citations,
     german: bool,
     old_style: bool,
 }
@@ -189,7 +190,7 @@ pub struct Bibliography {
 pub fn new(config: &Config, old_style: bool) -> Box<dyn Process> {
     Box::new(Bibliography {
         source_file: config.source_file.clone(),
-        numbers: config.numbered_citations,
+        how: config.citations,
         german: matches!(config.lang.as_str(), "den" | "de" | "det"),
         old_style,
     })
@@ -204,7 +205,11 @@ impl Process for Bibliography {
         }
         let lib = library(&found, &self.source_file).map(|l| l.entries).unwrap_or_default();
         let words = Words { german: self.german, old_style: self.old_style };
-        let list = List::new(&lib, &found, self.numbers, words);
+        let list = List::new(&lib, &found, self.how == Citations::Numbers, words);
+        if self.how.in_notes() {
+            let mut notes = Notes { list: &list, margin: self.how == Citations::MarginNotes, seen: HashSet::new() };
+            exp = notes.set(exp, false);
+        }
         let mut place = Some(());
         exp.each_in_order(|t| match t {
             Tree::Cite(as_text, raw) => {
@@ -343,9 +348,146 @@ impl<'a> List<'a> {
             .map(|(i, w)| Reference {
                 anchor: anchor(w.entry),
                 label: self.numbers.then(|| format!("[{}]", i + 1)),
-                text: self.words.reference(w.entry, &w.year),
+                text: self.words.reference(w.entry, &w.year, None),
             })
             .collect()
+    }
+}
+
+/// citations as notes: at the foot of the page or in the margin
+struct Notes<'a> {
+    list: &'a List<'a>,
+    margin: bool,
+    /// the works a note has named in full
+    seen: HashSet<&'a str>,
+}
+
+impl Notes<'_> {
+    /// the tree with notes for its citations; `plain`: where no note can
+    /// be, in a heading, a caption or another note, they stay in the text
+    fn set(&mut self, t: Tree, plain: bool) -> Tree {
+        let mut out: Vec<Tree> = Vec::new();
+        let mut parts = flat(t).into_iter().peekable();
+        while let Some(mut t) = parts.next() {
+            let note = match &t {
+                Tree::Cite(_, raw) if !plain => self.note(raw),
+                _ => None,
+            };
+            let Some((name, note)) = note else {
+                let caption = matches!(t, Tree::Figure(_));
+                let within = plain
+                    || match t {
+                        Tree::Heading(..) | Tree::Footnote(_) | Tree::RightSidenote(_) | Tree::LeftSidenote(_) | Tree::ChapterMark(_) | Tree::Image(..)
+                        | Tree::HyperRef(..) | Tree::DocRef(..) => true,
+                        // (a cell has no margin)
+                        Tree::Table(_) => self.margin,
+                        _ => false,
+                    };
+                for (i, c) in t.children_mut().into_iter().enumerate() {
+                    *c = self.set(std::mem::replace(c, Tree::Empty()), within || caption && i == 1);
+                }
+                out.push(t);
+                continue;
+            };
+            match name {
+                Some(name) => out.push(name),
+                None => close_up(&mut out),
+            }
+            // the note follows the punctuation after it
+            let after = |c: char| ".,;:!?…".contains(c) || self.margin && c == ')';
+            while let Some(Tree::Literal(s) | Tree::EscapeLit(s)) = parts.peek_mut() {
+                let n = s.find(|c| !after(c)).unwrap_or(s.len());
+                if n > 0 && n == s.len() {
+                    out.extend(parts.next());
+                    continue;
+                }
+                if n > 0 {
+                    out.push(Tree::Literal(s.drain(..n).collect()));
+                }
+                // (a margin note is a space itself)
+                if self.margin && s.starts_with(' ') {
+                    s.remove(0);
+                }
+                break;
+            }
+            if self.margin {
+                // (a line end right after a margin note ends the paragraph)
+                out.extend([Tree::RightSidenote(Box::new(note)), Tree::EscapeLit(String::new())]);
+            } else {
+                out.push(Tree::Footnote(Box::new(note)));
+            }
+        }
+        let mut out = out.into_iter();
+        let first = out.next().unwrap_or(Tree::Empty());
+        out.fold(first, Tree::cat)
+    }
+
+    /// what a citation leaves in the text, for `@key` the name, and its
+    /// note; None: it names no work there is
+    fn note(&mut self, raw: &str) -> Option<(Option<Tree>, Tree)> {
+        let list = self.list;
+        let (cited, brackets) = cited(raw);
+        let known: Vec<Option<&Work>> = cited.iter().map(|c| list.at.get(c.key.as_str()).map(|&i| &list.works[i])).collect();
+        if known.iter().all(Option::is_none) {
+            return None;
+        }
+        let name = if brackets { None } else { known[0].map(|w| list.words.literal(&w.who)) };
+        let mut out = Out::new(list.words);
+        for (n, (c, w)) in cited.iter().zip(known).enumerate() {
+            if n > 0 {
+                out.text("; ");
+            }
+            if !c.before.is_empty() {
+                out.marked(&if n == 0 { capital(&c.before) } else { c.before.clone() });
+                out.text(" ");
+            }
+            match w {
+                // where there is a list the note leads to it, and where
+                // there is none the first says it all
+                Some(w) if !list.links && self.seen.insert(w.entry.key.as_str()) => {
+                    let mut full = Out::new(list.words);
+                    full.reference(w.entry, &w.year, Some(&c.after));
+                    full.unstop();
+                    out.last = full.last;
+                    out.push(full.tree());
+                }
+                Some(w) => {
+                    list.link(&mut out, w, &format!("{}\u{a0}{}", w.who, w.year));
+                    out.last = w.year.chars().next_back().unwrap_or(' ');
+                    list.after(&mut out, &c.after);
+                }
+                None => {
+                    out.text(&format!("@{}", c.key));
+                    list.after(&mut out, &c.after);
+                }
+            }
+        }
+        out.stop();
+        Some((name, out.tree()))
+    }
+}
+
+/// the parts of a chain, and of the chains in it
+fn flat(t: Tree) -> Vec<Tree> {
+    let mut out = Vec::new();
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
+        match t {
+            Tree::Cat(a, b) => stack.extend([*b, *a]),
+            t => out.push(t),
+        }
+    }
+    out
+}
+
+/// no space before a note's mark, nor a line end
+fn close_up(out: &mut Vec<Tree>) {
+    if let Some(Tree::Literal(s)) = out.last_mut() {
+        s.truncate(s.trim_end_matches(' ').len());
+    } else if let [.., before, Tree::LineBreak()] = &out[..] {
+        if !matches!(before, Tree::LineBreak() | Tree::Heading(..) | Tree::VSpace()) {
+            out.pop();
+        }
     }
 }
 
@@ -524,99 +666,10 @@ impl Words {
         }
     }
 
-    /// an entry in the list
-    fn reference(self, e: &Entry, year: &str) -> Tree {
+    /// an entry in the list; `at`: the place in it that is cited
+    fn reference(self, e: &Entry, year: &str, at: Option<&str>) -> Tree {
         let mut o = Out::new(self);
-        let title = e.get(&["title"]).map(|t| match e.get(&["subtitle"]) {
-            Some(s) => format!("{t}: {s}"),
-            None => t,
-        });
-        let inside = e.get(&["booktitle", "journal", "journaltitle"]);
-        // a part of something stands in quotes, a work of its own in italics
-        let part = inside.is_some();
-        let (n, editors) = makers(e);
-        let organization = e.get(&["organization", "institution"]);
-        let mut title_done = false;
-        if !n.names.is_empty() {
-            o.text(&self.row(&n, Name::inverted));
-            if editors {
-                o.text(self.editors(&n));
-            }
-        } else if let Some(org) = &organization {
-            o.text(org);
-        } else if let Some(t) = &title {
-            o.title(t, part);
-            title_done = true;
-        }
-        o.text(&format!("{}({year})", if o.parts.is_empty() { "" } else { " " }));
-        o.stop();
-        if let (Some(t), false) = (&title, title_done) {
-            o.title(t, part);
-            o.stop();
-        }
-        let pages = e.get(&["pages"]).map(|p| self.pages(&p));
-        let place = e.get(&["location", "address"]);
-        let kind = e.kind.as_str();
-        let house = match kind {
-            "phdthesis" | "mastersthesis" | "thesis" => e.get(&["school", "institution"]),
-            _ => e.get(&["publisher", "school"]).or_else(|| if n.names.is_empty() { None } else { organization.clone() }),
-        };
-        if let Some(journal) = e.get(&["journal", "journaltitle"]) {
-            o.italic(&journal);
-            let number = e.get(&["number", "issue"]);
-            match (e.get(&["volume"]), number) {
-                (Some(v), Some(n)) => o.text(&format!(" {v}({n})")),
-                (Some(v), None) => o.text(&format!(" {v}")),
-                (None, Some(n)) => o.text(&format!(" {n}")),
-                (None, None) => {}
-            }
-            o.next(", ", pages.as_deref());
-            o.stop();
-        } else {
-            if let Some(book) = &inside {
-                o.text("In: ");
-                let ed = e.names("editor");
-                if !editors && !ed.names.is_empty() {
-                    o.text(&(self.natural(&ed) + self.editors(&ed) + ", "));
-                }
-                o.italic(book);
-            }
-            let volume = e.get(&["volume"]).map(|v| format!("{}\u{a0}{v}", self.pick("vol.", "Bd.")));
-            let edition = e.get(&["edition"]).map(|e| self.edition(&e));
-            let sort = match kind {
-                "phdthesis" => Some(self.pick("PhD thesis", "Dissertation").to_string()),
-                "mastersthesis" => Some(self.pick("Master’s thesis", "Masterarbeit").to_string()),
-                _ => e.get(&["type", "howpublished"]).filter(|t| !t.starts_with("http")),
-            };
-            let mut first = inside.is_none();
-            for piece in [volume, pages, edition, sort].into_iter().flatten() {
-                o.next(if first { "" } else { ", " }, Some(&if first { capital(&piece) } else { piece }));
-                first = false;
-            }
-            o.stop();
-            match (place, house) {
-                (Some(p), Some(h)) => o.text(&format!("{p}: {h}")),
-                (p, h) => o.next("", p.or(h).as_deref()),
-            }
-            o.stop();
-        }
-        o.next("", e.get(&["note"]).as_deref());
-        o.stop();
-        let url = match e.verbatim("doi") {
-            Some(d) if d.starts_with("http") => Some(d),
-            Some(d) => Some(format!("https://doi.org/{d}")),
-            None => e.verbatim("url").or_else(|| e.verbatim("howpublished").filter(|h| h.starts_with("http"))),
-        };
-        if let Some(u) = url {
-            o.space();
-            let address = lit(&u.replace('\\', "\\\\"));
-            o.push(Tree::HyperRef(Box::new(address), Box::new(lit(&u.replace('\\', "\\\\")))));
-            if let (Some(d), None) = (e.get(&["urldate"]), e.get(&["doi"])) {
-                o.text(&format!(" ({}\u{a0}{})", self.pick("accessed", "besucht am"), self.date(&d)));
-            }
-            o.last = 'x';
-            o.stop();
-        }
+        o.reference(e, year, at);
         o.tree()
     }
 }
@@ -653,6 +706,110 @@ impl Out {
         Out { parts: Vec::new(), last: '.', words }
     }
 
+    /// an entry as in the list; `at`: the place in it that is cited
+    fn reference(&mut self, e: &Entry, year: &str, at: Option<&str>) {
+        let words = self.words;
+        let title = e.get(&["title"]).map(|t| match e.get(&["subtitle"]) {
+            Some(s) => format!("{t}: {s}"),
+            None => t,
+        });
+        let inside = e.get(&["booktitle", "journal", "journaltitle"]);
+        // a part of something stands in quotes, a work of its own in italics
+        let part = inside.is_some();
+        let (n, editors) = makers(e);
+        let organization = e.get(&["organization", "institution"]);
+        let mut title_done = false;
+        if !n.names.is_empty() {
+            self.text(&words.row(&n, Name::inverted));
+            if editors {
+                self.text(words.editors(&n));
+            }
+        } else if let Some(org) = &organization {
+            self.text(org);
+        } else if let Some(t) = &title {
+            self.title(t, part);
+            title_done = true;
+        }
+        self.text(&format!("{}({year})", if self.parts.is_empty() { "" } else { " " }));
+        self.stop();
+        if let (Some(t), false) = (&title, title_done) {
+            self.title(t, part);
+            self.stop();
+        }
+        let pages = e.get(&["pages"]).map(|p| words.pages(&p));
+        let place = e.get(&["location", "address"]);
+        let kind = e.kind.as_str();
+        let house = match kind {
+            "phdthesis" | "mastersthesis" | "thesis" => e.get(&["school", "institution"]),
+            _ => e.get(&["publisher", "school"]).or_else(|| if n.names.is_empty() { None } else { organization.clone() }),
+        };
+        if let Some(journal) = e.get(&["journal", "journaltitle"]) {
+            self.italic(&journal);
+            let number = e.get(&["number", "issue"]);
+            match (e.get(&["volume"]), number) {
+                (Some(v), Some(n)) => self.text(&format!(" {v}({n})")),
+                (Some(v), None) => self.text(&format!(" {v}")),
+                (None, Some(n)) => self.text(&format!(" {n}")),
+                (None, None) => {}
+            }
+            self.next(", ", pages.as_deref());
+            self.stop();
+        } else {
+            if let Some(book) = &inside {
+                self.text("In: ");
+                let ed = e.names("editor");
+                if !editors && !ed.names.is_empty() {
+                    self.text(&(words.natural(&ed) + words.editors(&ed) + ", "));
+                }
+                self.italic(book);
+            }
+            let volume = e.get(&["volume"]).map(|v| format!("{}\u{a0}{v}", words.pick("vol.", "Bd.")));
+            let edition = e.get(&["edition"]).map(|e| words.edition(&e));
+            let sort = match kind {
+                "phdthesis" => Some(words.pick("PhD thesis", "Dissertation").to_string()),
+                "mastersthesis" => Some(words.pick("Master’s thesis", "Masterarbeit").to_string()),
+                _ => e.get(&["type", "howpublished"]).filter(|t| !t.starts_with("http")),
+            };
+            let mut first = inside.is_none();
+            for piece in [volume, pages, edition, sort].into_iter().flatten() {
+                self.next(if first { "" } else { ", " }, Some(&if first { capital(&piece) } else { piece }));
+                first = false;
+            }
+            self.stop();
+            match (place, house) {
+                (Some(p), Some(h)) => self.text(&format!("{p}: {h}")),
+                (p, h) => self.next("", p.or(h).as_deref()),
+            }
+            self.stop();
+        }
+        self.next("", e.get(&["note"]).as_deref());
+        self.stop();
+        if let Some(at) = at.filter(|a| !a.is_empty()) {
+            self.unstop();
+            self.text(", ");
+            if e.get(&["pages"]).is_some() {
+                self.text(words.pick("here ", "hier "));
+            }
+            self.marked(&words.pages(at));
+            self.stop();
+        }
+        let url = match e.verbatim("doi") {
+            Some(d) if d.starts_with("http") => Some(d),
+            Some(d) => Some(format!("https://doi.org/{d}")),
+            None => e.verbatim("url").or_else(|| e.verbatim("howpublished").filter(|h| h.starts_with("http"))),
+        };
+        if let Some(u) = url {
+            self.space();
+            let address = lit(&u.replace('\\', "\\\\"));
+            self.push(Tree::HyperRef(Box::new(address), Box::new(lit(&u.replace('\\', "\\\\")))));
+            if let (Some(d), None) = (e.get(&["urldate"]), e.get(&["doi"])) {
+                self.text(&format!(" ({}\u{a0}{})", words.pick("accessed", "besucht am"), words.date(&d)));
+            }
+            self.last = 'x';
+            self.stop();
+        }
+    }
+
     fn push(&mut self, t: Tree) {
         self.parts.push(t);
     }
@@ -667,6 +824,15 @@ impl Out {
     fn marked(&mut self, s: &str) {
         self.last = s.chars().next_back().unwrap_or(self.last);
         self.push(self.words.marked(s));
+    }
+
+    /// the full stop at the end is taken back, if it was not a word's
+    fn unstop(&mut self) {
+        if let Some(Tree::Literal(s)) = self.parts.last_mut() {
+            let stop = s == ". ";
+            s.truncate(if stop { 0 } else { s.trim_end_matches(' ').len() });
+            self.last = if stop { 'x' } else { '.' };
+        }
     }
 
     fn space(&mut self) {
@@ -767,10 +933,14 @@ mod tests {
     }
 
     fn run(text: &str, numbers: bool, german: bool) -> Tree {
+        run_as(text, if numbers { Citations::Numbers } else { Citations::AuthorYear }, german)
+    }
+
+    fn run_as(text: &str, how: Citations, german: bool) -> Tree {
         let dir = std::env::temp_dir().join(format!("mato-bib-{}-{:?}", std::process::id(), std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("references.bib"), BIB).unwrap();
-        let mut p = Bibliography { source_file: dir.join("a.md").display().to_string(), numbers, german, old_style: false };
+        let mut p = Bibliography { source_file: dir.join("a.md").display().to_string(), how, german, old_style: false };
         let t = p.process(Parser::parse(text).resolve());
         std::fs::remove_dir_all(&dir).unwrap();
         t
@@ -787,13 +957,17 @@ mod tests {
             Tree::Quote(b) => format!("“{}”", show(b)),
             Tree::DocRef(_, b) => format!("{{{}}}", show(b)),
             Tree::HyperRef(b, _) => show(b),
+            Tree::Footnote(b) => format!("^({})", show(b)),
+            Tree::RightSidenote(b) => format!(">({})", show(b)),
+            Tree::Heading(b, ..) | Tree::BlockQuote(b) => show(b),
+            Tree::LineBreak() => " ".into(),
             Tree::Bibliography(r) => r.iter().map(|r| format!("\n{}{}", r.label.as_deref().map(|l| format!("{l} ")).unwrap_or_default(), show(&r.text))).collect(),
             _ => String::new(),
         }
     }
 
     fn cites(text: &str, numbers: bool, german: bool) -> String {
-        show(&run(&format!("{text}\n\n//bibliography\n"), numbers, german)).split('\n').next().unwrap().to_string()
+        show(&run(&format!("{text}\n\n//bibliography\n"), numbers, german)).split('\n').next().unwrap().trim_end().to_string()
     }
 
     #[test]
@@ -818,6 +992,27 @@ mod tests {
         assert_eq!(cites("[@tex] [@bring; @tex] [@kp81, p. 3; @tex] @bring", true, false), "[{1}] [{2}, {1}] [{3}, p. 3; {1}] Bringhurst [{2}]");
         let all = show(&run("[@tex] [@bring]\n\n//bibliography", true, false));
         assert!(all.contains("\n[1] Knuth") && all.contains("\n[2] Bringhurst") && !all.contains("Pikchr"), "{all}");
+    }
+
+    #[test]
+    fn in_notes() {
+        const TEX: &str = "Knuth, Donald E. (1984b). _The TeXbook_. Reading: Addison-Wesley";
+        const KP: &str = "Knuth, Donald E. and Michael F. Plass (1981). “Breaking Paragraphs into Lines”. _Software: Practice and Experience_ 11(11), pp. 1119–1184";
+        let foot = |t: &str| show(&run_as(t, Citations::Footnotes, false));
+        // without a list the first note says it all
+        assert_eq!(foot("[@mf] a [@tex, 3]. b [@tex; @mf]"), format!("^(Knuth, Donald E. (1984a). _The METAFONTbook_. Addison-Wesley.) a.^({TEX}, p. 3.) b^(Knuth 1984b; Knuth 1984a.)"));
+        assert_eq!(foot("a [see @kp81, 1119], b"), format!("a,^(See {KP}, here p. 1119. https://doi.org/10.1002/spe.4380111102.) b"));
+        assert_eq!(foot("a\n[@bring]."), "a.^(Bringhurst, Robert (2012). _The Elements of Typographic Style_. 4th ed. Vancouver: Hartley & Marks.)");
+        // with one it is short and leads there
+        let first = |t: &str, how, german| show(&run_as(&format!("{t}\n\n//bibliography\n"), how, german)).split('\n').next().unwrap().trim_end().to_string();
+        assert_eq!(first("a [@tex, 3-5]: b", Citations::Footnotes, true), "a:^({Knuth 1984}, S. 3–5.) b");
+        assert_eq!(first("@web and @bring [ch. 2] say", Citations::Footnotes, false), "Pikchr^({Pikchr n.d.}) and Bringhurst^({Bringhurst 2012}, ch. 2.) say");
+        assert_eq!(first("a [@nobody] b [@nobody; @tex]", Citations::Footnotes, false), "a [@nobody] b^(@nobody; {Knuth 1984}.)");
+        assert_eq!(first("a (b [@tex]) c", Citations::Footnotes, false), "a (b^({Knuth 1984}.)) c");
+        assert_eq!(first("a (b [@tex]) c [@bring]. d", Citations::MarginNotes, false), "a (b)>({Knuth 1984}.)c.>({Bringhurst 2012}.)d");
+        // no note in a note or a heading
+        assert_eq!(first("a^(b [@tex])", Citations::Footnotes, false), "a^(b ({Knuth 1984}))");
+        assert_eq!(first("# a [@tex]", Citations::Footnotes, false), "a ({Knuth 1984})");
     }
 
     #[test]
@@ -856,7 +1051,7 @@ _Pikchr_ (n.d.). https://pikchr.org/ (accessed 2026-12-02).";
     fn sparse_entries() {
         for bib in ["@book{x}", "@book{x, year = 1999}", "@article{x, journal = {J}}", "@misc{x, note = {n}}", "@inbook{x, booktitle = {B}, volume = 2}", "@phdthesis{x, author={A B}, school={S}}"] {
             let f = bibtex::read(bib);
-            let s = show(&words(false).reference(&f.entries[0], "1999"));
+            let s = show(&words(false).reference(&f.entries[0], "1999", None));
             assert!(s.ends_with('.') && !s.contains("..") && !s.contains("  ") && !s.starts_with(' '), "{bib}: '{s}'");
         }
     }
@@ -872,7 +1067,15 @@ _Pikchr_ (n.d.). https://pikchr.org/ (accessed 2026-12-02).";
     #[test]
     fn what_is_wrong() {
         let nowhere = "/nonexistent/a.md";
-        let of = |text: &str| check(&mut Parser::parse(text), nowhere).into_iter().map(|p| p.1).collect::<Vec<_>>();
+        let of = |text: &str| check(&mut Parser::parse(text), nowhere, || false).into_iter().map(|p| p.1).collect::<Vec<_>>();
+        // a list is missed, but not where the works stand in notes
+        let dir = std::env::temp_dir().join(format!("mato-bib-check-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("references.bib"), BIB).unwrap();
+        let at = dir.join("a.md").display().to_string();
+        let missed = |notes| check(&mut Parser::parse("a [@tex]"), &at, || notes).len();
+        assert_eq!((missed(false), missed(true)), (1, 0));
+        std::fs::remove_dir_all(&dir).unwrap();
         assert!(of("Hello @you, me@you.com").is_empty());
         assert!(of("[@x]")[0].starts_with("no bibliography"));
         assert!(of("//bibliography")[0].starts_with("no bibliography"));

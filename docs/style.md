@@ -45,7 +45,7 @@ the last declaration wins.
 
 | Selector | Properties |
 |---|---|
-| `:root` | `--lang: en` or `de` (hyphenation and quotes); `--name: COLOR` names a color; `--citations: author-year` or `numbers` says how [works are cited](syntax.md#citations-and-bibliography) |
+| `:root` | `--lang: en` or `de` (hyphenation and quotes); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography) |
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
 | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens` |

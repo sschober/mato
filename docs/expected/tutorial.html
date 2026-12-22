@@ -72,12 +72,11 @@
    so every scrollable element in the document picks it up. */
 :root { scrollbar-color: var(--rule) var(--bg); scrollbar-width: thin; }
 
-/* overflow-x:hidden on body alone (below) turned out not to be enough --
-   confirmed by actually scrolling the page horizontally, not just
-   measuring scrollWidth (which reports the same regardless of whether
-   overflow is clipped) -- html itself still allowed the viewport to
-   scroll to reveal .chapter-watermark's oversized box past the right
-   edge. Needs it here too. */
+/* .chapter-watermark (below) is deliberately sized to bleed past the text
+   column, like the PDF's oversized watermark, which bleeds past the page
+   edges -- clip that at the window rather than growing a horizontal
+   scrollbar for a purely decorative element. Not on body: that would cut
+   the margin notes off, which stand outside of it. */
 html { background: var(--bg); overflow-x: hidden; }
 body {
   max-width: 42em;
@@ -88,11 +87,6 @@ body {
   line-height: 1.6;
   color: var(--text);
   background: var(--bg);
-  /* .chapter-watermark (below) is deliberately sized to bleed past the
-     text column, like the PDF's oversized watermark, which bleeds past
-     the page edges -- clip that overflow rather than growing a
-     horizontal scrollbar for a purely decorative element. */
-  overflow-x: hidden;
   /* One paragraph line's actual rendered height (font-size * line-height),
      in an absolute unit -- .dropcap (below) needs this number directly to
      size its float to exactly N lines, which `line-height` alone can't do
@@ -160,6 +154,7 @@ caption { caption-side: top; margin-bottom: 0.4em; }
 .sidenote {
   float: right; clear: right; width: 30%; margin: 0 -35% 1em 1em;
   font-size: 0.82em; color: var(--muted);
+  text-align: left; text-indent: 0; overflow-wrap: anywhere;
 }
 
 /* The float+negative-margin trick above needs real spare width beyond
@@ -173,7 +168,7 @@ caption { caption-side: top; margin-bottom: 0.4em; }
    like blockquote for visual consistency with other "aside" content --
    still visually distinct from body text (indented, muted, italic),
    just not fighting the viewport for space it doesn't have. */
-@media (max-width: 700px) {
+@media (max-width: 1100px) {
   .sidenote {
     float: none; clear: both; width: auto; display: block;
     margin: 1em 0; padding-left: 1em;
@@ -193,7 +188,7 @@ caption { caption-side: top; margin-bottom: 0.4em; }
 
 /* Same reasoning as .sidenote's own mobile fallback just above --
    no spare gutter width on a narrow phone viewport to bleed into. */
-@media (max-width: 700px) {
+@media (max-width: 1100px) {
   .left-label {
     float: none; clear: both; width: auto; display: block;
     text-align: left; margin: 1em 0 0.3em; font-style: italic;
@@ -233,7 +228,7 @@ article { position: relative; z-index: 0; }
    a comparable scale, starting a couple lines down so it doesn't run
    through the heading/date, and shifted right of center to match --
    sized to bleed past the column edges the same way the PDF's
-   bleeds past the page edges (`overflow-x: hidden` on body, below,
+   bleeds past the page edges (`overflow-x: hidden` on html, above,
    keeps that from adding a horizontal scrollbar). `line-height: 1` and
    absolute positioning keep it from pushing surrounding text down
    despite the huge font-size. */
@@ -594,7 +589,7 @@ Zotero and library catalogues export it. Then <code>[@knuth1981, p. 1119]</code>
 becomes (Knuth and Plass <span class="oldstyle-nums">1981</span>, p. <span class="oldstyle-nums">1119</span>), <code>@knuth1981</code> the same within a
 sentence, and the line <code>//bibliography</code> the list of all works cited.
 With <code>:root { --citations: numbers; }</code> in the style sheet they are
-numbered.
+numbered, and with <code>footnotes</code> they stand at the foot of the page.
 <h2 class="heading-2" id="typographic-touches">Typographic touches</h2><span class="vspace"></span>
 </p>
 <p>A percent sign before the first letter of a paragraph makes a large

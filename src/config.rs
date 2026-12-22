@@ -16,8 +16,29 @@ pub struct Config {
     pub skip_preamble: bool,
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
-    /// citations as [1], not by author and year
-    pub numbered_citations: bool,
+    pub citations: Citations,
+}
+
+/// how works are cited, `--citations` in a style sheet
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Citations {
+    /// (Knuth 1984)
+    #[default]
+    AuthorYear,
+    /// [1]
+    Numbers,
+    /// in a note at the foot of the page
+    Footnotes,
+    /// in a note in the right margin
+    MarginNotes,
+}
+
+impl Citations {
+    /// do the works stand in notes, which need no list?
+    #[must_use]
+    pub fn in_notes(self) -> bool {
+        matches!(self, Citations::Footnotes | Citations::MarginNotes)
+    }
 }
 
 impl Config {
@@ -30,7 +51,7 @@ impl Config {
             german_quotes: false,
             skip_preamble: false,
             css: None,
-            numbered_citations: false,
+            citations: Citations::AuthorYear,
         }
     }
 

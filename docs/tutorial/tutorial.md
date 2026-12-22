@@ -128,7 +128,7 @@ Zotero and library catalogues export it. Then `[@knuth1981, p. 1119]`
 becomes (Knuth and Plass 1981, p. 1119), `@knuth1981` the same within a
 sentence, and the line `//bibliography` the list of all works cited.
 With `:root { --citations: numbers; }` in the style sheet they are
-numbered.
+numbered, and with `footnotes` they stand at the foot of the page.
 
 ## Typographic touches
 

@@ -334,6 +334,23 @@ everything in the file. The list goes by the alphabet, or by the order in the te
 when the [style sheet](style.md) says `--citations: numbers`. With `--lang de` it
 speaks German (“S.”, “Hrsg.”, “u. a.”).
 
+#### Sources in notes
+
+With `--citations: footnotes` in the style sheet the works stand at the foot of the
+page, with `--citations: margin-notes` in the right margin, which should then be
+some 4 cm wide. The text is written as before:
+
+| Source | In the text | In the note |
+|---|---|---|
+| `as a whole [@knuth1981, 1119].` | as a whole.¹ | Knuth and Plass 1981, p. 1119. |
+| `@ruder recommends` | Ruder¹ recommends | Ruder 1967. |
+
+The number goes behind the punctuation; a margin note has none. If the document has
+a `//bibliography`, the notes are short and link to it. If it has none, the first note
+on a work names it in full, as the list would, and later ones are short. Where a note
+cannot be, in headings, captions and other notes, and for margin notes in tables, the
+work stands in the text by author and year.
+
 A document without a `.bib` file has no citations: `@name` is text there. So is a
 key that is not in the file, with a warning; `\@name` is always text.
 

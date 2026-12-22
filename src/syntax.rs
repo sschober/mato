@@ -211,7 +211,7 @@ impl Tree {
     }
 
     /// the trees a node holds
-    fn children_mut(&mut self) -> Vec<&mut Tree> {
+    pub(crate) fn children_mut(&mut self) -> Vec<&mut Tree> {
         match self {
             Tree::Cat(a, b) | Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => vec![a, b],
             Tree::Image(a, b, c) => vec![a, b, c],

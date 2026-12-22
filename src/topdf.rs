@@ -91,7 +91,7 @@ impl Job {
         let setup = self.setup()?;
         result.warnings = setup.warnings;
         config.lang = setup.lang;
-        config.numbered_citations = setup.numbered_citations;
+        config.citations = setup.citations;
         let style = setup.style;
         let mut typesetter = typeset::new(style)?;
         typesetter.typo = self.typo;
@@ -126,7 +126,7 @@ impl Job {
             let setup = self.setup()?;
             config.lang = setup.lang;
             config.german_quotes = setup.style.german_quotes;
-            config.numbered_citations = setup.numbered_citations;
+            config.citations = setup.citations;
             config.skip_preamble = self.no_style;
             if !self.styles.is_empty() {
                 let css: Result<Vec<String>, String> = self.styles.iter().map(|s| css::inline_imports(&Sheet::named(s)?)).collect();

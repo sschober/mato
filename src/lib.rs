@@ -198,7 +198,7 @@ pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     m_trc!("parsing...");
     let (mut tree, mut diagnostics) = Parser::parse_with_diagnostics(input);
     diagnostics.extend(lint::check_tree(&tree, input));
-    diagnostics.extend(lint::check_citations(&mut tree, input, &config.source_file));
+    diagnostics.extend(lint::check_citations(&mut tree, input, &config.source_file, || config.citations.in_notes()));
     diagnostics.sort_by_key(|d| (d.line, d.col));
     // the parser goes on after a problem; tell the author where it was
     let name = if config.source_file.is_empty() { "<stdin>" } else { &config.source_file };

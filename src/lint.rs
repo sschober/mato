@@ -18,17 +18,24 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
 pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
     let (mut tree, mut diags) = Parser::parse_with_diagnostics(text);
     diags.extend(check_tree(&tree, text));
-    diags.extend(check_citations(&mut tree, text, path));
+    diags.extend(check_citations(&mut tree, text, path, || {
+        // (the style sheet is read only if it matters)
+        crate::locate(path, "style.css")
+            .and_then(|p| crate::css::Sheet::file(&p).ok())
+            .and_then(|s| crate::css::read(&[s], None).ok())
+            .is_some_and(|s| s.citations.in_notes())
+    }));
     tree.dispose();
     diags.sort_by_key(|d| (d.line, d.col));
     diags
 }
 
 /// citations of works that are not in the bibliography, what is wrong with
-/// that, and with a table of contents
+/// that, and with a table of contents; `in_notes`: do the works stand in
+/// notes?
 #[must_use]
-pub fn check_citations(tree: &mut Tree, text: &str, path: &str) -> Vec<Diagnostic> {
-    let mut found = bibliography::check(tree, path);
+pub fn check_citations(tree: &mut Tree, text: &str, path: &str, in_notes: impl FnOnce() -> bool) -> Vec<Diagnostic> {
+    let mut found = bibliography::check(tree, path, in_notes);
     found.extend(page_refs::check(tree));
     found
         .into_iter()

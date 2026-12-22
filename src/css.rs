@@ -28,6 +28,7 @@
 //! mato sets every line on a grid: vertical space counts in whole lines
 //! (`1lh`), and the line height grows by a hair until the last line of a
 //! full page sits on the bottom margin.
+use crate::config::Citations;
 use std::path::{Path, PathBuf};
 
 use crate::font::Font;
@@ -50,8 +51,8 @@ pub struct Setup {
     pub line_height: i32,
     /// mato's name of the language (`en`, `den`)
     pub lang: String,
-    /// `--citations: numbers`
-    pub numbered_citations: bool,
+    /// `--citations`
+    pub citations: Citations,
     pub warnings: Vec<String>,
 }
 
@@ -681,12 +682,14 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
         }
     }
     let language = language.unwrap_or("en");
-    let mut numbered_citations = false;
+    let mut citations = Citations::AuthorYear;
     if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--citations") {
         match unquote(v) {
-            "numbers" => numbered_citations = true,
+            "numbers" => citations = Citations::Numbers,
+            "footnotes" => citations = Citations::Footnotes,
+            "margin-notes" => citations = Citations::MarginNotes,
             "author-year" => {}
-            v => warnings.push(format!("--citations: author-year or numbers, not '{v}'")),
+            v => warnings.push(format!("--citations: author-year, numbers, footnotes or margin-notes, not '{v}'")),
         }
     }
     st.hyphenation_file = Some(format!("hyphen.{language}"));
@@ -943,7 +946,7 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     (st.title_page, st.section_page) = (title, section);
     st.code_font = face_name(&code.0, code.1);
     st.note_font = face_name(&note.0, note.1);
-    Ok(Setup { style: st, line_height, lang: language.into(), numbered_citations, warnings })
+    Ok(Setup { style: st, line_height, lang: language.into(), citations, warnings })
 }
 
 /// a color, `none`, or a `linear-gradient` whose colors meet at hard edges

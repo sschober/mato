@@ -316,7 +316,7 @@ A table is as wide as its text:
 
 ## Citations and bibliography
 
-`[@key]` or `@key` cites a work from a `.bib` file, and `//bibliography` lists the works cited. By author and year, or by number.
+`[@key]` or `@key` cites a work from a `.bib` file, and `//bibliography` lists the works cited. By author and year, by number, or in notes.
 
 ```text
 mato breaks a paragraph as a whole [@knuth1981, 1119-1121], not line

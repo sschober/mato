@@ -4,11 +4,19 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
-## 0.14.1
+## 0.15.0
 
+- **Sources in notes:** `--citations: footnotes` in a style sheet puts the works
+  cited at the foot of the page, `margin-notes` beside the text. Without a
+  `//bibliography` the first note on a work names it in full. See
+  [docs/syntax.md](docs/syntax.md#sources-in-notes).
 - Code has as much space below it as above.
 - Code, a picture, a diagram or a quotation right below a heading has one blank line
   above it, not two.
+- Margin notes are to be seen on web pages; they were cut off at the text's edge.
+- For programs that link mato: `citations`, one of `config::Citations`, takes the
+  place of `numbered_citations` in `Config` and `css::Setup`, and
+  `lint::check_citations` asks whether the works stand in notes.
 
 ## 0.14.0
 
