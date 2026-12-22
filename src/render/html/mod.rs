@@ -151,6 +151,26 @@ fn render_literal_text(s: &str) -> String {
     out
 }
 
+/// where the `</span>` of the span `html` starts with is: a note may hold
+/// spans of its own (figures, small caps)
+fn span_close(html: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut at = 0;
+    while let Some(i) = html[at..].find('<') {
+        at += i;
+        if html[at..].starts_with("<span") {
+            depth += 1;
+        } else if html[at..].starts_with("</span>") {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 {
+                return Some(at);
+            }
+        }
+        at += 1;
+    }
+    None
+}
+
 /// the text of rendered HTML, for an attribute
 fn without_tags(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
@@ -298,7 +318,7 @@ impl Renderer<'_> {
             // tag either way, so it renders identically.
             // a color at the start of a note colors it, as in the PDF
             Tree::LeftSidenote(b) => {
-                format!("<span class=\"note left-label\">{}</span>", without_tags(&self.render_inner(*b)))
+                format!("<span class=\"note left-label\">{}</span>", self.render_inner(*b))
             }
             Tree::RightSidenote(b) => {
                 let color = leading_color(&b);
@@ -536,7 +556,7 @@ impl Renderer<'_> {
                 rest = &rest[pos + P_OPEN.len()..];
             } else if kind == 2 {
                 let after = &rest[pos..];
-                let (Some(end), Some(start)) = (after.find(LABEL_CLOSE), cur_p_start) else {
+                let (Some(end), Some(start)) = (span_close(after), cur_p_start) else {
                     out.push_str(after);
                     break;
                 };
@@ -580,7 +600,7 @@ impl Renderer<'_> {
                 rest = after[end + LABEL_CLOSE.len()..].trim_start_matches(if out.ends_with(&label) { [' ', '\n'] } else { ['\0'; 2] });
             } else {
                 let after = &rest[pos..];
-                let Some(close_rel) = after.find(ASIDE_CLOSE) else {
+                let Some(close_rel) = span_close(after) else {
                     // Unterminated -- shouldn't happen from our own
                     // renderer, but don't lose data if it somehow does.
                     out.push_str(after);
@@ -742,6 +762,11 @@ mod tests {
         };
         let label = |t: &str| format!("<p class=\"has-sidenote after-label\"><span class=\"note left-label\">{t}</span>");
         assert!(page("a\n\n<(n)\nb").contains(&format!("{}b", label("n"))));
+        let html = page("<(the `x` {Sc} _i_ 12) b");
+        assert!(html.contains("<code>x</code>") && html.contains("<em>i</em>") && html.contains("</span>b"), "{html}");
+        // the right one ends where it ends, too
+        let html = page("a >({Sc} 12 `x` end) b");
+        assert!(html.contains("end</span>a"), "{html}");
         for before in ["## h", "## h\n>>(V)", "- x", "> q", "| a |\n|---|\n| b |"] {
             let html = page(&format!("a\n\n{before}\n\n<(n)\nb"));
             assert!(html.contains(&format!("{}b", label("n"))), "{before}: {html}");

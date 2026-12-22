@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.6.1
+
+- Web pages: a note in the left margin keeps its code, italics and links, and
+  a note on either side may hold figures and small caps.
+
 ## 0.6.0
 
 - `####`, `#####` and `######` are headings, as in Markdown. **`####` was a note
