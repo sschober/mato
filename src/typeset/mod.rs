@@ -6,7 +6,6 @@
 //! sits on a baseline grid of `leading`, starting one leading below the
 //! top margin.
 pub mod hyph;
-pub mod lines;
 pub mod para;
 pub mod preamble;
 
@@ -23,11 +22,6 @@ pub const PT: i32 = 1000;
 
 #[derive(Debug, Clone)]
 pub struct PageStyle {
-    /// break paragraphs exactly as troff's `.kp` does (groff's cost
-    /// model, no shrinking, the lines beside a drop cap on their own); the
-    /// bench sets it to compare everything else with troff. Otherwise
-    /// TeX's model: see `para::Breaker::line_cost`
-    pub troff_breaking: bool,
     pub paper_width: i32,
     pub paper_height: i32,
     pub left: i32,
@@ -49,18 +43,17 @@ pub struct PageStyle {
     pub note_size: i32,
     pub note_width: i32,
     pub note_gutter: i32,
-    /// mato heading levels 0..2 (mom's HEADING 1..3)
+    /// heading levels 0..2
     pub headings: [HeadingStyle; 3],
-    /// named colors (`.NEWCOLOR`), 16 bit RGB
+    /// named colors, 16 bit RGB
     pub colors: Vec<(String, (u16, u16, u16))>,
-    /// text color of links (mom's `.PDF_LINK_COLOR`, default 0.0 0.3 0.9)
+    /// text color of links
     pub link_color: (u16, u16, u16),
-    /// German quotes „…“ instead of English “…” (mom's `.SMARTQUOTES DE`,
-    /// or a German `.hla`)
+    /// German quotes „…“ instead of English “…”
     pub german_quotes: bool,
-    /// flush left, ragged right (mom's `.QUAD LEFT`) instead of justified
+    /// flush left, ragged right instead of justified
     pub ragged: bool,
-    /// blank grid lines between paragraphs (`.PARA_SPACE`)
+    /// blank grid lines between paragraphs
     pub para_space: i32,
 }
 
@@ -71,15 +64,15 @@ pub struct HeadingStyle {
     pub size: i32,
     pub caps: bool,
     pub tracking: i32,
-    /// a family of its own (`FAMILY`), else the text's
+    /// a family of its own, else the text's
     pub family: Option<String>,
-    /// text color (`COLOR`)
+    /// text color
     pub color: Option<(u16, u16, u16)>,
-    /// grid lines before and after (`SPACE_BEFORE`, `SPACE_AFTER`); None
+    /// grid lines before and after; None
     /// before: one line, none at the top of a page
     pub space_before: Option<i32>,
     pub space_after: i32,
-    /// a rule below (`RULE`, `NO_RULE`); the diary's date heading has one
+    /// a rule below; the diary's date heading has one
     pub rule: bool,
 }
 
@@ -90,14 +83,11 @@ impl HeadingStyle {
 }
 
 impl PageStyle {
-    /// what preamble.mom of the diary sets up
+    /// the page of the author's diary; other styles start from it
     pub fn diary() -> PageStyle {
         PageStyle {
-            troff_breaking: false,
             paper_width: 421_000,
             paper_height: 595_000,
-            // .PAGE 5.8i ... 1i 1i sets a 3.8i line; .PAPER A5 afterwards
-            // only changes the paper, so the right margin grows
             left: 72_000,
             right: 421_000 - 72_000 - 273_600,
             top: 54_000,
@@ -135,7 +125,7 @@ impl PageStyle {
             .iter()
             .map(|(n, h)| (n.to_string(), hex_rgb(h)))
             .collect(),
-            // troff turns rgb 0.0 0.3 0.9 into `mr 0 19660 58982`
+            // 0.0 0.3 0.9
             link_color: (0, 19660, 58982),
             german_quotes: true,
             ragged: false,
@@ -143,7 +133,7 @@ impl PageStyle {
         }
     }
 
-    /// a named color: the preamble's, or groff's basic ones
+    /// a named color: the style's, or red and black
     fn color(&self, name: &str) -> Option<(u16, u16, u16)> {
         if let Some((_, c)) = self.colors.iter().find(|(n, _)| n == name) {
             return Some(*c);
@@ -155,7 +145,7 @@ impl PageStyle {
         }
     }
 
-    /// line spacing of margin notes: their size (2pt below MN_INIT's) + 2pt
+    /// line spacing of margin notes: two points more than their size
     fn mn_lead(&self) -> i32 {
         self.size + self.note_size
     }
@@ -172,7 +162,7 @@ impl PageStyle {
     }
 
     /// leading of an image label: a point smaller than the text, two
-    /// points lead (the preamble's `.LABELS IMG ... SIZE -1`, AUTOLEAD 2)
+    /// points lead
     fn label_lead(&self) -> i32 {
         self.size - PT + 2 * PT
     }
@@ -187,9 +177,8 @@ impl PageStyle {
         self.top + n * self.leading
     }
 
-    /// last grid line of a page: troff springs the bottom trap only after
-    /// a line has passed it, so the line below the last one above the
-    /// bottom margin still goes on the page
+    /// last grid line of a page: the first one at or below the bottom
+    /// margin still goes on the page
     fn lines_per_page(&self) -> i32 {
         (self.paper_height - self.bottom - self.top - 1) / self.leading + 1
     }
@@ -222,26 +211,25 @@ struct DropCap {
     /// the letter, for the PDF's text (see `Line::actual`)
     ch: char,
     lines: usize,
-    /// the letter at text size, for when mom gives up on the drop cap
+    /// the letter at text size, for the top of a page (see `set_pages`)
     plain: Option<PGlyph>,
 }
 
 enum Block {
-    /// `notes`: right margin notes, which mom sets level with the
-    /// paragraph's first line
+    /// `notes`: right margin notes, level with the paragraph's first line
     Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem> },
     /// a left margin note (mato's level 3 heading), level with the next line
     LeftNote { items: Vec<Item> },
-    /// `title` and `name` for the PDF bookmark (mom's pdfmark /OUT)
+    /// `title` and `name` for the PDF bookmark
     Heading { level: u8, items: Vec<Item>, title: String, name: String },
     Space,
-    /// the blank line mom sets for an empty paragraph before a list or a
+    /// the blank line an empty paragraph leaves before a list or a
     /// code block; unlike `Space` it is kept at the top of a page
     Blank,
     ChapterMark { text: Vec<InChar>, color: Option<String> },
-    /// a code block: mom's QUOTE with CODE, one output line per source line
+    /// a code block, one output line per source line
     Code { lines: Vec<Line> },
-    /// mom's PDF_IMAGE, centered, with its label below
+    /// an image, centered, with its label below
     Image(Image),
     /// `//.SP n`: n lines of space (negative: up)
     Skip(i32),
@@ -307,23 +295,22 @@ pub struct DrawnLabel {
     pub rotate: Option<(f64, i32, i32)>,
 }
 
-/// an image as mom's PDF_IMAGE sets it (a float): `path` is None when
+/// an image (a float): `path` is None when
 /// the file cannot be embedded, which keeps the space but draws nothing
 #[derive(Clone)]
 struct Image {
     path: Option<Pic>,
     w: i32,
     h: i32,
-    /// the caption, set as mom's LABEL (italic, a point smaller, grey)
+    /// the caption (italic, a point smaller, grey)
     label: Option<Line>,
 }
 
-/// measured from troff-kp with the diary preamble: the text after an
-/// image resumes on the first grid line at least `IMG_SHIM` plus one
+/// the text after an image resumes on the first grid line at least `IMG_SHIM` plus one
 /// leading below the image (plus the label's leading), and the label's
 /// baseline is `LABEL_DROP` below the image
 const IMG_SHIM: i32 = 3841;
-/// the same for a float mom deferred to the top of the next page
+/// the same for a float that waited for the top of the next page
 const IMG_SHIM_DEFERRED: i32 = 14813;
 const LABEL_DROP: i32 = 13647;
 
@@ -336,7 +323,7 @@ struct ListItem {
     bullet: PGlyph,
 }
 
-/// mato's mom output shifts every list level by 18p (`.SHIFT_LIST 18p`)
+/// how far every list level is indented
 const LIST_SHIFT: i32 = 18 * PT;
 
 /// how a document's lines came out: what tests/typography.rs holds the
@@ -635,21 +622,19 @@ struct Collector<'a> {
     notes: Vec<Vec<Item>>,
     /// a left margin note eats the VSpace the parser puts after headings
     skip_vspace: bool,
-    /// a right margin note was just closed: mom.rs emits it on lines of
-    /// its own, so a source line break right after it becomes an empty
-    /// input line, i.e. a paragraph break plus a blank line in troff
+    /// a right margin note was just closed: a source line break right
+    /// after it ends the paragraph and leaves a blank line
     after_note: bool,
     /// the next paragraph continues one split by such a blank line
     no_indent: bool,
     /// the previous node was a paragraph break
     at_para_break: bool,
-    /// an empty input line followed the paragraph break: troff sets a
-    /// blank line and mom's DROPCAP then just prints the letter
+    /// an empty source line followed the paragraph break: a blank line,
+    /// and a drop cap after it is an ordinary letter
     blank_line: bool,
     /// force the first-line indent of the current paragraph
     force_indent: bool,
     warnings: Vec<String>,
-    /// the "links as plain text" warning was given
     /// color of the text being collected (inside a link)
     color: Option<Rgb>,
     /// the link around the text being collected
@@ -658,14 +643,13 @@ struct Collector<'a> {
     meta: Vec<(String, String)>,
     /// the paragraph being collected is a list item
     item: Option<ListItem>,
-    /// mom.rs ends a code block without a newline, so the line break
-    /// after it only ends the `.QUOTE OFF` line
+    /// the line break right after a code block belongs to it
     eat_linebreak: bool,
     /// a list or code block just ended: an empty source line after it is
-    /// an empty troff input line, i.e. a blank line
+    /// a blank line
     after_block: bool,
-    /// text right after a list or code block comes without `.PP`, so it
-    /// gets no first-line indent
+    /// text right after a list or code block goes on with the paragraph,
+    /// so it gets no first-line indent
     cont_text: bool,
 }
 
@@ -727,7 +711,7 @@ impl<'a> Collector<'a> {
 
     /// a `//` line: `//pagebreak`, `//space N` (lines of space, negative
     /// ones up) and `//keep N` (a new page unless N lines fit). Their old
-    /// names, groff's `.NEWPAGE`, `.SP` and `.ne`, are read too.
+    /// names (`.NEWPAGE`, `.SP`, `.ne`) are read too.
     fn command(&mut self, line: &str, was_para_break: bool) {
         let mut words = line.split_whitespace();
         let name = words.next().unwrap_or("");
@@ -767,7 +751,7 @@ impl<'a> Collector<'a> {
         };
         self.end_para();
         // like a code block: an empty paragraph before it is a blank line;
-        // troff sets it after a `.ne` (on the new page), not after `.bp`
+        // it stays after a `//keep` (on the new page), not after a page break
         let blank = was_para_break && !matches!(block, Block::NewPage);
         let after = matches!(block, Block::Need(_));
         if blank && !after {
@@ -786,7 +770,7 @@ impl<'a> Collector<'a> {
     /// an image node: the size in points (the parser's default is
     /// 100x100), the file as the image converter left it (SVG is PDF by
     /// now), the caption as a label line
-    /// a Pikchr drawing in grout's units at scale `k`: its shapes as
+    /// a Pikchr drawing in mato's units at scale `k`: its shapes as
     /// they are, its labels set in the document's fonts, at Pikchr's
     /// label size (half a point per SVG unit), their middle (between
     /// baseline and cap height) where Pikchr puts it
@@ -928,14 +912,7 @@ impl<'a> Collector<'a> {
             self.after_block = false;
         }
         let st = self.style(face, size);
-        let tied;
-        let s = if self.r.style.troff_breaking {
-            s
-        } else {
-            tied = tie_spaces(s);
-            tied.as_str()
-        };
-        let mut chars = literal_chars(s);
+        let mut chars = literal_chars(&tie_spaces(s));
         if self.caps {
             chars = chars
                 .into_iter()
@@ -1040,7 +1017,6 @@ impl<'a> Collector<'a> {
                 }
             }
             Tree::Heading(b, level, _name) if *level >= 3 => {
-                // mom.rs: .SPACE -1v / .MN LEFT / text / .MN OFF
                 self.end_para();
                 let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size, Vec::new(), (3, 3));
                 self.blocks.push(Block::LeftNote { items });
@@ -1049,9 +1025,6 @@ impl<'a> Collector<'a> {
             Tree::Heading(b, level, _name) => {
                 self.end_para();
                 let _name = &*_name;
-                // mato level n is mom's HEADING n+1 (see groff/mom.rs);
-                // styles as in the diary preamble's HEADING_STYLE lines.
-                // level 3 (a left margin note in mom) is not handled yet.
                 let h = &self.r.style.headings[(*level as usize).min(2)];
                 let (hface, hsize, caps, tracking) = (h.face, size + h.size, h.caps, h.tracking);
                 let mut sub = Collector::new(self.r);
@@ -1059,8 +1032,7 @@ impl<'a> Collector<'a> {
                 sub.fam_base = self.r.heading_fam[(*level as usize).min(2)];
                 let mut pb = ParaBuilder::new(&self.r.fonts, None);
                 pb.tracking = tracking;
-                // mom.rs widens the word space with `.WS +12` wherever it
-                // spaces the letters
+                // letter spaced words need a wider space between them
                 if tracking != 0 {
                     pb.word_space = 24;
                 }
@@ -1094,21 +1066,17 @@ impl<'a> Collector<'a> {
                 self.footnotes.push(items);
             }
             Tree::RightSidenote(b) => {
-                // .MN RIGHT (MN_INIT SIZE -1) then .PT_SIZE -2
-                // mom's own environment hyphenates with .hy 14: no break
-                // after the first or before the last two letters
+                // two points smaller than a left note; no break within
+                // the first or the last three letters of a word
                 let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size - 2 * PT, Vec::new(), (3, 3));
                 self.notes.push(items);
-                // mato emits the note on lines of its own, so the newline
-                // after .MN OFF separates the words around it
+                // the note separates the words around it
                 let st = self.style(face, size);
                 self.builder().push_space(st);
                 self.after_note = true;
             }
             Tree::Quote(b) => {
-                // mom's smart quotes turn "..." into \(lq...\(rq, with
-                // .SMARTQUOTES DE into \(Bq...\(lq, and troff does not
-                // kern them with their neighbours
+                // not kerned with their neighbours
                 let (open, close) = if self.r.style.german_quotes { ('\u{201E}', '\u{201C}') } else { ('\u{201C}', '\u{201D}') };
                 let st = self.style(face, size);
                 let b2 = self.builder();
@@ -1131,8 +1099,8 @@ impl<'a> Collector<'a> {
             Tree::CodeBlock(kind, body) => {
                 self.end_para();
                 let _ = kind;
-                // mom.rs puts `.PP` before the quote; an empty paragraph
-                // followed by another block is a blank line in mom
+                // an empty paragraph followed by another block is a blank
+                // line
                 if was_para_break {
                     self.blocks.push(Block::Blank);
                 }
@@ -1147,7 +1115,7 @@ impl<'a> Collector<'a> {
                 self.cont_text = true;
             }
             // a Pikchr diagram: a PDF image at Pikchr's scale, no wider
-            // than the line (mom.rs sets it with PDF_IMAGE too)
+            // than the line
             Tree::Diagram(svg) => {
                 self.end_para();
                 if was_para_break {
@@ -1172,8 +1140,7 @@ impl<'a> Collector<'a> {
             }
             Tree::Image(caption, path, size_spec) => {
                 self.end_para();
-                // like a code block: mom.rs puts `.PP` before it, and the
-                // macro line ends with the source line
+                // like a code block
                 if was_para_break {
                     self.blocks.push(Block::Blank);
                 }
@@ -1207,8 +1174,8 @@ impl<'a> Collector<'a> {
                     self.warnings.push("no bullet glyph in the text font".into());
                     return;
                 };
-                // mom: the bullet at the list's indent, the text after
-                // it and a word space
+                // the bullet at the list's indent, the text after it and
+                // a word space
                 let step = LIST_SHIFT + bullet.w + self.r.fonts.space_width(st);
                 let bullet_x = i32::from(*level) * step + LIST_SHIFT;
                 self.item = Some(ListItem { text_x: bullet_x + bullet.w + self.r.fonts.space_width(st), bullet_x, bullet });
@@ -1243,9 +1210,7 @@ impl<'a> Collector<'a> {
                     b.link = outer_link;
                 }
             }
-            // a color colors what follows, as mom's .COLOR does: in a
-            // margin note to its end (mom sets the note in an environment
-            // of its own)
+            // a color colors what follows, in a margin note to its end
             Tree::Color(c) => {
                 let mut v = Vec::new();
                 plain(c, &mut v, &mut None);
@@ -1307,7 +1272,7 @@ pub struct Page {
     pub overlay: Vec<Shape>,
 }
 
-/// footnote layout (mom defaults with the diary preamble)
+/// footnote layout
 const FN_LEAD: i32 = 11 * PT;
 const FN_GAP: i32 = 3250;
 const FN_RULE: i32 = 48 * PT;
@@ -1317,7 +1282,7 @@ struct Pages<'s> {
     pages: Vec<Vec<Mark>>,
     /// next free grid line on the current page
     n: i32,
-    /// first grid line of the current page: mom starts the first page one
+    /// first grid line of the current page: the first page starts one
     /// line lower than the following ones
     top_n: i32,
     /// footnote lines collected for the current page
@@ -1331,7 +1296,7 @@ struct Pages<'s> {
     left_carry: Vec<(i32, Line)>,
     /// footnotes that did not fit where their paragraph started
     deferred_notes: Vec<Line>,
-    /// images that did not fit; mom's floats go to the top of the next
+    /// images that did not fit: they go to the top of the next
     /// page while the text after them fills this one
     deferred_images: Vec<Image>,
 }
@@ -1357,15 +1322,14 @@ impl Pages<'_> {
     /// does a body line fit on grid line `n`, with `extra` more footnote lines?
     fn fits(&self, n: i32, extra: usize) -> bool {
         let notes = self.notes.len() + extra;
-        // like the bottom trap: the previous line must lie above the
-        // footnote trap. The distance is measured from the references:
-        // between 18586 and 22920 units above the rule
+        // like the page's bottom: the previous line must lie above the
+        // footnotes, and clear of their rule
         n <= self.s.lines_per_page()
             && (notes == 0 || self.s.grid(n - 1) + self.s.leading + FN_LEAD - FN_GAP < self.rule_y(notes))
     }
 
-    /// troff's next trap below the text: the page bottom, or the footnote
-    /// trap above the footnotes collected so far (see `fits`)
+    /// where the text has to end: the page bottom, or above the footnotes
+    /// collected so far (see `fits`)
     fn trap(&self) -> i32 {
         let bottom = self.s.grid(self.s.lines_per_page() - 1) + 1;
         if self.notes.is_empty() {
@@ -1484,7 +1448,7 @@ impl Pages<'_> {
 }
 
 impl Renderer {
-    /// mom sizes a drop cap so that its cap height reaches from the
+    /// the size of a drop cap: its cap height reaches from the
     /// baseline of the last dropped line up to the cap height of the
     /// first line (rounded to 0.1pt)
     fn dropcap_size(&self, lines: usize) -> i32 {
@@ -1500,23 +1464,19 @@ impl Renderer {
         let ll = s.line_length();
         let lpp = s.lines_per_page();
         let mut breaker = Breaker::default();
-        breaker.troff = s.troff_breaking;
         let typo_on = self.typo.is_some();
         let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
-        // mom numbers its bookmarks pdf:bm1 (the document title), 2, ...
+        // the bookmarks' names, from pdf:bm2 on
         let mut bookmarks = 1;
-        let mut last_para_special = false;
-        // the last block was a paragraph with a drop cap
-        let mut last_para_dropcap = false;
         let mut prev_rule = false;
-        // mom: the blank line after the date heading's rule (`.SP 1v`
-        // after `.DRH`) only takes effect before another heading
+        // the blank line after the date heading's rule only takes effect
+        // before another heading
         let mut rule_space = false;
         for (bi, block) in blocks.iter().enumerate() {
-            // a document that starts with mom's `.PP` (a paragraph, a code
-            // block, an image) starts a line lower; a list has no `.PP`
+            // a document that starts with a paragraph, a code block or an
+            // image starts a line lower, one with a list does not
             if first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Image(_)) {
                 p.n += 1;
             }
@@ -1530,26 +1490,24 @@ impl Renderer {
                 Block::Blank => {
                     rule_space |= prev_rule;
                     // a list right below a heading starts on the next
-                    // line, as text does (mom left a blank line)
+                    // line, as text does
                     let after_heading = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space)).is_some_and(|b| matches!(b, Block::Heading { .. }));
                     if after_heading && matches!(blocks.get(bi + 1), Some(Block::Para { item: Some(_), .. })) {
                         continue;
                     }
-                    // the trap sprang after the last line: the blank line
-                    // goes to the top of the next page
+                    // the page is full: the blank line goes to the top of
+                    // the next one
                     if !p.fits(p.n, 0) {
                         p.new_page();
                     }
                     p.n += 1;
                 }
                 Block::Heading { level, items, title, name } => {
-                    last_para_special = false;
-                    last_para_dropcap = false;
                     rule_space = false;
 
-                    // one blank line before a heading; mom starts the
-                    // document's first heading on line 3, whatever its level
-                    // no blank line right after the date heading's rule
+                    // one blank line before a heading; the document's first
+                    // starts on line 3, whatever its level; no blank line
+                    // right after the date heading's rule
                     let hs = &s.headings[(*level as usize).min(2)];
                     let before = if first_block {
                         2
@@ -1564,7 +1522,7 @@ impl Renderer {
                     let step = ((hsize * 115 / 100 + s.leading - 1) / s.leading).max(1);
                     let lines = breaker.break_paragraph(items, ll, 0, (0, 0));
                     let rule = i32::from(hs.rule);
-                    // NEEDS 4: the heading only stays if 4 more lines fit
+                    // the heading only stays if 4 more lines fit
                     let need = before + lines.len() as i32 * step + rule + hs.space_after + 4;
                     if !p.at_top() && !p.fits(p.n + need - 1, 0) {
                         p.new_page();
@@ -1572,8 +1530,8 @@ impl Renderer {
                     if !p.at_top() || first_block {
                         p.n += before;
                     }
-                    // mom's bookmark: a destination at the line above the
-                    // heading, levels 2..4 (1 is the document title)
+                    // the bookmark: a destination at the line above the
+                    // heading, levels 2..4 (1 is for the document title)
                     bookmarks += 1;
                     let name = if name.is_empty() { format!("pdf:bm{bookmarks}") } else { name.clone() };
                     let y = s.grid(p.n - 1);
@@ -1593,40 +1551,12 @@ impl Renderer {
                 }
                 Block::LeftNote { items } => {
                     rule_space = false;
-                    // mom.rs moves up a line (.SPACE -1v) to undo the blank
-                    // line after the heading; observed: that has no effect
-                    // after a paragraph with a drop cap, one that crossed a
-                    // page break or one that started at the top of a page.
-                    // (grout no longer does after a right margin note
-                    // reaching below the paragraph, since 0.2.65.)
-                    // After a drop cap that blank line was a fault: mom.rs
-                    // now writes the note so that troff leaves none either
-                    // (see margin_headings_after_drop_caps there). After a
-                    // page break grout leaves none since 0.2.47, which troff
-                    // cannot be made to do; only a right margin note reaching
-                    // below the paragraph still gets the line, to clear it
-                    let mut note_n = p.n;
-                    // between two drop caps mom.rs leaves the note as it was
-                    let next_dropcap = matches!(blocks.get(bi + 1), Some(Block::Para { dropcap: Some(_), .. }));
-                    let last_para_dropcap = last_para_dropcap && !next_dropcap;
-                    if last_para_dropcap {
-                        // set where it stands, no blank line
-                    } else if p.at_top() && p.pages.len() > 1 {
-                        // the page broke right before: the paragraph starts
-                        // at the top and the note beside it (troff set the
-                        // note one line lower; grout did too until 0.2.48)
-                    } else if last_para_special {
-                        p.n += 1;
-                        note_n += 1;
-                    }
+                    // the note spills over: it lands at the top of the next
+                    // page, beside the paragraph's first line
                     if !p.fits(p.n, 0) {
-                        // the note spills over: it lands at the top of the
-                        // next page, beside the paragraph's first line
-                        // (troff set it one line lower, as did grout until
-                        // 0.2.48)
                         p.new_page();
-                        note_n = p.n;
                     }
+                    let note_n = p.n;
                     for (i, l) in breaker.break_ragged(items, s.note_w(true)).into_iter().enumerate() {
                         let n = note_n + i as i32;
                         let x = s.left - s.note_gutter - l.width;
@@ -1641,7 +1571,7 @@ impl Renderer {
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
-                    // `.PARA_SPACE`: blank lines between paragraphs, but not
+                    // blank lines between paragraphs, but not
                     // between the items of a list, nor at the top of a page
                     if s.para_space > 0 && !p.at_top() {
                         if let Some(Block::Para { item: prev_item, .. }) = bi.checked_sub(1).and_then(|i| blocks.get(i)) {
@@ -1650,8 +1580,8 @@ impl Renderer {
                             }
                         }
                     }
-                    // at the top of a page mom's DROPCAP cannot move up and
-                    // just prints the letter; the paragraph gets its indent
+                    // at the top of a later page a drop cap is an ordinary
+                    // letter, and the paragraph gets its indent
                     if let Some(dc) = dropcap {
                         if !p.fits(p.n + dc.lines as i32 - 1, 0) {
                             p.new_page();
@@ -1666,8 +1596,8 @@ impl Renderer {
                         }
                         _ => (items, indent, dropcap),
                     };
-                    // footnote text is set when troff reads it, i.e. before
-                    // the K-P paragraph around it is broken
+                    // the footnotes first (the order matters for where the
+                    // spare space of a line goes, see `Breaker::reverse`)
                     for it in items {
                         if let Item::Mark(m) = it {
                             note_lines[*m] = breaker.break_greedy(&footnotes[*m], ll);
@@ -1703,17 +1633,10 @@ impl Renderer {
                         }
                         l.actual = Some((n, text));
                     }
-                    // (troff also left a blank line after a paragraph that
-                    // started at the top of a page or crossed a page break;
-                    // grout copied that until 0.2.47, but a `####` note
-                    // belongs beside its paragraph without a gap)
-                    last_para_special = false;
-                    last_para_dropcap = dropcap.is_some();
                     // a drop cap needs all its lines on one page
                     if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
                         p.new_page();
                     }
-                    let mut notes_end = None;
                     if !notes.is_empty() {
                         // margin notes start level with the paragraph's first line
                         if !p.fits(p.n, 0) {
@@ -1721,13 +1644,9 @@ impl Renderer {
                         }
                         let mut y = s.grid(p.n) - s.leading;
                         // below the notes of a paragraph above that reach
-                        // this far, half a note line apart (troff let them
-                        // overlap, and set a blank line before a `####`
-                        // note instead; see `below`)
-                        if !s.troff_breaking {
-                            if let Some(&(last, _, _)) = p.margin.last() {
-                                y = y.max(last + s.mn_lead() / 2);
-                            }
+                        // this far, half a note line apart
+                        if let Some(&(last, _, _)) = p.margin.last() {
+                            y = y.max(last + s.mn_lead() / 2);
                         }
                         for note in notes {
                             for l in breaker.break_ragged(note, s.note_w(false)) {
@@ -1735,7 +1654,6 @@ impl Renderer {
                                 p.margin.push((y, s.left + ll + s.note_gutter, l));
                             }
                         }
-                        notes_end = Some((p.pages.len(), y));
                     }
                     if let Some(dc) = dropcap {
                         let y = s.grid(p.n + dc.lines as i32 - 1);
@@ -1751,10 +1669,9 @@ impl Renderer {
                         };
                         p.page().push(Mark::Line { y, x: s.left, line, color: None });
                     }
-                    // mom reads the footnotes while K-P still holds the
-                    // paragraph back, so they go to the page where the
-                    // paragraph starts, even if the marker's line ends up
-                    // on the next one
+                    // the footnotes go to the page where the paragraph
+                    // starts, even if the marker's line ends up on the next
+                    // one
                     let fnotes: Vec<Line> = items
                         .iter()
                         .filter_map(|i| if let Item::Mark(m) = i { Some(note_lines[*m].clone()) } else { None })
@@ -1780,31 +1697,20 @@ impl Renderer {
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
                         p.n += 1;
                     }
-                    // ... and so does a margin note reaching below the
-                    // paragraph's last line
-                    // (only for troff's sake: grout moves the next notes
-                    // down instead, since 0.2.65)
-                    let below = s.troff_breaking && notes_end.is_some_and(|(page, end)| page == p.pages.len() && end > s.grid(p.n - 1));
-                    if below {
-                        last_para_special = true;
-                    }
-
                 }
                 Block::Code { lines } => {
-                    // mom's DO_QUOTE: a quote that fits on the page with a
-                    // line to spare below sits half a line lower, between
-                    // the grid lines (Q_FITS); otherwise its lines run on
-                    // the grid and across the page break (Q_NOFIT). Either
-                    // way the text goes on two lines below its last line.
-                    last_para_special = false;
-                    last_para_dropcap = false;
+                    // a block that fits on the page with a line to spare
+                    // below sits half a line lower, between the grid lines;
+                    // otherwise its lines run on the grid and across the
+                    // page break. Either way the text goes on two lines
+                    // below its last line.
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
                     let k = lines.len() as i32;
                     let x = s.left + s.para_indent;
-                    // DO_QUOTE measures from the last line (p.n - 1): the
-                    // quote and one more line must end above the trap
+                    // the block and one more line must end above the
+                    // footnotes
                     if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
                         for (i, l) in lines.iter().enumerate() {
                             let y = s.grid(p.n + i as i32) + s.leading / 2;
@@ -1813,10 +1719,7 @@ impl Renderer {
                         p.n += k + 1;
                     } else {
                         for l in lines {
-                            // an empty line is a blank input line in mom,
-                            // i.e. `.sp 1v`: one that springs the trap is
-                            // gone, and troff's no-space mode drops one at
-                            // the top of a page
+                            // an empty line at a page break is dropped
                             if l.glyphs.is_empty() && (!p.fits(p.n, 0) || p.at_top()) {
                                 if !p.fits(p.n, 0) {
                                     p.new_page();
@@ -1836,8 +1739,6 @@ impl Renderer {
                     }
                 }
                 Block::Image(img) => {
-                    last_para_special = false;
-                    last_para_dropcap = false;
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
@@ -1850,8 +1751,8 @@ impl Renderer {
                     }
                 }
                 Block::Skip(lines) => {
-                    // ignored at the top of a page (troff's no-space mode,
-                    // also after the blank line of an empty paragraph); space
+                    // ignored at the top of a page (also after the blank
+                    // line of an empty paragraph); space
                     // that runs past the bottom is lost with the page break
                     let fresh = p.pages.len() > 1 && p.n <= p.top_n + 1;
                     if !fresh {
@@ -1862,15 +1763,14 @@ impl Renderer {
                     }
                 }
                 Block::NewPage => {
-                    // troff ejects an empty page when the last line was
-                    // just set (2026-07-23); grout does not
+                    // no empty page when the last one was just full
                     if !p.at_top() {
                         p.new_page();
                     }
                 }
                 Block::Need(lines) => {
-                    // troff's .ne: the distance from the last baseline to
-                    // the next trap must hold the lines
+                    // the distance from the last baseline to the page's end
+                    // or the footnotes must hold the lines
                     let mut trap = s.paper_height - s.bottom;
                     if !p.notes.is_empty() {
                         trap = trap.min(p.trap());
@@ -1880,18 +1780,17 @@ impl Renderer {
                     }
                 }
                 Block::ChapterMark { text, color } => {
-                    // mom: .MN RIGHT with PT_SIZE +48 in the right margin,
-                    // plus a 500pt light grey watermark 15cm further down
+                    // large in the right margin, plus a 500pt light grey
+                    // watermark 15cm further down
                     let col = color.as_deref().and_then(|c| s.color(c));
                     let anchor = s.grid(p.n - 1);
-                    // MN_INIT SIZE -1, then PT_SIZE +48
                     let size = s.size + s.note_size + 48 * PT;
                     if let Some(l) = self.plain_line(text, Style { font: F_GOTHIC, size }) {
                         let y = anchor - s.leading + size + 2 * PT;
                         p.page().push(Mark::Line { y, x: s.left + ll + s.note_gutter, line: l, color: col });
                     }
                     if let Some(l) = self.plain_line(text, Style { font: F_R, size: 500 * PT }) {
-                        // 15c, truncated to device units like troff does
+                        // 15 cm
                         let y = anchor + 15 * 72_000 * 100 / 254;
                         // drawn first, below the text
                         p.page().insert(0, Mark::Line { y, x: s.left, line: l, color: s.color("lightgrey") });
@@ -1938,7 +1837,7 @@ impl Renderer {
     }
 
     /// one line of a code block, set as it is: every space a word space
-    /// of the code font, `'` and `"` straight (mom's CODE)
+    /// of the code font, `'` and `"` straight
     fn code_line(&self, src: &str, st: Style) -> Line {
         let mut b = ParaBuilder::new(&self.fonts, None);
         let sw = self.fonts.space_width(st);
@@ -1964,7 +1863,7 @@ impl Renderer {
                 Item::Disc(_) | Item::Mark(_) => {}
             }
         }
-        // leading spaces move the line start, like troff's H command
+        // leading spaces move the line start
         let x0 = glyphs.first().map_or(0, |(gx, _)| *gx);
         for (gx, _) in &mut glyphs {
             *gx -= x0;
@@ -2002,7 +1901,7 @@ impl Renderer {
         }
     }
 
-    /// mom's default folio: "-n-", the number 462 units lower than the
+    /// the page number: "-n-", the number 462 units lower than the
     /// hyphens, centered over the line
     fn folio(&self, n: usize) -> Vec<Mark> {
         let s = &self.style;
@@ -2115,10 +2014,8 @@ impl Renderer {
         if std::env::var_os("MATO_DEBUG_TREE").is_some() {
             eprintln!("{tree:?}");
         }
-        if !self.style.troff_breaking {
-            self.lexicon = word_list().clone();
-            vocabulary(tree, &mut self.lexicon);
-        }
+        self.lexicon = word_list().clone();
+        vocabulary(tree, &mut self.lexicon);
         let mut c = Collector::new(self);
         c.walk(tree, Face::R, self.style.size);
         c.end_para();
@@ -2146,14 +2043,13 @@ impl Renderer {
     /// a paragraph builder with the document's hyphenation
     fn para_builder(&self) -> ParaBuilder<'_> {
         let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
-        pb.smart = !self.style.troff_breaking;
-        pb.lexicon = pb.smart.then_some(&self.lexicon);
+        pb.lexicon = Some(&self.lexicon);
         pb
     }
 }
 
 /// The typography debug view (`MATO_DEBUG_TYPO=1`, or `=kern` with the
-/// kerning too; matogrout `--debug-typo[=kern]`): colored marks in the
+/// kerning too; mato `--debug-typo[=kern]`): colored marks in the
 /// gaps and under the baseline, drawn over everything else on the page,
 /// and a summary on stderr.
 ///
@@ -2641,9 +2537,13 @@ mod tests {
         let st = Style { font: 0, size: s.size };
         let bu = r.fonts.glyph(st, &InChar::Exact('\u{2022}')).unwrap().w;
         let step = LIST_SHIFT + bu + r.fonts.space_width(st);
-        let bullets: Vec<(i32, i32)> = lines::lines(&out)
+        let bullets: Vec<(i32, i32)> = out.pages[0]
+            .marks
             .iter()
-            .flat_map(|l| l.runs.iter().filter(|(_, t)| t == "\u{2022}").map(|(x, _)| (l.v, *x)))
+            .filter_map(|m| match m {
+                Mark::Line { y, x, line, .. } if out.fonts.text_of(&line.glyphs[0].1) == "\u{2022}" => Some((*y, *x)),
+                _ => None,
+            })
             .collect();
         for (k, (n, level, word)) in [(4, 0, "outer"), (5, 1, "inner"), (6, 0, "last")].into_iter().enumerate() {
             let x = s.left + level * step;
@@ -2741,7 +2641,7 @@ mod tests {
             Tree::MetaDataItem("author".into(), "A. Writer".into()),
         )));
         let heading = Tree::Heading(lit("Wörter"), 1, "here".into());
-        let link = Tree::HyperRef(lit("groff"), lit("https://www.gnu.org/"));
+        let link = Tree::HyperRef(lit("link"), lit("https://www.example.org/"));
         let back = Tree::DocRef("here".into(), lit("up"));
         let tree = cat(cat(meta, heading), cat(cat(cat(*lit("See "), link), *lit(" and ")), back));
         let out = r.typeset(&tree);
@@ -2756,7 +2656,7 @@ mod tests {
         let (pdf, warnings) = crate::pdf::write(&out).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         let pdf = String::from_utf8_lossy(&pdf);
-        for part in ["/PageMode /UseOutlines", "/Title <FEFF00DC0062", "/Author (A. Writer)", "/A << /S /URI /URI (https://www.gnu.org/) >>", "/Dest /here"] {
+        for part in ["/PageMode /UseOutlines", "/Title <FEFF00DC0062", "/Author (A. Writer)", "/A << /S /URI /URI (https://www.example.org/) >>", "/Dest /here"] {
             assert!(pdf.contains(part), "no {part}");
         }
         assert_eq!(pdf.matches("/Subtype /Link").count(), 2);

@@ -577,7 +577,7 @@ fn lines(len: i32, lh: i32) -> Option<i32> {
     (len >= 0).then(|| ((f64::from(len) / f64::from(lh)).round() as i32).max(i32::from(len > 0)))
 }
 
-/// mom's TRAPS (as mato has always done): the line height grows by single
+/// the line height grows by single
 /// units until the last line of the page sits on the bottom margin
 pub fn fit_line_height(lead: i32, paper_height: i32, top: i32, bottom: i32) -> i32 {
     let depth = paper_height - bottom - lead;

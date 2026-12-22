@@ -1,8 +1,8 @@
-//! Reads the mom preambles (`preamble.mom`) mato used before it had style
-//! sheets (`css`): for `mato styles convert`, and for a document that still
+//! Reads the page setup mato had before its style sheets (`css`), a
+//! `preamble.mom` of groff's mom macros: for `mato styles convert`, and for a document that still
 //! has only such a file.
 //!
-//! Only the macros that matter for grout's layout are interpreted; known
+//! Only the macros that matter for the layout are interpreted; known
 //! macros without effect here are skipped quietly, anything else gives a
 //! warning. Values not set in the preamble keep the diary defaults
 //! (`PageStyle::diary()`), except the right margin: without `.PAGE` or
@@ -13,7 +13,7 @@ use crate::css::fit_line_height as adjust_lead;
 /// basic units per inch
 const INCH: f64 = 72_000.0;
 
-/// a groff length like `5.8i`, `1.5m`, `4P`, `11` (in `default` units)
+/// a length like `5.8i`, `1.5m`, `4P`, `11` (in `default` units)
 pub(super) fn length(s: &str, default: char, size: i32) -> Option<i32> {
     let s = s.trim();
     let (num, unit) = match s.chars().last()? {
@@ -66,7 +66,7 @@ fn face(name: &str) -> Option<Face> {
     })
 }
 
-/// a `+n`/`-n` size change in points (mom's SIZE argument)
+/// a `+n`/`-n` size change in points (`SIZE`)
 fn delta(s: &str) -> Option<i32> {
     length(s.trim_start_matches('+'), 'p', 0)
 }
@@ -155,7 +155,7 @@ pub fn parse(text: &str) -> Setup {
             "L_MARGIN" => match len(0, 'i') {
                 Some(l) => {
                     if right.is_none() {
-                        // mom keeps the right margin: the line gets shorter
+                        // the right margin stays: the line gets shorter
                         ll -= l - st.left;
                     }
                     st.left = l;
@@ -265,7 +265,7 @@ pub fn parse(text: &str) -> Setup {
                 }
             }
             "HEADING_STYLE" => {
-                // mato level n is mom's HEADING n+1
+                // (level n here is mato's n-1)
                 let Some(level) = a
                     .first()
                     .and_then(|n| n.parse::<usize>().ok())
@@ -324,7 +324,7 @@ pub fn parse(text: &str) -> Setup {
                         }
                         "RULE" => st.headings[h].rule = true,
                         "NO_RULE" => st.headings[h].rule = false,
-                        // keywords with one value that grout ignores
+                        // keywords with one value and no effect here
                         "NEEDS" | "QUAD" | "BASELINE_ADJUST" => i += 1,
                         _ => {}
                     }
@@ -350,7 +350,7 @@ pub fn parse(text: &str) -> Setup {
                 let dec: Vec<f64> = a.iter().filter_map(|v| v.parse().ok()).collect();
                 let c = match (a.len(), dec.as_slice()) {
                     (3, [r, g, b]) => {
-                        // like troff: 0.3 gives 19660, 0.9 gives 58982
+                        // 0.3 gives 19660, 0.9 gives 58982
                         let u = |v: &f64| (v.clamp(0.0, 1.0) * 65536.0).min(65535.0) as u16;
                         Some((u(r), u(g), u(b)))
                     }
@@ -362,8 +362,8 @@ pub fn parse(text: &str) -> Setup {
                     None => bad(),
                 }
             }
-            // mom's quad: L(EFT) sets ragged right, J(USTIFY) justified;
-            // grout has no centred or flush right text
+            // L(EFT) sets ragged right, J(USTIFY) justified; there is no
+            // centred or flush right text
             "QUAD" => match a.first().map(|q| q.to_ascii_uppercase()) {
                 Some(q) if q.starts_with('L') => st.ragged = true,
                 Some(q) if q.starts_with('J') => st.ragged = false,
@@ -372,7 +372,7 @@ pub fn parse(text: &str) -> Setup {
             },
             "JUSTIFY" => st.ragged = false,
             // space between paragraphs: a blank line, or as given (whole
-            // lines: grout keeps every line on the baseline grid)
+            // lines: every line stays on the baseline grid)
             "PARA_SPACE" => match a.first() {
                 None => para_space = Some(Ok(1.0)),
                 Some(v) => match grid_lines(v).map(|n| Ok(f64::from(n))).or_else(|| len(0, 'p').map(Err)) {
@@ -381,10 +381,10 @@ pub fn parse(text: &str) -> Setup {
                 },
             },
             "hla" => lang = a.first().map(|s| s.to_string()),
-            // mom: DE / DEG / ... ; ON or EN for English quotes
+            // DE / DEG / ... ; ON or EN for English quotes
             "SMARTQUOTES" => quotes = Some(a.first().is_some_and(|q| q.to_ascii_uppercase().starts_with("DE"))),
             "hpf" => st.hyphenation_file = a.first().map(|s| s.to_string()),
-            // no effect on grout's layout (or grout behaves this way anyway)
+            // no effect on the layout (or it is like this anyway)
             "PRINTSTYLE"
             | "HEADER_RULE"
             | "HEADERS"
@@ -410,7 +410,7 @@ pub fn parse(text: &str) -> Setup {
             | "fam"
             | "ft" => {}
             _ => warnings.push(format!(
-                "preamble line {}: .{mac} is not supported by matogrout, ignored",
+                "preamble line {}: .{mac} is not supported, ignored",
                 no + 1
             )),
         }

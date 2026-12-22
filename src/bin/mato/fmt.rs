@@ -28,11 +28,11 @@ pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
         die!("Could not open source file: {}", config.source_file);
     }
     let input = mato::read_input(&config.source_file);
-    println!("{}", matofmt(&config, &input, width));
+    println!("{}", format(&config, &input, width));
     Ok(())
 }
 
-fn matofmt(config: &Config, input: &str, width: usize) -> String {
+fn format(config: &Config, input: &str, width: usize) -> String {
     let start = Instant::now();
     let mut processor = identity::Identity {};
     let mut renderer: Box<dyn Render + '_> = Box::new(markdown::Renderer::with_width(width));
@@ -45,12 +45,12 @@ fn matofmt(config: &Config, input: &str, width: usize) -> String {
 mod tests {
     use mato::config::Config;
 
-    fn matofmt(input: &str) -> String {
-        super::matofmt(&Config::default(), input, 42)
+    fn format(input: &str) -> String {
+        super::format(&Config::default(), input, 42)
     }
 
     #[test]
     fn literal() {
-        assert_eq!(matofmt("hallo"), "hallo");
+        assert_eq!(format("hallo"), "hallo");
     }
 }

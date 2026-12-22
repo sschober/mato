@@ -37,14 +37,6 @@ impl Hasher for Fnv {
 
 pub(crate) type FnvMap<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
 
-/// `MATO_NO_FORMS=1`: only what troff does: none of the font's own
-/// ligatures and contextual forms, no kerning after a hyphen or another
-/// character troff may break after (the bench compares with troff)
-#[must_use]
-pub fn no_forms() -> bool {
-    std::env::var_os("MATO_NO_FORMS").is_some_and(|v| v == "1")
-}
-
 const MAGIC: &[u8; 8] = b"MATOFONT";
 /// raised whenever the file or what is in it changes; `mato fonts install`
 /// makes a file of another version again

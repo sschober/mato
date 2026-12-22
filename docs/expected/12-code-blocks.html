@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mato document</title>
 <style>
-/* Built-in fallback stylesheet for `matohtml`, used when no sibling
+/* Built-in fallback stylesheet for `mato html`, used when no sibling
    `style.css` is found next to the source file. Deliberately generic;
    a document's own style.css, the one its PDF is set with, comes on top. */
 
@@ -46,7 +46,7 @@
    browser's `prefers-color-scheme`. An attribute selector on :root beats
    the plain `:root` inside the @media block above on specificity alone --
    no `!important`, no source-order dependency -- so a parent page can set
-   `data-theme` on this document's <html> (matohtml's wrap_document leaves
+   `data-theme` on this document's <html> (the renderer leaves
    it unset; the embedder sets it after load, e.g. via iframe.contentDocument)
    and it wins regardless of what the OS preference happens to be. */
 :root[data-theme="dark"] {
@@ -89,7 +89,7 @@ body {
   color: var(--text);
   background: var(--bg);
   /* .chapter-watermark (below) is deliberately sized to bleed past the
-     text column, mirroring mom's own oversized watermark bleeding past
+     text column, like the PDF's oversized watermark, which bleeds past
      the page edges -- clip that overflow rather than growing a
      horizontal scrollbar for a purely decorative element. */
   overflow-x: hidden;
@@ -164,8 +164,7 @@ figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-
   }
 }
 
-/* mom's `.MN LEFT` (heading level 3, i.e. #### -- see the Heading match
-   arm's `level == 3` special case in mod.rs) -- a small label floated in
+/* `####` (heading level 3): a small label floated in
    the left margin beside the paragraph it introduces, mirroring
    .sidenote's own right-margin placement but flipped: float left,
    negative *left* margin to bleed into the left gutter, positive right
@@ -198,7 +197,7 @@ section.footnotes ol { padding-left: 1.4em; }
    of just behind article's own heading/badge as intended. */
 article { position: relative; z-index: 0; }
 
-/* mom draws this via `.MN RIGHT` -- a true margin note, pulled out of the
+/* The PDF has this as a true margin note, pulled out of the
    text column entirely and set in the right margin at roughly heading
    height, not inline where the ChapterMark node happens to sit in the
    markup. `position: absolute` against `article`'s stacking context
@@ -210,14 +209,13 @@ article { position: relative; z-index: 0; }
   font-size: 3.2rem; line-height: 1; font-weight: 700;
 }
 
-/* mom's own chapter-mark watermark is a *separate*, always-lightgrey giant
-   letter -- MUCH bigger than the margin badge above (mom sets it via
-   `\s[500]`, an enormous absolute point size, roughly 1.5x the text
-   column's own width tall) and positioned starting below the heading,
+/* The chapter mark's watermark is a *separate*, always light grey giant
+   letter, MUCH bigger than the margin badge above (500pt in the PDF,
+   roughly 1.5x the text column's own width tall) and positioned starting below the heading,
    biased right of center, not tucked in a corner. Approximated here at
    a comparable scale, starting a couple lines down so it doesn't run
    through the heading/date, and shifted right of center to match --
-   sized to bleed past the column edges the same way mom's version
+   sized to bleed past the column edges the same way the PDF's
    bleeds past the page edges (`overflow-x: hidden` on body, below,
    keeps that from adding a horizontal scrollbar). `line-height: 1` and
    absolute positioning keep it from pushing surrounding text down

@@ -114,8 +114,7 @@ fn list_item(line: &str) -> Option<(usize, usize)> {
     (indent % 2 == 0 && (rest.starts_with("- ") || rest.starts_with("* "))).then_some((indent, indent + 2))
 }
 
-/// where a `//` pass-through starts (the rest of the line goes to groff
-/// as it is), not counting the `//` of a link's or image's target
+/// where a `//` command starts (the rest of the line belongs to it), not counting the `//` of a link's or image's target
 fn pass_through(line: &str) -> Option<usize> {
     let b = line.as_bytes();
     let mut depth = 0usize;
@@ -324,7 +323,7 @@ fn tidy(s: &str) -> String {
         }
         out.push_str(line);
     }
-    // matofmt prints it with a line end
+    // `mato fmt` prints it with a line end
     out.truncate(out.trim_end_matches('\n').len());
     out
 }
@@ -497,7 +496,7 @@ impl Render for Renderer {
             Tree::EmDash => self.put("---".to_owned()),
             Tree::EnDash => self.put("--".to_owned()),
             Tree::PassThrough(s) => format!("//{s}"),
-            // only the renderers' chain draws diagrams; matofmt keeps the block
+            // only the renderers' chain draws diagrams; `mato fmt` keeps the block
             Tree::Diagram(_) => String::new(),
         }
     }
@@ -510,7 +509,7 @@ mod tests {
     use crate::Render;
 
     fn fmt(src: &str) -> String {
-        // as matofmt prints it, with a line end
+        // as `mato fmt` prints it, with a line end
         let tree = crate::parser::Parser::parse(src);
         Renderer::new().render(tree) + "\n"
     }

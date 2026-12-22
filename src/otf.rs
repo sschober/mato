@@ -248,7 +248,7 @@ pub(crate) fn font_names(face: &Face) -> (Option<String>, Option<String>, Option
     }
 }
 
-/// which glyphs to keep (`matofont --unicode`, `--variants`)
+/// which glyphs to keep
 #[derive(Clone, Debug, Default)]
 pub struct Subset {
     /// the Unicode ranges, inclusive
@@ -301,8 +301,7 @@ pub(crate) fn kept_glyphs(face: &Face, subset: Option<&Subset>) -> Option<HashSe
     Some(keep)
 }
 
-/// Unicode ranges as `matofont --unicode` takes them: hex code points and
-/// ranges, comma-separated (`0-24F,2000-206F,276F`)
+/// Unicode ranges: hex code points and ranges, comma-separated (`0-24F,2000-206F,276F`)
 pub fn parse_ranges(s: &str) -> Result<Vec<(u32, u32)>, String> {
     s.split(',')
         .filter(|p| !p.trim().is_empty())
@@ -427,8 +426,7 @@ fn kern_pairs(face: &Face, n: u16) -> Vec<(u16, u16, i16)> {
 
 /// What a font's default features do to text, found by shaping with
 /// rustybuzz (HarfBuzz in Rust): the ligatures and contextual forms of its
-/// `liga`, `clig` and `calt` features, which a groff font description
-/// cannot say, and the glyphs of its proportional old style figures.
+/// `liga`, `clig` and `calt` features, and the glyphs of its proportional old style figures.
 #[derive(Debug, Default, PartialEq)]
 pub struct Forms {
     /// letters that become one glyph: ("fi", "fi"), ("Th", "T_h.liga")

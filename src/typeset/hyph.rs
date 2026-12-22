@@ -1,4 +1,4 @@
-//! Liang hyphenation with groff's TeX-style pattern files (`hyphen.den`),
+//! Liang hyphenation with TeX pattern files (`hyphen.den`),
 //! read from mato's data directory (`hyphen/`, see `crate::data`).
 use std::collections::HashMap;
 use std::fs;
@@ -45,7 +45,7 @@ impl Hyphenator {
             return Err(format!("hyphenation file '{file}' not found; {}", crate::data::missing_hint()));
         };
         let read = || {
-            // groff pattern files are latin-1
+            // the pattern files are latin-1
             let text: String = fs::read(&p).ok()?.iter().map(|&b| b as char).collect();
             Some(Hyphenator::parse(&text))
         };

@@ -808,19 +808,7 @@ impl Parser<'_> {
             return escape_lit("`");
         }
 
-        // this is an ugly groff necessity: if our code snippet
-        // begins with a dot, we need to escape it
-        let exp = if self.current_char == b'.' {
-            self.consume(b'.');
-            escape_lit(".")
-        } else {
-            Tree::Empty()
-        };
-        let code_exp = self.parse_literal(b"`");
-        let exp = match exp {
-            Tree::Empty() => code_exp,
-            _ => exp.cat(code_exp),
-        };
+        let exp = self.parse_literal(b"`");
         self.consume(b'`'); // closing quote
         Tree::InlineCode(Box::new(exp))
     }
@@ -1409,7 +1397,7 @@ mod tests {
         // a backtick-code starting with '.' must escape the dot
         assert_eq!(
             parse_to_ast("`.PP`"),
-            "Document(DEFAULT, InlineCode(Cat(EscapeLit(\".\"), Literal(\"PP\"))))"
+            "Document(DEFAULT, InlineCode(Literal(\".PP\")))"
         );
     }
 

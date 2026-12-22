@@ -1,163 +1,179 @@
-//! The bench: mato's typesetter measured against troff (with troff-kp's
-//! Knuth-Plass paragraphs and the mom macros), which it grew up beside.
+//! The bench: what mato sets, held to what it set before.
 //!
-//! A fixture directory holds documents (`NAME.md`), their `style.css` and,
-//! per document, `NAME.ref.lines`: the lines troff set, recorded once
-//! while mato still had a troff back-end (up to 0.2.72). The test sets
-//! every document and compares: the text of every line must be the same,
-//! positions may differ by up to `TOLERANCE` units (a hundredth of a
-//! point).
+//! A directory holds documents (`NAME.md`), their `style.css` and, per
+//! document, `NAME.lines`: the words of every output line with their
+//! positions. The test sets every document and compares: the text of every
+//! line must be the same, positions may differ by up to `TOLERANCE` units
+//! (thousandths of a point; the fonts are installed separately, so theirs
+//! may be of another version). After an intended change, regenerate with
 //!
-//! `allow` in a directory lists the known, intended deviations, one per
-//! line: `NAME * reason` for a whole document, `NAME p1 V541179 reason`
-//! for one output line. A listed line that matches again is reported, so
-//! the list can shrink. `MATO_BENCH_SUGGEST=1` prints the lines that
-//! differ in this form, to review and copy.
+//!     UPDATE_GOLDEN=1 cargo test --release --test bench
 //!
-//! Directories: every `tests/bench/*` of the repository (public documents
-//! only: the repository has a public remote), and every directory below
-//! `$MATO_BENCH_PRIVATE` (default `~/src/writing/bench`) when there is one,
-//! for the diary.
+//! and look at the diff.
 //!
-//! The typesetter runs with `MATO_NO_FORMS=1`: troff knows neither the font's own
-//! ligatures and contextual forms nor kerning after a hyphen it may break
-//! after.
+//! Besides `tests/bench` it reads the directories below
+//! `$MATO_BENCH_PRIVATE` (default `~/src/writing/bench`), if there are any:
+//! documents that are not for publishing.
 
 use mato::config::Config;
-use mato::typeset::{self, lines};
+use mato::typeset::{self, Document, Mark, Pic};
 use mato::{create_default_chain, prepare};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 const TOLERANCE: i32 = 9;
 
-fn fixture_dirs() -> Vec<PathBuf> {
-    let mut roots = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/bench")];
-    match std::env::var_os("MATO_BENCH_PRIVATE") {
-        Some(p) => roots.push(PathBuf::from(p)),
-        None => {
-            if let Some(home) = std::env::var_os("HOME") {
-                roots.push(PathBuf::from(home).join("src/writing/bench"));
+/// by page and baseline: the words, each with its x
+type Lines = BTreeMap<(usize, i32), Vec<(i32, String)>>;
+
+/// the words of a document. Glyphs further apart than a tenth of their size
+/// belong to two words.
+fn lines(doc: &Document) -> Lines {
+    let mut out = Lines::new();
+    for (page, p) in (1..).zip(&doc.pages) {
+        for m in &p.marks {
+            match m {
+                Mark::Line { y, x, line, .. } => {
+                    let mut end = (0, i32::MIN);
+                    for (gx, g) in &line.glyphs {
+                        let (gy, gx) = (y + g.rise, x + line.x0 + gx);
+                        let words = out.entry((page, gy)).or_default();
+                        let text = doc.fonts.text_of(g);
+                        match words.last_mut() {
+                            Some((_, w)) if end.0 == gy && end.1 != i32::MIN && gx - end.1 <= g.size / 10 => w.push_str(text),
+                            _ => words.push((gx, text.to_string())),
+                        }
+                        end = (gy, gx + g.w);
+                    }
+                }
+                Mark::Image { y, x, w, h, path } => {
+                    let kind = if matches!(path, Pic::File(_)) { "image" } else { "drawing" };
+                    out.entry((page, *y)).or_default().push((*x, format!("[{kind}:{w}x{h}]")));
+                }
+                Mark::Rule { y, x, len, .. } => out.entry((page, *y)).or_default().push((*x, format!("[rule:{len}]"))),
+                Mark::Bookmark { .. } => {}
             }
         }
     }
-    let mut dirs: Vec<PathBuf> = roots
-        .iter()
-        .filter_map(|r| std::fs::read_dir(r).ok())
-        .flatten()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.join("style.css").is_file() || p.join("preamble.mom").is_file())
-        .collect();
+    for words in out.values_mut() {
+        words.sort();
+    }
+    out
+}
+
+/// one line each: `p1 80334 | A@72000 paragraph@81565`
+fn format(lines: &Lines) -> String {
+    let mut s = String::new();
+    for ((page, y), words) in lines {
+        let _ = write!(s, "p{page} {y} |");
+        for (x, w) in words {
+            let _ = write!(s, " {w}@{x}");
+        }
+        s.push('\n');
+    }
+    s
+}
+
+fn parse(text: &str) -> Lines {
+    let mut out = Lines::new();
+    for l in text.lines() {
+        let read = || {
+            let (head, words) = l.split_once(" |")?;
+            let (page, y) = head.strip_prefix('p')?.split_once(' ')?;
+            let words = words.split(' ').filter(|w| !w.is_empty()).map(|w| {
+                let (t, x) = w.rsplit_once('@')?;
+                Some((x.parse().ok()?, t.to_string()))
+            });
+            Some(((page.parse().ok()?, y.parse().ok()?), words.collect::<Option<Vec<_>>>()?))
+        };
+        let (k, v) = read().unwrap_or_else(|| panic!("not a line of a reference: {l}"));
+        out.insert(k, v);
+    }
+    out
+}
+
+/// what differs, a line each
+fn compare(old: &Lines, new: &Lines) -> Vec<String> {
+    let text = |words: &[(i32, String)]| {
+        let t: Vec<&str> = words.iter().map(|(_, w)| w.as_str()).collect();
+        t.join(" ").chars().take(60).collect::<String>()
+    };
+    let mut out = Vec::new();
+    for (k @ (page, y), o) in old {
+        let Some(n) = new.get(k) else {
+            out.push(format!("p{page} {y}: gone: {}", text(o)));
+            continue;
+        };
+        if o.iter().map(|w| &w.1).ne(n.iter().map(|w| &w.1)) {
+            out.push(format!("p{page} {y}: {} | {}", text(o), text(n)));
+            continue;
+        }
+        let off = o.iter().zip(n).map(|(a, b)| (a.0 - b.0).abs()).max().unwrap_or(0);
+        if off > TOLERANCE {
+            out.push(format!("p{page} {y}: off by {off}: {}", text(o)));
+        }
+    }
+    out.extend(new.iter().filter(|(k, _)| !old.contains_key(k)).map(|((page, y), n)| format!("p{page} {y}: new: {}", text(n))));
+    out
+}
+
+fn dirs() -> Vec<PathBuf> {
+    let mut roots = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/bench")];
+    let private = std::env::var_os("MATO_BENCH_PRIVATE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("src/writing/bench")));
+    roots.extend(private);
+    let mut dirs: Vec<PathBuf> =
+        roots.iter().filter_map(|r| std::fs::read_dir(r).ok()).flatten().flatten().map(|e| e.path()).filter(|p| p.join("style.css").is_file()).collect();
     dirs.sort();
     dirs
 }
 
-/// the lines of a document set with the directory's style sheet
-fn set(md: &Path) -> Vec<lines::Line> {
+/// a document set with its directory's style sheet
+fn set(md: &Path) -> Lines {
     let mut config = Config::default();
     config.source_file = md.to_string_lossy().into_owned();
     let setup = mato::topdf::Job { input: config.source_file.clone(), ..Default::default() }.setup().unwrap();
     config.lang = setup.lang;
-    let mut chain = create_default_chain(&config, true);
-    // troff's own line breaking: the bench measures everything else
-    let mut style = setup.style;
-    style.troff_breaking = true;
-    // the frozen troff output has mom's default (English) quotes
-    style.german_quotes = false;
-    let mut t = typeset::new(style).unwrap();
-    let tree = prepare(&mut chain, &config, &std::fs::read_to_string(md).unwrap());
-    lines::lines(&t.typeset(&tree))
-}
-
-/// the allow list: per document, None for all of it, else the lines
-fn allowed(dir: &Path) -> BTreeMap<String, Option<Vec<(u32, i32)>>> {
-    let mut map: BTreeMap<String, Option<Vec<(u32, i32)>>> = BTreeMap::new();
-    let Ok(text) = std::fs::read_to_string(dir.join("allow")) else { return map };
-    for l in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        let mut it = l.split_whitespace();
-        let (Some(name), Some(what)) = (it.next(), it.next()) else { continue };
-        if what == "*" {
-            map.insert(name.into(), None);
-            continue;
-        }
-        let page = what.strip_prefix('p').and_then(|p| p.parse().ok());
-        let v = it.next().and_then(|v| v.strip_prefix('V')?.parse().ok());
-        if let (Some(page), Some(v)) = (page, v) {
-            if let Some(Some(lines)) = map.entry(name.into()).or_insert_with(|| Some(Vec::new())).as_mut().map(Some) {
-                lines.push((page, v));
-            }
-        }
-    }
-    map
+    let mut t = typeset::new(setup.style).unwrap();
+    let tree = prepare(&mut create_default_chain(&config, true), &config, &std::fs::read_to_string(md).unwrap());
+    lines(&t.typeset(&tree))
 }
 
 fn bench() {
-    let mut failures = Vec::new();
-    let mut notes = Vec::new();
-    let mut total = 0;
-    for dir in fixture_dirs() {
-        let allow = allowed(&dir);
-        let mut mds: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|e| e == "md"))
-            .collect();
+    let update = std::env::var_os("UPDATE_GOLDEN").is_some();
+    let (mut total, mut failures) = (0, Vec::new());
+    for dir in dirs() {
+        let mut mds: Vec<PathBuf> =
+            std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "md")).collect();
         mds.sort();
         for md in mds {
-            let name = md.file_stem().unwrap().to_string_lossy().into_owned();
-            let Ok(reference) = std::fs::read_to_string(dir.join(format!("{name}.ref.lines"))) else {
-                failures.push(format!("{}: no {name}.ref.lines", dir.display()));
+            total += 1;
+            let (new, reference) = (set(&md), md.with_extension("lines"));
+            assert_eq!(parse(&format(&new)), new, "{} does not survive its file", md.display());
+            if update {
+                std::fs::write(&reference, format(&new)).unwrap();
+                continue;
+            }
+            let Ok(old) = std::fs::read_to_string(&reference) else {
+                failures.push(format!("{}: no {}", md.display(), reference.display()));
                 continue;
             };
-            total += 1;
-            let new = set(&md);
-            let diffs: Vec<lines::Diff> = lines::compare(&lines::parse(&reference), &new)
-                .into_iter()
-                .filter(|d| !matches!(d, lines::Diff::Pos { dev, .. } if *dev <= TOLERANCE))
-                .collect();
-            let label = format!("{}/{name}", dir.file_name().unwrap().to_string_lossy());
-            match allow.get(&name) {
-                Some(None) => {
-                    if diffs.is_empty() {
-                        notes.push(format!("{label}: allowed to differ, but matches troff now"));
-                    }
-                }
-                listed => {
-                    let lines = listed.cloned().flatten().unwrap_or_default();
-                    let unexpected: Vec<_> = diffs.iter().filter(|d| !lines.contains(&d.key())).collect();
-                    for l in &lines {
-                        if !diffs.iter().any(|d| d.key() == *l) {
-                            notes.push(format!("{label}: allowed line p{} V{} matches troff now", l.0, l.1));
-                        }
-                    }
-                    if !unexpected.is_empty() && std::env::var_os("MATO_BENCH_SUGGEST").is_some() {
-                        for d in &unexpected {
-                            let (p, v) = d.key();
-                            eprintln!("allow? {}: {name} p{p} V{v}", dir.display());
-                        }
-                    }
-                    if !unexpected.is_empty() {
-                        let shown: Vec<String> = unexpected.iter().take(4).map(|d| format!("    {d}")).collect();
-                        failures.push(format!("{label}: {} line(s) differ from troff\n{}", unexpected.len(), shown.join("\n")));
-                    }
-                }
+            let diffs = compare(&parse(&old), &new);
+            if !diffs.is_empty() {
+                let shown: Vec<String> = diffs.iter().take(4).map(|d| format!("    {d}")).collect();
+                failures.push(format!("{}: {} line(s) differ\n{}", md.display(), diffs.len(), shown.join("\n")));
             }
         }
     }
-    for n in &notes {
-        eprintln!("note: {n}");
-    }
-    assert!(total > 0, "no bench fixtures found");
-    assert!(failures.is_empty(), "{} of {total} documents differ from troff-kp:\n{}", failures.len(), failures.join("\n"));
-    eprintln!("bench: {total} documents match troff-kp");
+    assert!(total > 0, "no documents");
+    assert!(failures.is_empty(), "{} of {total} documents differ:\n{}", failures.len(), failures.join("\n"));
 }
 
 #[test]
-fn matches_what_troff_set() {
-    // only what troff does: not the font's own ligatures and contextual
-    // forms, no kern after a hyphen (see mato::font::no_forms)
-    std::env::set_var("MATO_NO_FORMS", "1");
-    // the parser recurses deeply; debug builds need more than a test thread's 2 MB
+fn documents_are_set_as_before() {
+    // debug builds need more than a test thread's 2 MB
     if let Err(e) = std::thread::Builder::new().stack_size(64 << 20).spawn(bench).unwrap().join() {
         std::panic::resume_unwind(e);
     }

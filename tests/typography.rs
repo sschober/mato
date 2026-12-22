@@ -1,7 +1,6 @@
 //! The line breaking held to numbers: the bench's documents (and the
 //! diary's, below `$MATO_BENCH_PRIVATE`, default `~/src/writing/bench`)
-//! set with mato's own breaking (TeX's model, font expansion), not
-//! troff's, and the share of loose, hyphenated and short-ended lines
+//! set, and the share of loose, hyphenated and short-ended lines
 //! checked against limits a little above what they are now. A change that
 //! makes the typesetting worse fails here; one that makes it better
 //! should lower the limits.
@@ -23,7 +22,7 @@ fn dirs() -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join("style.css").is_file() || p.join("preamble.mom").is_file())
+        .filter(|p| p.join("style.css").is_file())
         .collect();
     out.sort();
     out

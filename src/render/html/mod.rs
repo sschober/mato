@@ -182,10 +182,7 @@ impl Renderer<'_> {
             // A single LineBreak is just where the *source* markdown was
             // word-wrapped for editing convenience (see the diary's own
             // rewrap-at-column-42 tooling) -- not an intentional hard break.
-            // groff/mom's fill mode absorbs a bare "\n" the same way (joins
-            // it back into the running line), which is why mom.rs also just
-            // emits a literal "\n" here rather than a forced break; HTML's
-            // default whitespace collapsing does the equivalent job. An
+            // HTML's whitespace collapsing joins the lines again. An
             // actual `<br>` here would fight justif.js's line breaking by
             // forcing breaks at the source's wrap column instead of letting
             // it choose breakpoints for the actual rendered width.
@@ -208,18 +205,9 @@ impl Renderer<'_> {
             }
             Tree::InlineCode(b) => format!("<code>{}</code>", self.render_inner(*b)),
             Tree::Diagram(svg) => format!("<figure class=\"diagram\">{}</figure>", crate::diagram::for_html(&svg)),
-            // Level 3 (####) is not a heading at all in mom's own rendering
-            // -- `.MN LEFT` (see mom.rs's identical `3 == level` special
-            // case) floats it as a small label in the left margin beside
-            // the paragraph that follows, with none of a real heading's
-            // vertical spacing. Treating it as a generic <h4> here (as a
-            // uniform level 0..=3 -> h1..=h4 mapping would) introduced
-            // exactly the spacing mom never has, and none of the margin
-            // positioning it does have (reported: "using #### headers
-            // would not introduce a vertical space... but only a new
-            // paragraph but with a left sidenote"). mom's `3 == level`
-            // branch also never uses `name` (no NAMED id support for this
-            // level there either) -- dropped here to match.
+            // Level 3 (####) is not a heading but a small label in the left
+            // margin beside the paragraph that follows, without a
+            // heading's vertical space and without an anchor.
             Tree::Heading(b, 3, _) => {
                 format!("<span class=\"note left-label\">{}</span>", self.render_inner(*b))
             }
@@ -245,20 +233,12 @@ impl Renderer<'_> {
             // parent of it; the chapter mark and the margin note read it
             // with `leading_color` and resolve it through the style sheet's
             // `--<name>`. Anywhere
-            // else it colors nothing (matolint warns).
+            // else it colors nothing (`mato lint` warns).
             Tree::Color(_) => String::new(),
-            // mom.rs's own ChapterMark arm produces two visually distinct
-            // things from this one node: a moderately-large colored letter
-            // placed in the right margin (`.MN RIGHT .PT_SIZE +48`), and a
-            // *separate*, huge, pale-grey watermark letter positioned lower
-            // on the page via absolute troff motion escapes (always
-            // lightgrey, regardless of the margin letter's own color).
-            // Reproduced here as two elements too: the small colored badge
-            // inline where the mark appears in the text, plus an
-            // absolutely-positioned (CSS, not exact troff-motion-equivalent
-            // -- see .chapter-watermark in default.css) large pale
-            // watermark letter behind the entry's opening. `article` is
-            // given `position: relative` as the positioning root for it.
+            // two elements, as in the PDF: a fairly large colored letter in
+            // the margin, and a huge pale watermark letter lower on the
+            // page, always light grey (.chapter-watermark in default.css).
+            // `article` is `position: relative` as their root.
             Tree::ChapterMark(b) => {
                 let color = leading_color(&b);
                 let letter = self.render_inner(*b);
@@ -271,8 +251,7 @@ impl Renderer<'_> {
                     None => format!("<span class=\"chapter-mark\">{letter}</span>"),
                 }
             }
-            // `lines` (the mom .DROPCAP macro's line-span parameter, 2 for
-            // the diary's own single-`%` convention -- see parser.rs's
+            // `lines` (how many lines the letter spans, 2 for a single `%` -- see parser.rs's
             // parse_drop_cap, level+1) scales the letter size, so a 3-line
             // drop cap actually reads as bigger than a 2-line one, the same
             // relative relationship the PDF has. See .dropcap in
@@ -295,9 +274,7 @@ impl Renderer<'_> {
             }
             // parse_right_sidenote (parser.rs) deliberately eats one space
             // following the sidenote's closing `)`, *when there is one* --
-            // needed on the groff side (a literal space there would land
-            // right after mom's `.MN OFF\n` line and produce a spurious
-            // leading space/indent in troff output). The tree carries no
+            // the note's own text is set elsewhere. The tree carries no
             // record of whether a space was actually eaten, so this can't
             // just always add one back (a sidenote directly followed by
             // punctuation, e.g. "haben>(...). Das", never had a space to
@@ -453,7 +430,7 @@ impl Renderer<'_> {
         // sidenote (which can land mid-paragraph anywhere, indent status
         // unaffected), a paragraph right after a #### label is always a
         // section-opener the same way one right after a real heading is,
-        // and mom never indents those either.
+        // and the PDF does not indent those either.
         const P_OPEN_LABEL: &str = "<p class=\"has-sidenote after-label\">";
 
         let mut out = String::with_capacity(html.len());
@@ -597,9 +574,7 @@ impl Renderer<'_> {
 
                 // parse_right_sidenote (parser.rs) eats one space after the
                 // sidenote's closing `)`, *when there is one* -- needed on
-                // the groff side (a literal space there would land right
-                // after mom's `.MN OFF\n` line and produce a spurious
-                // leading space/indent in troff output) -- but the tree
+                // the paper's side -- but the tree
                 // carries no record of whether it actually ate one, so it
                 // can't just always be added back here: a sidenote directly
                 // followed by punctuation (e.g. "haben>(...). Das") never

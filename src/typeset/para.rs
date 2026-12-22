@@ -1,13 +1,11 @@
-//! paragraph building and Knuth-Plass line breaking, modelled closely on
-//! troff-kp's `kp_break_paragraph()` (same cost function, same epoch
-//! handling for a narrower first line, same space distribution and
-//! optical margin protrusion), so the two can be compared line by line.
+//! paragraph building and Knuth-Plass line breaking: TeX's demerits, font
+//! expansion, optical margins (a hyphen or a comma hangs into the margin)
 use std::rc::Rc;
-use crate::font::{no_forms, scale, Font};
+use crate::font::{scale, Font};
 use super::hyph::Hyphenator;
 
-/// what troff-kp's protrusion tables key on: the glyph's ASCII code, or
-/// one of a few named special characters
+/// what the protrusion tables key on: the glyph's ASCII code, or one of a
+/// few named special characters
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Class {
     None,
@@ -75,11 +73,11 @@ impl Item {
     }
 }
 
-/// soft hyphen: an explicit hyphenation point (groff's `\%`); a word
+/// soft hyphen: an explicit hyphenation point (`\%`); a word
 /// containing one is hyphenated only there
 pub const SHY: char = '\u{ad}';
 /// zero width non-joiner: separates glyphs that must not be kerned
-/// against each other (mom's smart quotes)
+/// against each other (quotes and what they enclose)
 pub const NOKERN: char = '\u{200c}';
 
 /// a character of input text
@@ -217,22 +215,18 @@ pub struct ParaBuilder<'a> {
     pub link: Option<Rc<Link>>,
     /// explicit hyphenation points of the current word (char indices)
     explicit: Vec<usize>,
-    /// mato's own hyphenation, beyond troff's: no hyphens in a word with
-    /// a capital inside ("NASA", "OpenAir"), and a compound's joints
-    /// before the points inside its parts (from `lexicon`)
-    pub smart: bool,
     /// words known to be words (lower case): the document's and a word
     /// list's, for finding a compound's joints
     pub lexicon: Option<&'a std::collections::HashSet<String>>,
     pub warnings: Vec<String>,
-    /// extra space between the letters of a word (mom's letter spacing
-    /// in heading styles; troff's `u` output command)
+    /// extra space between the letters of a word (a heading's letter
+    /// spacing)
     pub tracking: i32,
-    /// word space in twelfths of the font's space width (troff's `.ss`;
-    /// letter spaced headings double it so the words stay apart)
+    /// word space in twelfths of the font's space width (letter spaced
+    /// headings double it so the words stay apart)
     pub word_space: i32,
     /// minimum letters before the first / after the last hyphenation
-    /// point (troff's `.hy` mode)
+    /// point
     pub hyph_min: (usize, usize),
 }
 
@@ -250,7 +244,7 @@ fn breaks_after(c: &InChar) -> bool {
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, explicit: Vec::new(), smart: false, lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -267,8 +261,8 @@ impl<'a> ParaBuilder<'a> {
         if self.items.is_empty() || matches!(self.items.last(), Some(Item::Space(_))) {
             return;
         }
-        // troff's `u` spaces after every letter, the last one too, so in a
-        // letter spaced heading the word space comes on top of it
+        // letter spacing follows every letter, the last one too: the word
+        // space comes on top of it
         if self.tracking != 0 && matches!(self.items.last(), Some(Item::G(_))) {
             self.items.push(Item::Kern(self.tracking));
         }
@@ -294,9 +288,9 @@ impl<'a> ParaBuilder<'a> {
         (self.items, self.warnings)
     }
 
-    /// hyphenation points of the current word, as char indices. Like
-    /// troff, parts separated by break-after characters (`-`, em dash)
-    /// are hyphenated on their own.
+    /// hyphenation points of the current word, as char indices. Parts
+    /// separated by break-after characters (`-`, em dash) are hyphenated
+    /// on their own.
     fn hyphen_points(&self) -> Vec<(usize, bool)> {
         let Some(h) = self.hyph else { return Vec::new() };
         let w = &self.word;
@@ -325,7 +319,8 @@ impl<'a> ParaBuilder<'a> {
             .iter()
             .map(|(c, _)| if let InChar::Char(ch) = c { *ch } else { ' ' })
             .collect();
-        if self.smart && core.chars().skip(1).any(char::is_uppercase) {
+        // no hyphens in a word with a capital inside ("NASA", "OpenAir")
+        if core.chars().skip(1).any(char::is_uppercase) {
             return Vec::new();
         }
         let (l, r) = self.hyph_min;
@@ -333,11 +328,11 @@ impl<'a> ParaBuilder<'a> {
         // a compound's joints: a point with a known word on either side;
         // where there is one, the others are weak
         let joints: Vec<bool> = match self.lexicon {
-            Some(lex) if self.smart => {
+            Some(lex) => {
                 let lower: Vec<char> = core.to_lowercase().chars().collect();
                 points.iter().map(|&k| is_joint(&lower, k, lex)).collect()
             }
-            _ => vec![false; points.len()],
+            None => vec![false; points.len()],
         };
         let any = joints.iter().any(|&j| j);
         points.into_iter().zip(joints).map(|(k, j)| (from + a + k, any && !j)).collect()
@@ -367,7 +362,7 @@ impl<'a> ParaBuilder<'a> {
         };
         let ligatures = &self.fonts.get(st.font).ligatures;
         let found = ligatures.iter().find(|l| l.common && fits(l)).or_else(|| {
-            let points = points.filter(|_| !no_forms())?;
+            let points = points?;
             ligatures.iter().find(|l| fits(l) && !points[i + 1..i + l.letters.len()].contains(&true))
         })?;
         Some((found.glyph, found.letters.len()))
@@ -378,8 +373,8 @@ impl<'a> ParaBuilder<'a> {
         if self.word.is_empty() {
             return;
         }
-        // troff turns break-after characters into break points only while
-        // hyphenating a word, i.e. not in words with explicit \% points
+        // a break after `-` and the em dash only where the word may be
+        // hyphenated at all, not in words with explicit \% points
         let auto_hyph = self.explicit.is_empty() && self.hyph.is_some();
         let list: Vec<usize> = if self.explicit.is_empty() {
             let pts = self.hyphen_points();
@@ -415,14 +410,14 @@ impl<'a> ParaBuilder<'a> {
                     h
                 });
                 self.items.push(Item::Disc(hy));
-                // troff keeps kerning across a hyphenation point
+                // (kerning goes on across a hyphenation point)
             }
             if *c == InChar::Char(NOKERN) {
                 prev = None;
                 i += 1;
                 continue;
             }
-            // `\~`: a word space without a break (troff also stretches it)
+            // `\~`: a word space without a break
             if *c == InChar::Char('\u{a0}') {
                 self.items.push(Item::Kern(self.fonts.space_width(*st)));
                 prev = None;
@@ -439,7 +434,7 @@ impl<'a> ParaBuilder<'a> {
             // would set it; across a hyphenation point too, as the
             // narrower f also stands before a hyphen
             if let (None, InChar::Char(ch), Some((InChar::Char(nx), nst))) = (&glyph, c, word.get(i + 1)) {
-                if nst == st && !no_forms() {
+                if nst == st {
                     glyph = self.fonts.get(st.font).before(*ch, *nx).and_then(|g| {
                         let class = self.fonts.glyph(*st, c)?.class;
                         Some(PGlyph { class, ..self.fonts.indexed(*st, g) })
@@ -484,17 +479,13 @@ impl<'a> ParaBuilder<'a> {
                 self.items.push(Item::Disc(None));
             }
             // the font kerns a hyphen with what follows ("E-Bike"), as
-            // HarfBuzz does; troff never kerns after a character it may
-            // break after. A kern right after a break point is dropped
+            // HarfBuzz does. A kern right after a break point is dropped
             // when the line breaks there.
-            if breaks_after(c) && no_forms() {
-                prev = None;
-            }
         }
     }
 }
 
-// ---- protrusion tables, copied from troff-kp (env.cpp) ----
+// ---- protrusion tables: how far a character hangs into the margin ----
 
 fn right_protrusion_permille(c: Class) -> i32 {
     match c {
@@ -542,7 +533,7 @@ fn left_protrusion_permille(c: Class) -> i32 {
 }
 
 fn permille(w: i32, p: i32) -> i32 {
-    // troff's scale(): rounded
+    // rounded
     ((i64::from(w) * i64::from(p) + 500) / 1000) as i32
 }
 
@@ -656,20 +647,17 @@ const EDGE_HYPHEN_DEMERITS: i64 = 10_000;
 const WEAK_HYPHEN_DEMERITS: i64 = 30_000;
 
 pub struct Breaker {
-    /// alternates the end from which spare space is handed out, like
-    /// troff's static `do_reverse_node_list`
+    /// alternates the end from which a line's spare space is handed out
     reverse: bool,
     pub line_penalty: i64,
-    /// troff's ordinary first-fit breaking instead of K-P, without
-    /// protrusion (environments without `.kp 1`, e.g. mom's footnotes)
+    /// first-fit breaking instead of Knuth-Plass, without protrusion
+    /// (footnotes, margin notes)
     greedy: bool,
     /// no space distribution (flush left/right text such as margin notes)
     ragged: bool,
-    /// width of the space troff keeps at the end of a paragraph (the
-    /// newline after its last word); counts against the last line
+    /// width of the space after a paragraph's last word; counts against
+    /// the last line
     pub trailing: i32,
-    /// troff's `.kp` exactly (see `PageStyle::troff_breaking`)
-    pub troff: bool,
     /// K-P for flush left text (`PageStyle::ragged`): lines are not
     /// stretched or shrunk, a line costs by how much it falls short of
     /// the measure, hyphens cost more (see `rag_cost`)
@@ -678,7 +666,7 @@ pub struct Breaker {
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, troff: false, rag: false }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, rag: false }
     }
 }
 
@@ -727,6 +715,12 @@ fn expand_room(glyphs: i32) -> i32 {
     (i64::from(glyphs.max(0)) * i64::from(MAX_EXPAND) / 100_000) as i32
 }
 
+/// how far a line is too long, in parts of 10000 of the measure; limited,
+/// so that the sums of its squares stay far below `INF`
+fn overfull(nat: i32, tlen: i32) -> i64 {
+    if tlen > 0 { (i64::from(nat - tlen) * 10_000 / i64::from(tlen)).min(10_000_000) } else { 10_000 }
+}
+
 impl Breaker {
     /// a line's demerits without penalties, and its fitness class; None
     /// when it cannot be set (its spaces would shrink beyond their limit).
@@ -735,31 +729,17 @@ impl Breaker {
     /// shrink. Overfull lines without spaces cost as before (a word too
     /// long for the measure has to go somewhere).
     fn line_cost(&self, nat: i32, nsp: i64, stw: i32, tlen: i32, last: bool) -> Option<(i64, usize)> {
-        if self.rag && !self.troff {
+        if self.rag {
             return self.rag_cost(nat, nsp, tlen, last);
         }
         // the glyphs can give a little too (font expansion)
-        let ex = if self.troff { 0 } else { expand_room(nat - stw) };
+        let ex = expand_room(nat - stw);
         let pen = self.line_penalty;
-        if self.troff {
-            // groff's: the space left over against the measure
-            return if nat > tlen {
-                (nsp == 0).then(|| {
-                    let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
-                    (f * f + pen * pen + 100_000_000, 2)
-                })
-            } else if last {
-                Some((0, 2))
-            } else {
-                let f = if tlen > 0 { i64::from(tlen - nat) * 10000 / i64::from(tlen) } else { 10000 };
-                Some((if nsp == 0 { f * f + pen * pen } else { f * f / nsp + pen * pen }, 2))
-            };
-        }
         let badness = |r: f64| -> i64 { (100.0 * r.abs().powi(3)).min(10_000.0) as i64 };
         let short = tlen - nat;
         if nsp == 0 || stw == 0 {
             if nat > tlen {
-                let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
+                let f = overfull(nat, tlen);
                 return Some((f * f + pen * pen + 100_000_000, 2));
             }
             if last {
@@ -801,7 +781,7 @@ impl Breaker {
         let pen = self.line_penalty;
         if nat > tlen {
             return (nsp == 0).then(|| {
-                let f = if tlen > 0 { i64::from(nat - tlen) * 10000 / i64::from(tlen) } else { 10000 };
+                let f = overfull(nat, tlen);
                 (f * f + pen * pen + 100_000_000, 2)
             });
         }
@@ -827,23 +807,8 @@ impl Breaker {
         // a drop cap) included: breaking them on their own, as if the
         // whole paragraph were that narrow, left them loose
         let (narrow, first_indent) = first;
-        let mut out = Vec::new();
-        if self.troff {
-            // troff: the narrow lines first, as if all were narrow, then
-            // the rest anew
-            let (mut narrow, mut start) = (narrow, 0);
-            while start < items.len() {
-                let (ind, limit) = if narrow > 0 { (first_indent, narrow) } else { (indent, usize::MAX) };
-                let m = Measure { narrow: 0, first: (0, 0), rest: (line_length - ind, ind) };
-                let (lines, next) = self.epoch(items, start, m, limit);
-                out.extend(lines);
-                start = next;
-                narrow = 0;
-            }
-        } else {
-            let m = Measure { narrow, first: (line_length - first_indent, first_indent), rest: (line_length - indent, indent) };
-            out = self.epoch(items, 0, m, usize::MAX).0;
-        }
+        let m = Measure { narrow, first: (line_length - first_indent, first_indent), rest: (line_length - indent, indent) };
+        let mut out = self.set(items, m);
         let mut run = 0u8;
         for d in out.iter_mut().filter_map(|l| l.dbg.as_mut()) {
             run = if d.hyphen { run.saturating_add(1) } else { 0 };
@@ -852,7 +817,7 @@ impl Breaker {
         out
     }
 
-    /// break like troff without `.kp`: fill each line as far as it goes
+    /// first fit: fill each line as far as it goes
     pub fn break_greedy(&mut self, items: &[Item], line_length: i32) -> Vec<Line> {
         self.greedy = true;
         let lines = self.break_paragraph(items, line_length, 0, (0, 0));
@@ -868,10 +833,9 @@ impl Breaker {
         lines
     }
 
-    /// one DP run over items[start..]; emits at most `limit` lines and
-    /// returns them with the item index where the rest starts
-    fn epoch(&mut self, items: &[Item], start: usize, m: Measure, limit: usize) -> (Vec<Line>, usize) {
-        let it = &items[start..];
+    /// finds the breaks, a dynamic program over all of them, and sets the
+    /// lines
+    fn set(&mut self, it: &[Item], m: Measure) -> Vec<Line> {
         // the widest measure, for the cut-off of the search; greedy
         // breaking has no narrow lines
         let tlen = m.rest.0.max(m.first.0);
@@ -919,8 +883,7 @@ impl Breaker {
             }
         }
         let n = bps.len();
-        // the newline after the paragraph's last word is a space node
-        // still counted in troff's width_total (but never set)
+        // (never set, only counted)
         let trailing = if self.greedy { 0 } else { self.trailing };
         let total_w = w[it.len()] + trailing;
         let total_s = s[it.len()];
@@ -943,7 +906,7 @@ impl Breaker {
                 (w[b.p] + bsw + k, s[b.p] + usize::from(b.space), sp[b.p] + bsw)
             }
         };
-        const INF: i64 = 10_000_000_000;
+        const INF: i64 = i64::MAX / 4;
         // per breakpoint and fitness class of the line ending there (0
         // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
         // and where the line starts with which class before it
@@ -984,8 +947,7 @@ impl Breaker {
                 // TeX's penalties: a hyphen, two in a row, one ending the
                 // last line but one
                 let mut extra = 0;
-                if self.troff {
-                } else if hyphen_at(j) {
+                if hyphen_at(j) {
                     let hp = if self.rag { RAG_HYPHEN_PENALTY } else { HYPHEN_PENALTY };
                     extra += hp * hp;
                     if bps[j - 1].edge {
@@ -998,7 +960,7 @@ impl Breaker {
                         extra += DOUBLE_HYPHEN_DEMERITS;
                     }
                 }
-                if !self.troff && j == n + 1 && hyphen_at(i) {
+                if j == n + 1 && hyphen_at(i) {
                     extra += FINAL_HYPHEN_DEMERITS;
                 }
                 for k0 in 0..kn {
@@ -1006,7 +968,7 @@ impl Breaker {
                         continue;
                     }
                     let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
-                    let short_last = if !self.troff && j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
+                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
                     let k1 = (k0 + 1).min(m.narrow);
                     for c0 in 0..4 {
                         if best[i][k0][c0] >= INF {
@@ -1055,7 +1017,7 @@ impl Breaker {
                 i = j;
             }
             chosen.push(n + 1);
-            return self.emit(it, &bps, &chosen, start, m, limit);
+            return self.emit(it, &bps, &chosen, m);
         }
         // traceback, from the cheapest class of the last line
         let mut chosen = Vec::new();
@@ -1072,20 +1034,15 @@ impl Breaker {
         }
         chosen.reverse();
         chosen.push(n + 1);
-        self.emit(it, &bps, &chosen, start, m, limit)
+        self.emit(it, &bps, &chosen, m)
     }
 
     /// set the lines ending at the `chosen` breakpoints (1-based; n+1 = end)
-    #[allow(clippy::too_many_arguments)]
-    fn emit(&mut self, it: &[Item], bps: &[Bp], chosen: &[usize], start: usize, m: Measure, limit: usize) -> (Vec<Line>, usize) {
+    fn emit(&mut self, it: &[Item], bps: &[Bp], chosen: &[usize], m: Measure) -> Vec<Line> {
         let n = bps.len();
         let mut lines = Vec::new();
         let mut from_item = 0usize;
-        let mut prev_i = 0usize;
         for &j in chosen {
-            if lines.len() == limit {
-                return (lines, start + from_item);
-            }
             let (tlen, indent) = m.of(lines.len());
             let last = j == n + 1;
             let to_item = if last { it.len() } else { bps[j - 1].p };
@@ -1121,17 +1078,16 @@ impl Breaker {
             }
             let pre_w = x;
             let nsp = spaces.len();
-            // the last line leaves troff through the ordinary end-of-
-            // paragraph path, without protrusion
+            // the last line is set without protrusion
             let lp = if last || self.greedy { 0 } else { glyphs.first().map_or(0, |(_, g)| permille(g.w, left_protrusion_permille(g.class))) };
             let mut width = pre_w;
             let mut added = vec![0; nsp];
             let mut extra = tlen - (pre_w - rp) + lp;
             // stretched to the measure, or shrunk to it (K-P only; a last
             // line is set at its natural width unless it has to shrink)
-            let justified = nsp > 0 && !self.ragged && !self.rag && ((!last && extra > 0) || (!self.greedy && !self.troff && extra < 0));
+            let justified = nsp > 0 && !self.ragged && !self.rag && ((!last && extra > 0) || (!self.greedy && extra < 0));
             let mut expand = 0;
-            if justified && !self.greedy && !self.troff {
+            if justified && !self.greedy {
                 // glyphs and spaces share the adjustment by their room
                 let gw: i32 = glyphs.iter().map(|(_, g)| g.w).sum();
                 let sw: i32 = spaces.iter().map(|s| s.1).sum();
@@ -1200,24 +1156,20 @@ impl Breaker {
                 weak_hyphen: weak,
             };
             lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)), expand });
-            prev_i = j;
             from_item = if last { it.len() } else { bps[j - 1].p + 1 };
             if !last && !bps[j - 1].space && matches!(it.get(from_item), Some(Item::Kern(_))) {
                 from_item += 1;
             }
         }
-        let _ = prev_i;
-        (lines, start + it.len())
+        lines
     }
 
-    /// troff's distribute_space()/space_node::spread_space(): returns the
-    /// extra width per space, in line order
+    /// a line's spare width handed out to its spaces, in line order
     fn distribute(&mut self, nsp: usize, desired: i32) -> Vec<i32> {
         let mut add = vec![0; nsp];
         let mut n = nsp as i32;
         let mut d = desired;
-        // troff keeps the line in reverse order; not reversing means the
-        // rightmost space is visited first
+        // from the right, then from the left, and so on
         let order: Vec<usize> = if self.reverse { (0..nsp).collect() } else { (0..nsp).rev().collect() };
         for k in order {
             if n == 1 {
@@ -1236,8 +1188,26 @@ impl Breaker {
 }
 
 #[cfg(test)]
-mod joint_tests {
+mod tests {
     use super::is_joint;
+
+    /// a word far wider than the measure takes a line of its own; the text
+    /// around it is broken as ever
+    #[test]
+    fn a_very_long_word() {
+        use super::*;
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, simple: true };
+        let mut items = Vec::new();
+        for letters in [2, 5_000, 2, 2, 2, 2, 2, 2, 2, 2] {
+            items.extend((0..letters).map(|_| Item::G(g.clone())));
+            items.push(Item::Space(3_000));
+        }
+        items.pop();
+        let lines = Breaker::default().break_paragraph(&items, 50_000, 0, (0, 0));
+        let counts: Vec<usize> = lines.iter().map(|l| l.glyphs.len()).collect();
+        assert_eq!((counts[0], counts[1]), (2, 5_000));
+        assert!(counts[2..].iter().all(|&n| n <= 8), "{counts:?}");
+    }
 
     #[test]
     fn joints() {

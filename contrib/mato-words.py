@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the word list mato uses to find a compound's joints (0.2.62).
 
-grout prefers to hyphenate a compound where its parts meet ("Ski-fahren"
+mato prefers to hyphenate a compound where its parts meet ("Ski-fahren"
 over "Skifah-ren"). A point is such a joint when the letters after it form
 a known word of four letters or more and those before it one of three or
 more, maybe with a joining s. Known words are the document's own and those

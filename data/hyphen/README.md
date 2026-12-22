@@ -1,7 +1,7 @@
 # Hyphenation patterns
 
-`matofont install` copies these into mato's data directory, where
-`matogrout` reads them. They are the files groff 1.24.2 ships in `tmac/`,
+`mato fonts install` copies these into mato's data directory, where
+`mato` reads them. They are the files groff 1.24.2 ships in `tmac/`,
 unchanged, each with its license in its header:
 
 | File | Language | License |

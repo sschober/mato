@@ -1,5 +1,0 @@
-# known, intended differences from troff-kp (see tests/bench.rs)
-groff-newpage_36 * troff ejects an empty page when .NEWPAGE follows a full page (mom defect, not copied)
-links-footnote-umlauts * troff keeps a lowercase ß in a capitals heading and garbles quotes in a heading
-links-meta-headings p1 V119835 punctuation after a link goes into mom's SUFFIX
-start-drop-cap-short * a paragraph shorter than its drop cap (left as is, 2026-11-30)

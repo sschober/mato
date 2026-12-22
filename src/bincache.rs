@@ -1,8 +1,7 @@
-//! A binary cache of what is read from a data file (a font description,
-//! hyphenation patterns), in `$XDG_CACHE_HOME/mato` or `~/.cache/mato`.
+//! A binary cache of what is read from a data file (the hyphenation
+//! patterns), in `$XDG_CACHE_HOME/mato` or `~/.cache/mato`.
 //!
-//! Reading a groff font description of 40,000 kerning pairs takes
-//! milliseconds; reading the same tables back from their binary form a
+//! Parsing the German patterns takes milliseconds; reading the same tables back from their binary form a
 //! fraction of that. A cache file starts with a header naming its kind,
 //! the format and the data file's size and modification time; when any
 //! of them does not match, the data file is read again and the cache file
