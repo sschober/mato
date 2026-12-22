@@ -122,7 +122,16 @@ pre code { background: none; padding: 0; }
 
 a { color: var(--link); }
 
-ul { margin: 0 0 1em; padding-left: 1.4em; }
+ul, ol { margin: 0 0 1em; padding-left: 1.4em; }
+li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
+
+table { border-collapse: collapse; margin: 1em auto; border-top: 2px solid var(--text); border-bottom: 2px solid var(--text); }
+th { text-align: left; border-bottom: 1px solid var(--text); }
+th, td { padding: 0.25em 0.8em; vertical-align: top; }
+
+blockquote p:first-child { text-indent: 0; }
+
+hr { width: 33%; border: none; border-top: 1px solid var(--rule); margin: 1.5em auto; }
 li { margin: 0.2em 0; }
 
 blockquote {

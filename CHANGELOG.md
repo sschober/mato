@@ -4,6 +4,23 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.4.0
+
+- Nearly all of GitHub's Markdown: numbered lists and task lists, `+` lists, lists
+  of one kind in another, quotations, tables, rules, underlined headings, `~~~`
+  blocks, `~~struck~~`, `__bold__`, `***both***`, line breaks (two spaces, `\`,
+  `<br>`), `\*` escapes, `&copy;` entities, bare and `<…>` addresses, links and
+  footnotes defined elsewhere (`[text][name]`, `[^1]`), comments, marks in headings.
+  docs/syntax.md lists the few differences.
+
+- PNG and JPEG pictures in the PDF, photos turned upright.
+
+- `mato fmt` keeps tables, quotations and the like as they were written.
+
+- Changed: a `---` line that starts no meta data is a rule (or makes the line
+  above it a heading), no longer an em dash. `#` starts a heading only at the
+  start of a line. An underscore within a word is text.
+
 ## 0.3.2
 
 - The style `slides` has color: a slanted title slide, section slides for

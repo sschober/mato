@@ -5,14 +5,13 @@ title: A mato tutorial
 # A mato tutorial
 >>(\{mato_dark_blue}m)
 
-%mato turns a small Markdown dialect into typeset PDF and into HTML. You
+%mato turns Markdown into typeset PDF and into HTML. You
 write plain text with a few marks in it, and mato sets it with real
 typography: justified lines broken as whole paragraphs, hyphenation,
 old-style figures, footnotes, notes in the margin and large initials.
-The dialect is small: headings, lists,
-links, images, code and emphasis are there, but numbered lists,
-quotations and tables are not. The syntax reference compares it with
-Markdown. This tutorial goes from a first document to a complete diary entry. This
+Lists, tables, quotations and links are
+written as on GitHub; the few differences are in the syntax
+reference. This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, `docs/tutorial/tutorial.md`.
 
 ## The mato command
@@ -118,7 +117,7 @@ initial, two lines deep, and two percent signs make it three lines
 deep. This tutorial begins with one:
 
 ```
-%mato turns a small Markdown dialect into typeset PDF ...
+%mato turns Markdown into typeset PDF ...
 ```
 
 A chapter mark is a line of its own, `>>(m)`, which puts a large letter

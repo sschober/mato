@@ -13,6 +13,10 @@ fn walk(exp: Tree) -> Tree {
     match exp {
         Tree::Document(be) => Tree::Document(Box::new(walk(*be))),
         chain @ Tree::Cat(..) => chain.map_cat_parts(walk),
+        Tree::List(b, l) => Tree::List(Box::new(walk(*b)), l),
+        Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(walk(*b)), l, n),
+        Tree::ListItem(b, l) => Tree::ListItem(Box::new(walk(*b)), l),
+        Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(walk(*b))),
         Tree::CodeBlock(kind, content) if diagram::is_diagram(&kind) => draw(kind, content),
         _ => exp,
     }
@@ -31,7 +35,8 @@ fn draw(kind: Box<Tree>, content: Box<Tree>) -> Tree {
 impl Process for CodeBlockProcessor {
     fn process(&mut self, exp: Tree) -> Tree {
         m_trc!("{:?}", self);
-        walk(exp)
+        // the first of both chains: from here on only what is meant
+        walk(exp.resolve())
     }
 }
 

@@ -552,6 +552,8 @@ impl Writer<'_> {
             if let Some((f, l)) = ends(tree.first, tree.last) {
                 doc.add_raw(format!("/Type /Outlines /First {f} 0 R /Last {l} 0 R /Count {}", tree.count).into_bytes(), None);
             }
+            // (the first of a name counts)
+            let places: HashMap<&str, &Dest> = self.dests.iter().rev().map(|d| (d.name.as_str(), d)).collect();
             for (o, n) in self.outlines.iter().zip(&tree.nodes) {
                 let mut e = format!("/Title {} /Parent {} 0 R", text_string(&o.title), n.parent.map_or(root, num));
                 if let Some(p) = n.prev {
@@ -563,7 +565,7 @@ impl Writer<'_> {
                 if let Some((f, l)) = ends(n.first, n.last) {
                     let _ = write!(e, " /First {f} 0 R /Last {l} 0 R /Count {}", n.count);
                 }
-                if let Some(d) = self.dests.iter().find(|d| d.name == o.dest) {
+                if let Some(d) = places.get(o.dest.as_str()) {
                     let _ = write!(e, " /Dest [{} 0 R /FitH {}]", d.page_obj, fmt_milli(d.y));
                 }
                 doc.add_raw(e.into_bytes(), None);

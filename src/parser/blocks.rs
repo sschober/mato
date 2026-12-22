@@ -1,0 +1,1008 @@
+//! What Markdown has beyond mato's own marks: numbered and task lists,
+//! quotations, tables, rules, underlined headings, `~~~` fences, notes and
+//! links defined elsewhere, hard line breaks, escapes and entities.
+//!
+//! What is written differently from what it means (a table, `&copy;`) is a
+//! [`Tree::Source`]: `mato fmt` prints it as it was written.
+use super::{Parser, MAX_DEPTH};
+use crate::escapes;
+use crate::syntax::{empty, footnote, heading, hyperref, lit, prelit, Align, Table, Tree};
+use std::collections::HashMap;
+
+/// `[name]: url` and `[^name]: text` lines, by name
+#[derive(Debug, Default)]
+pub(super) struct Defs {
+    links: HashMap<String, String>,
+    /// the text and its line
+    notes: HashMap<String, (String, usize)>,
+}
+
+struct Def {
+    name: String,
+    text: String,
+    note: bool,
+    /// bytes, without the last line end
+    len: usize,
+}
+
+/// names are compared without regard to case and spacing
+fn key(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// the definition `s` starts with
+fn definition(s: &str) -> Option<Def> {
+    let first = s.split('\n').next()?;
+    let inner = first.strip_prefix('[')?;
+    let (name, rest) = inner.split_once("]:")?;
+    let (note, label) = match name.strip_prefix('^') {
+        Some(n) => (true, n),
+        None => (false, name),
+    };
+    if label.trim().is_empty() || label.contains(['[', ']']) {
+        return None;
+    }
+    if !note {
+        let (url, title) = split_title(rest.trim());
+        let url = url.strip_prefix('<').and_then(|u| u.strip_suffix('>')).unwrap_or(url);
+        // `[name]: some words` is text
+        if url.is_empty() || url.contains(char::is_whitespace) {
+            return None;
+        }
+        let _ = title;
+        return Some(Def { name: key(label), text: url.into(), note, len: first.len() });
+    }
+    // a note goes on to the next blank line or definition
+    let mut text = rest.trim().to_string();
+    let mut len = first.len();
+    for line in s[first.len()..].split('\n').skip(1) {
+        if line.trim().is_empty() || (line.starts_with('[') && line.contains("]:")) {
+            break;
+        }
+        text.push('\n');
+        text.push_str(line.trim());
+        len += 1 + line.len();
+    }
+    Some(Def { name: key(label), text, note, len })
+}
+
+/// `url "title"` in its parts
+pub(super) fn split_title(s: &str) -> (&str, Option<&str>) {
+    for (open, close) in [(" \"", '"'), (" '", '\'')] {
+        if let (Some(i), true) = (s.find(open), s.ends_with(close)) {
+            if i + 2 < s.len() {
+                return (s[..i].trim_end(), Some(&s[i + 2..s.len() - 1]));
+            }
+        }
+    }
+    (s, None)
+}
+
+impl Defs {
+    pub(super) fn scan(input: &str) -> Defs {
+        let mut defs = Defs::default();
+        if !input.contains("]:") {
+            return defs;
+        }
+        let mut fence: Option<&str> = None;
+        let mut at = 0;
+        for (n, line) in input.split('\n').enumerate() {
+            let start = at;
+            at += line.len() + 1;
+            let mark = ["```", "~~~"].into_iter().find(|f| line.trim_start().starts_with(f));
+            match (fence, mark) {
+                (Some(f), Some(m)) if f == m => fence = None,
+                (None, Some(m)) => fence = Some(m),
+                (None, None) if line.starts_with('[') => {
+                    let Some(d) = definition(&input[start..]) else { continue };
+                    if d.note {
+                        defs.notes.entry(d.name).or_insert((d.text, n + 1));
+                    } else {
+                        defs.links.entry(d.name).or_insert(d.text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        defs
+    }
+}
+
+/// what starts a list item
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Marker {
+    indent: usize,
+    /// `-`, `*`, `+`, and `.` or `)` after a number
+    kind: u8,
+    number: u32,
+    /// from the line's start to the item's text
+    len: usize,
+}
+
+impl Marker {
+    fn ordered(&self) -> bool {
+        matches!(self.kind, b'.' | b')')
+    }
+}
+
+fn marker(line: &str) -> Option<Marker> {
+    let b = line.as_bytes();
+    let indent = b.iter().take_while(|c| **c == b' ').count();
+    let rest = &b[indent..];
+    let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+    let c = *rest.get(digits)?;
+    let fits = if digits == 0 { matches!(c, b'-' | b'*' | b'+') } else { digits <= 6 && matches!(c, b'.' | b')') };
+    if !fits || rest.get(digits + 1) != Some(&b' ') {
+        return None;
+    }
+    let number = line[indent..indent + digits].parse().unwrap_or(0);
+    Some(Marker { indent, kind: c, number, len: indent + digits + 2 })
+}
+
+/// a numbered item's marker: its indent and where its text starts
+pub(crate) fn numbered(line: &str) -> Option<(usize, usize)> {
+    marker(line).filter(Marker::ordered).map(|m| (m.indent, m.len))
+}
+
+/// `***`, `---`, `___`, also with spaces between
+pub(crate) fn is_rule(line: &str) -> bool {
+    let mut n = 0;
+    let mut mark = None;
+    for c in line.trim_end().chars() {
+        match c {
+            ' ' if n > 0 => {}
+            '*' | '-' | '_' if mark.is_none_or(|m| m == c) => {
+                mark = Some(c);
+                n += 1;
+            }
+            _ => return false,
+        }
+    }
+    n >= 3
+}
+
+/// a line that starts a quotation: `>`, but not the `>(` of a margin note
+/// or the `>>(` of a chapter mark
+pub(crate) fn is_quote(line: &str) -> bool {
+    line.starts_with('>') && !line.trim_start_matches('>').starts_with('(')
+}
+
+/// the `===` or `---` below a heading: its level
+pub(crate) fn underline(line: &str) -> Option<u8> {
+    let l = line.trim_end();
+    if l.len() < 3 {
+        return None;
+    }
+    if l.bytes().all(|c| c == b'=') {
+        Some(0)
+    } else {
+        l.bytes().all(|c| c == b'-').then_some(1)
+    }
+}
+
+/// a table row's cells and where each starts in the line
+fn cells(line: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let end = line.trim_end().len();
+    let mut from = line.len() - line.trim_start().len();
+    if line[from..].starts_with('|') {
+        from += 1;
+    }
+    let mut escaped = false;
+    let first = from;
+    for (i, c) in line[..end].char_indices().filter(|(i, _)| *i >= first) {
+        if c == '|' && !escaped {
+            out.push((from, &line[from..i]));
+            from = i + 1;
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    if from < end {
+        out.push((from, &line[from..end]));
+    }
+    out.into_iter().map(|(i, c)| (i + c.len() - c.trim_start().len(), c.trim())).collect()
+}
+
+/// `|---|:-:|`: how the columns are aligned
+fn delimiter(line: &str) -> Option<Vec<Align>> {
+    if !line.contains('-') || !line.bytes().all(|c| matches!(c, b'|' | b'-' | b':' | b' ')) || !line.contains('|') {
+        return None;
+    }
+    cells(line)
+        .into_iter()
+        .map(|(_, c)| {
+            let dashes = c.trim_matches(':');
+            if dashes.is_empty() || dashes.contains([' ', ':']) {
+                return None;
+            }
+            Some(match (c.starts_with(':'), c.ends_with(':')) {
+                (true, true) => Align::Center,
+                (false, true) => Align::Right,
+                _ => Align::Left,
+            })
+        })
+        .collect()
+}
+
+/// is `line`, followed by `next`, the head of a table?
+pub(crate) fn starts_table(line: &str, next: &str) -> bool {
+    line.contains('|') && delimiter(next).is_some_and(|d| d.len() == cells(line).len())
+}
+
+/// the character of `&name;`
+fn entity(name: &str) -> Option<char> {
+    if let Some(n) = name.strip_prefix('#') {
+        let code = match n.strip_prefix(['x', 'X']) {
+            Some(h) => u32::from_str_radix(h, 16).ok()?,
+            None => n.parse().ok()?,
+        };
+        return char::from_u32(code).filter(|c| !c.is_control());
+    }
+    const NAMES: &[(&str, char)] = &[
+        ("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"'), ("apos", '\''), ("nbsp", '\u{a0}'), ("shy", '\u{ad}'),
+        ("copy", '©'), ("reg", '®'), ("trade", '™'), ("hellip", '…'), ("mdash", '—'), ("ndash", '–'), ("laquo", '«'),
+        ("raquo", '»'), ("lsaquo", '‹'), ("rsaquo", '›'), ("ldquo", '“'), ("rdquo", '”'), ("bdquo", '„'), ("lsquo", '‘'),
+        ("rsquo", '’'), ("sbquo", '‚'), ("euro", '€'), ("pound", '£'), ("yen", '¥'), ("cent", '¢'), ("sect", '§'),
+        ("para", '¶'), ("deg", '°'), ("plusmn", '±'), ("times", '×'), ("divide", '÷'), ("minus", '−'), ("frac12", '½'),
+        ("frac14", '¼'), ("frac34", '¾'), ("sup2", '²'), ("sup3", '³'), ("micro", 'µ'), ("middot", '·'), ("bull", '•'),
+        ("dagger", '†'), ("Dagger", '‡'), ("larr", '←'), ("rarr", '→'), ("uarr", '↑'), ("darr", '↓'), ("harr", '↔'),
+        ("ne", '≠'), ("le", '≤'), ("ge", '≥'), ("asymp", '≈'), ("infin", '∞'), ("auml", 'ä'), ("ouml", 'ö'), ("uuml", 'ü'),
+        ("Auml", 'Ä'), ("Ouml", 'Ö'), ("Uuml", 'Ü'), ("szlig", 'ß'), ("eacute", 'é'), ("egrave", 'è'), ("ecirc", 'ê'),
+        ("agrave", 'à'), ("aacute", 'á'), ("acirc", 'â'), ("ccedil", 'ç'), ("ntilde", 'ñ'), ("oslash", 'ø'), ("aring", 'å'),
+        ("aelig", 'æ'), ("oelig", 'œ'),
+    ];
+    NAMES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+}
+
+/// a link's address as the tree has it: backslashes stand for themselves
+fn address(url: &str) -> Tree {
+    lit(&url.replace('\\', "\\\\"))
+}
+
+/// what an opened sub-parser reads
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Part {
+    /// lines of their own
+    Blocks,
+    /// text within a line
+    Inline,
+    /// the text of a link
+    LinkText,
+    /// the text of a note
+    Note,
+}
+
+impl<'a> Parser<'a> {
+    /// at the start of a line (of a part within a line: never)
+    pub(super) fn line_start(&self) -> bool {
+        if self.current_position == 0 { self.part == Part::Blocks } else { self.peek_back(1, b'\n') }
+    }
+
+    fn line_at(&self, pos: usize) -> &'a str {
+        let rest = &self.input[pos.min(self.input_len)..];
+        let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+        self.slice(pos, pos + end)
+    }
+
+    fn slice(&self, from: usize, to: usize) -> &'a str {
+        self.text.get(from..to).unwrap_or("")
+    }
+
+    fn byte(&self, n: usize) -> Option<u8> {
+        self.input.get(self.current_position + n).copied()
+    }
+
+    fn starts(&self, s: &str) -> bool {
+        self.input[self.current_position.min(self.input_len)..].starts_with(s.as_bytes())
+    }
+
+    fn go_to(&mut self, pos: usize) {
+        while self.current_position < pos && !self.at_end() {
+            self.advance();
+        }
+    }
+
+    /// `t`, written as what was read since `start`
+    fn written(&self, t: Tree, start: usize) -> Tree {
+        Tree::Source(Box::new(t), self.slice(start, self.current_position.min(self.input_len)).to_string())
+    }
+
+    /// is the line before the current one empty, or a heading?
+    fn after_blank(&self) -> bool {
+        let Some(end) = self.current_position.checked_sub(1) else { return true };
+        let start = memchr::memrchr(b'\n', &self.input[..end]).map_or(0, |i| i + 1);
+        start == end || self.input[start] == b'#'
+    }
+
+    /// parses a text of its own with this parser's definitions; it starts
+    /// at `line` and `col`, and every line of it `pad` further in
+    fn sub(&mut self, text: &str, part: Part, line: usize, col: usize, pad: usize) -> Tree {
+        if text.is_empty() {
+            return empty();
+        }
+        if self.depth + 1 >= MAX_DEPTH {
+            self.warn(format!("nesting deeper than {MAX_DEPTH} levels, rest taken as text"));
+            return lit(text);
+        }
+        let mut p = Parser::new(text);
+        p.defs = self.defs.clone();
+        p.depth = self.depth + 1;
+        p.part = part;
+        p.in_note = self.in_note || part == Part::Note;
+        let t = p.parse_complete_until(b"");
+        for mut d in p.diagnostics {
+            d.col += pad + if d.line == 1 { col } else { 0 };
+            d.line += line - 1;
+            self.diagnostics.push(d);
+        }
+        t
+    }
+
+    /// the text of a heading: its marks count, if it has any
+    pub(super) fn heading_text(&mut self, text: &str, line: usize, col: usize) -> Tree {
+        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~']) {
+            self.sub(text, Part::Inline, line, col, 0)
+        } else {
+            lit(text)
+        }
+    }
+
+    /// a block that starts on this line and is not one of mato's own
+    pub(super) fn parse_line_start(&mut self) -> Option<Tree> {
+        let start = self.current_position;
+        let line = self.line_at(start);
+        let c = *line.as_bytes().first()?;
+        let eol = start + line.len();
+        if matches!(c, b'*' | b'-' | b'_') && is_rule(line) && !self.is_meta_data_block() {
+            self.go_to(eol + 1);
+            return Some(self.written(Tree::Rule, start));
+        }
+        match c {
+            b'>' if is_quote(line) => return Some(self.parse_quotation()),
+            b'~' if line.starts_with("~~~") => return Some(self.parse_tilde_fence()),
+            b'[' => {
+                if let Some(d) = definition(self.slice(start, self.para_end())) {
+                    return Some(self.parse_unseen(start + d.len));
+                }
+            }
+            b'<' if line.starts_with("<!--") => {
+                let end = self.comment_end();
+                if let Some(end) = end.filter(|&e| self.line_at(e).trim().is_empty()) {
+                    return Some(self.parse_unseen(end));
+                }
+            }
+            _ => {}
+        }
+        if let Some(m) = marker(line) {
+            if self.opens_list(&m) {
+                return Some(self.parse_list(0));
+            }
+        }
+        // what the next line makes of this one
+        let next = self.line_at((eol + 1).min(self.input_len));
+        if !matches!(next.trim_start().bytes().next(), Some(b'|' | b':' | b'-' | b'=')) {
+            return None;
+        }
+        if starts_table(line, next) {
+            return Some(self.parse_table());
+        }
+        let level = underline(next)?;
+        if !self.after_blank() || matches!(c, b'#' | b' ' | b'%' | b'`') || marker(line).is_some() || self.is_meta_data_block_at(eol + 1) {
+            return None;
+        }
+        let text = self.heading_text(line.trim(), self.current_line, 0);
+        self.go_to(eol + 1 + next.len());
+        let h = self.written(heading(text, level, ""), start);
+        Some(if self.at_end() { h } else { h.cat(Tree::VSpace()) })
+    }
+
+    /// up to `end`: a comment, or a definition, which leaves nothing where
+    /// it stands. The blank lines after one between paragraphs go with it.
+    fn parse_unseen(&mut self, end: usize) -> Tree {
+        let start = self.current_position;
+        let alone = self.after_blank();
+        self.go_to(end);
+        if alone {
+            while !self.at_end() && self.current_char == b'\n' {
+                self.advance();
+                if let Some(d) = definition(self.slice(self.current_position, self.para_end())) {
+                    self.go_to(self.current_position + d.len);
+                }
+            }
+        }
+        self.written(empty(), start)
+    }
+
+    fn para_end(&self) -> usize {
+        self.ahead.para_end(self.current_position, self.input_len)
+    }
+
+    fn parse_quotation(&mut self) -> Tree {
+        let (start, line_no) = (self.current_position, self.current_line);
+        let mut text = String::new();
+        while !self.at_end() {
+            let line = self.line_at(self.current_position);
+            if !is_quote(line) {
+                break;
+            }
+            let inner = &line[1..];
+            text.push_str(inner.strip_prefix(' ').unwrap_or(inner));
+            text.push('\n');
+            self.go_to(self.current_position + line.len() + 1);
+        }
+        let body = self.sub(text.trim_end_matches('\n'), Part::Blocks, line_no, 0, 2);
+        self.written(Tree::BlockQuote(Box::new(body)), start)
+    }
+
+    fn parse_tilde_fence(&mut self) -> Tree {
+        let start = self.current_position;
+        let first = self.line_at(start);
+        let kind = first.trim_start_matches('~').trim();
+        self.go_to(start + first.len() + 1);
+        let body = self.current_position.min(self.input_len);
+        let mut end = body;
+        while !self.at_end() {
+            let line = self.line_at(self.current_position);
+            if line.starts_with("~~~") {
+                self.go_to(self.current_position + line.len());
+                break;
+            }
+            self.go_to(self.current_position + line.len() + 1);
+            end = self.current_position.min(self.input_len);
+        }
+        let kind = if kind.is_empty() { empty() } else { lit(kind) };
+        let code = Tree::CodeBlock(Box::new(kind), Box::new(prelit(self.slice(body, end))));
+        self.written(code, start)
+    }
+
+    fn parse_table(&mut self) -> Tree {
+        let start = self.current_position;
+        let mut align = Vec::new();
+        let mut rows = Vec::new();
+        let mut n = 0;
+        while !self.at_end() {
+            let line = self.line_at(self.current_position);
+            if line.trim().is_empty() || !line.contains('|') {
+                break;
+            }
+            if n == 1 {
+                align = delimiter(line).unwrap_or_default();
+            } else {
+                let mut row = Vec::new();
+                for (at, cell) in cells(line) {
+                    let text = cell.replace("\\|", "|");
+                    let col = line[..at].chars().count();
+                    row.push(self.sub(&text, Part::Inline, self.current_line, col, 0));
+                }
+                rows.push(row);
+            }
+            n += 1;
+            self.go_to(self.current_position + line.len() + 1);
+        }
+        for row in &mut rows {
+            row.truncate(align.len());
+            row.resize_with(align.len(), empty);
+        }
+        self.written(Tree::Table(Box::new(Table { align, rows })), start)
+    }
+
+    // ---- lists ----
+
+    /// does a list start with this marker, or is it text? A line that
+    /// happens to start with a number ("in\n2008. Then") goes on with its
+    /// paragraph, unless it is the 1 of several.
+    fn opens_list(&self, m: &Marker) -> bool {
+        if m.indent > 3 {
+            return false;
+        }
+        if m.indent == 0 && !m.ordered() || self.after_blank() {
+            return true;
+        }
+        m.ordered()
+            && m.number == 1
+            && self
+                .slice(self.current_position, self.para_end())
+                .split('\n')
+                .skip(1)
+                .filter_map(marker)
+                .any(|o| o.kind == m.kind && o.number <= 2 && o.indent == m.indent)
+    }
+
+    /// the list whose first item starts on this line
+    pub(super) fn parse_list(&mut self, level: u8) -> Tree {
+        let Some(first) = marker(self.line_at(self.current_position)) else { return empty() };
+        let mut items = empty();
+        let mut fresh = true;
+        while !self.at_end() {
+            let here = marker(self.line_at(self.current_position));
+            let Some(m) = here else {
+                // a blank line between numbered items: still one list
+                let next = self.line_at((self.current_position + 1).min(self.input_len));
+                if first.ordered() && self.current_char == b'\n' && marker(next).is_some_and(|m| (m.indent, m.kind) == (first.indent, first.kind)) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            };
+            if !fresh && m.indent >= first.indent + 2 && level < 60 {
+                items = items.cat(self.parse_list(level + 1));
+                continue;
+            }
+            if m.indent < first.indent || m.kind != first.kind || (m.indent == 0 && is_rule(self.line_at(self.current_position))) {
+                break;
+            }
+            items = items.cat(self.parse_item(&m, level));
+            fresh = false;
+        }
+        if fresh {
+            // a rule that got here: text
+            let line = self.line_at(self.current_position);
+            self.go_to(self.current_position + line.len());
+            return lit(line);
+        }
+        let items = Box::new(items);
+        if first.ordered() { Tree::OrderedList(items, level, first.number) } else { Tree::List(items, level) }
+    }
+
+    fn parse_item(&mut self, m: &Marker, level: u8) -> Tree {
+        self.go_to(self.current_position + m.len);
+        let mut item = empty();
+        for (mark, done) in [("[ ] ", false), ("[x] ", true), ("[X] ", true)] {
+            if self.starts(mark) {
+                self.go_to(self.current_position + 4);
+                item = Tree::Checkbox(done);
+                break;
+            }
+        }
+        let dedent = std::mem::replace(&mut self.dedent, m.len);
+        let content = " ".repeat(m.indent + 2);
+        loop {
+            let text = self.parse_complete_until(b"\n");
+            item = item.cat(text);
+            let spaces = self.current_char == b'\n' && self.peek_back(1, b' ') && self.peek_back(2, b' ');
+            let hard = std::mem::take(&mut self.hard_break) || spaces;
+            if !self.at_end() {
+                self.consume(b'\n');
+            }
+            let line = self.line_at(self.current_position);
+            if self.at_end() || !line.starts_with(&content) || marker(line).is_some() {
+                break;
+            }
+            // the text under the marker's, however far in
+            let skip = if m.ordered() { line.len() - line.trim_start().len() } else { content.len() };
+            self.go_to(self.current_position + skip);
+            item = item.cat(if hard { Tree::HardBreak } else { lit("\n") });
+        }
+        self.dedent = dedent;
+        Tree::ListItem(Box::new(item), level)
+    }
+
+    /// a code block's lines without the indent of the list item it is in
+    pub(super) fn dedented(&self, code: Tree) -> Tree {
+        let mut src = String::new();
+        for p in code.cat_parts() {
+            if let Tree::PreformattedLiteral(s) = p {
+                src.push_str(s);
+            }
+        }
+        let lines: Vec<&str> = src
+            .split('\n')
+            .map(|l| {
+                let n = l.bytes().take(self.dedent).take_while(|c| *c == b' ').count();
+                &l[n..]
+            })
+            .collect();
+        prelit(&lines.join("\n"))
+    }
+
+    // ---- within a line ----
+
+    /// where `mark` comes next in this paragraph, `offset` further on
+    fn closer(&self, offset: usize, mark: &str) -> Option<usize> {
+        let from = self.current_position + offset;
+        let end = self.para_end();
+        if from >= end {
+            return None;
+        }
+        memchr::memmem::find(&self.input[from..end], mark.as_bytes()).map(|i| from + i).filter(|&i| i > from)
+    }
+
+    /// `mark`text`mark` starting here: where it ends
+    fn delimited(&self, mark: &str) -> Option<usize> {
+        let n = mark.len();
+        let open = self.starts(mark) && self.byte(n).is_some_and(|c| !c.is_ascii_whitespace() && c != mark.as_bytes()[0]);
+        if !open {
+            return None;
+        }
+        self.closer(n, mark).filter(|&e| !self.input[e - 1].is_ascii_whitespace())
+    }
+
+    fn parse_delimited(&mut self, mark: &str, wrap: fn(Box<Tree>) -> Tree, link: bool) -> Option<Tree> {
+        let end = self.delimited(mark)?;
+        let n = mark.len();
+        let text = self.slice(self.current_position + n, end);
+        let part = if link { Part::LinkText } else { Part::Inline };
+        let body = self.sub(text, part, self.current_line, self.current_col + n, 0);
+        self.go_to(end + n);
+        Some(wrap(Box::new(body)))
+    }
+
+    /// a backslash that takes the meaning of the mark after it. The other
+    /// characters are for [`escapes`].
+    fn escapes_mark(&self) -> bool {
+        match self.byte(1) {
+            Some(b'[') => self.named_sign().is_none(),
+            Some(b'*' | b'_' | b'#' | b'"' | b'^' | b'>' | b'`' | b'!' | b'<' | b'|') => true,
+            _ => false,
+        }
+    }
+
+    /// `\\[bu]`, a sign or a glyph by its name: where it ends
+    fn named_sign(&self) -> Option<usize> {
+        let from = self.current_position + 2;
+        let rest = self.input.get(from..self.input_len.min(from + 32))?;
+        let end = rest.iter().position(|c| *c == b']')?;
+        let name = std::str::from_utf8(&rest[..end]).ok()?;
+        (escapes::char_of(name).is_some() || escapes::oldstyle(name).is_some() || name.ends_with(".sc")).then_some(from + end + 1)
+    }
+
+    /// a backslash at the end of a line, with more text below
+    fn breaks_line(&self) -> bool {
+        self.byte(1) == Some(b'\n') && self.byte(2).is_some_and(|c| c != b'\n')
+    }
+
+    /// does this `\`, `<` or `~` mean something here? (Running text stops
+    /// at one that does.)
+    pub(super) fn is_mark(&self) -> bool {
+        match self.current_char {
+            b'\\' => matches!(self.byte(1), Some(b'{' | b'[')) || self.escapes_mark() || self.breaks_line(),
+            b'<' => self.angle().is_some(),
+            b'~' => self.delimited("~~").is_some(),
+            _ => true,
+        }
+    }
+
+    /// where a comment that starts here ends (asked for each of a hundred
+    /// thousand unclosed ones, so not searched for in vain)
+    fn comment_end(&self) -> Option<usize> {
+        let from = self.current_position;
+        self.ahead.comment_end.filter(|&e| e >= from)?;
+        memchr::memmem::find(&self.input[from..], b"-->").map(|i| from + i + 3)
+    }
+
+    /// `<…>`: where it ends, and what it is
+    fn angle(&self) -> Option<(usize, Tree)> {
+        let from = self.current_position;
+        if self.starts("<!--") {
+            return Some((self.comment_end()?, empty()));
+        }
+        let rest = &self.input[from + 1..self.para_end().max(from + 1)];
+        let end = rest.iter().take(2000).position(|c| matches!(c, b'>' | b'<' | b'\n'))?;
+        if rest[end] != b'>' {
+            return None;
+        }
+        let s = std::str::from_utf8(&rest[..end]).ok()?;
+        let end = from + end + 2;
+        if matches!(s, "br" | "br/" | "br /") {
+            return Some((end, Tree::HardBreak));
+        }
+        if s.contains(char::is_whitespace) {
+            return None;
+        }
+        let scheme = s.split_once(':').is_some_and(|(a, b)| a.len() > 1 && a.bytes().all(|c| c.is_ascii_alphanumeric()) && !b.is_empty());
+        let mail = s.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.'));
+        let url = if scheme {
+            s.to_string()
+        } else if mail {
+            format!("mailto:{s}")
+        } else {
+            return None;
+        };
+        Some((end, hyperref(address(s), address(&url))))
+    }
+
+    /// a bare `https://…` at `pos`: where it ends
+    fn url_end(&self, pos: usize) -> Option<usize> {
+        // no address is longer than browsers take
+        const LONGEST: usize = 2000;
+        let rest = &self.input[pos..self.input_len.min(pos + LONGEST)];
+        let scheme = ["https://", "http://"].into_iter().find(|s| rest.starts_with(s.as_bytes()))?.len();
+        if pos > 0 && self.input[pos - 1].is_ascii_alphanumeric() {
+            return None;
+        }
+        let n = rest.iter().position(|c| c.is_ascii_whitespace() || matches!(c, b'<' | b'>' | b'"' | b'`' | b']' | b'|' | b'\\' | b'{' | b'}'));
+        let mut n = match n {
+            Some(n) => n,
+            None if rest.len() == LONGEST => return None,
+            None => rest.len(),
+        };
+        // punctuation after it is the sentence's
+        let count = |c: u8| rest[..n].iter().filter(|b| **b == c).count();
+        let (opened, mut closed) = (count(b'('), count(b')'));
+        while n > scheme {
+            match rest[n - 1] {
+                b'.' | b',' | b':' | b';' | b'!' | b'?' | b'\'' | b'*' | b'_' | b'~' => n -= 1,
+                b')' if closed > opened => {
+                    n -= 1;
+                    closed -= 1;
+                }
+                _ => break,
+            }
+        }
+        (n > scheme).then_some(pos + n)
+    }
+
+    /// running text from `start` to here stops before a bare address
+    pub(super) fn stop_before_url(&mut self, start: usize) {
+        if self.part == Part::LinkText || self.in_link {
+            return;
+        }
+        let end = self.current_position.min(self.input_len);
+        let mut from = start + 1;
+        while from < end {
+            let Some(i) = memchr::memmem::find(&self.input[from..end], b"http") else { return };
+            let at = from + i;
+            if self.url_end(at).is_some() {
+                // (there is no line end in running text)
+                self.current_col -= self.slice(at, end).chars().count();
+                self.current_position = at;
+                self.current_char = b'h';
+                return;
+            }
+            from = at + 4;
+        }
+    }
+
+    /// `[^note]`, `[text][name]`, `[name]`, where the name is defined
+    fn parse_reference(&mut self) -> Option<Tree> {
+        let start = self.current_position;
+        if !self.closes_from(1, b']') {
+            return None;
+        }
+        let end = self.closer(1, "]")?;
+        let text = self.slice(start + 1, end);
+        if let Some(name) = text.strip_prefix('^') {
+            if self.in_note || name.is_empty() {
+                return None;
+            }
+            let defs = self.defs.clone();
+            let Some((body, line)) = defs.notes.get(&key(name)) else {
+                self.warn(format!("no note '[^{name}]:', taken as text"));
+                return None;
+            };
+            let body = self.sub(body, Part::Note, *line, 0, 0);
+            self.go_to(end + 1);
+            return Some(self.written(footnote(body), start));
+        }
+        if self.defs.links.is_empty() {
+            return None;
+        }
+        let (name, after) = match self.input.get(end + 1) {
+            Some(b'(') => return None,
+            Some(b'[') => {
+                let close = memchr::memchr(b']', &self.input[end + 2..self.para_end().max(end + 2)])? + end + 2;
+                let name = self.slice(end + 2, close);
+                (if name.trim().is_empty() { text } else { name }, close + 1)
+            }
+            _ => (text, end + 1),
+        };
+        let url = address(self.defs.links.get(&key(name))?);
+        let text = self.sub(text, Part::LinkText, self.current_line, self.current_col + 1, 0);
+        self.go_to(after);
+        Some(self.written(hyperref(text, url), start))
+    }
+
+    /// a mark within a line that mato's own do not cover; `link`: this is
+    /// the text of a link, which holds no other
+    pub(super) fn parse_inline(&mut self, break_chars: &[u8], link: bool) -> Option<Tree> {
+        let start = self.current_position;
+        let link = link || self.part == Part::LinkText;
+        match self.current_char {
+            b'\\' if self.breaks_line() => {
+                self.advance();
+                if break_chars.contains(&b'\n') {
+                    // the list item goes on after the line end
+                    self.hard_break = true;
+                    return Some(empty());
+                }
+                self.advance();
+                Some(Tree::HardBreak)
+            }
+            b'\\' if self.byte(1) == Some(b'[') && self.named_sign().is_some() => {
+                self.go_to(self.named_sign()?);
+                Some(lit(self.slice(start, self.current_position)))
+            }
+            b'\\' if self.escapes_mark() => {
+                self.advance();
+                let c = self.current_char as char;
+                self.advance();
+                Some(self.written(Tree::EscapeLit(c.to_string()), start))
+            }
+            b'\n' if !self.line_start() && self.peek_back(1, b' ') && self.peek_back(2, b' ') && self.byte(1).is_some_and(|c| c != b'\n') => {
+                self.advance();
+                Some(Tree::HardBreak)
+            }
+            b'*' => self.parse_delimited("***", Tree::BoldItalic, link),
+            b'_' => {
+                let letter = |c: Option<u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c >= 0x80);
+                // snake_case
+                if letter(start.checked_sub(1).map(|i| self.input[i])) && letter(self.byte(1)) {
+                    self.advance();
+                    return Some(lit("_"));
+                }
+                self.parse_delimited("__", Tree::Bold, link)
+            }
+            b'~' => self.parse_delimited("~~", Tree::Strike, link),
+            b'&' => {
+                let name = self.input[start + 1..].iter().take(12).position(|c| *c == b';')?;
+                let c = entity(self.slice(start + 1, start + 1 + name))?;
+                self.go_to(start + name + 2);
+                Some(self.written(Tree::EscapeLit(c.to_string()), start))
+            }
+            b'<' => {
+                let (end, t) = self.angle()?;
+                if link && matches!(t, Tree::HyperRef(..)) {
+                    return None;
+                }
+                self.go_to(end);
+                Some(self.written(t, start))
+            }
+            b'h' if !link => {
+                let end = self.url_end(start)?;
+                let url = self.slice(start, end);
+                self.go_to(end);
+                Some(self.written(hyperref(address(url), address(url)), start))
+            }
+            b'[' if !link => self.parse_reference(),
+            // ``code with a ` in it``
+            b'`' if self.starts("``") && self.byte(2) != Some(b'`') => {
+                let end = self.closer(2, "``")?;
+                let code = self.slice(start + 2, end);
+                let inner = code.strip_prefix(' ').and_then(|c| c.strip_suffix(' ')).filter(|c| !c.is_empty()).unwrap_or(code);
+                self.go_to(end + 2);
+                Some(self.written(Tree::InlineCode(Box::new(lit(inner))), start))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::Parser;
+    use crate::render::markdown;
+    use crate::Render;
+
+    /// the tree without the sources and the Cats
+    fn ast(s: &str) -> String {
+        let (t, d) = Parser::parse_with_diagnostics(s);
+        assert!(d.is_empty(), "{s:?}: {d:?}");
+        let t = format!("{:?}", t.resolve());
+        t.strip_prefix("Document(").and_then(|t| t.strip_suffix(')')).unwrap().replace("Literal", "L")
+    }
+    fn has(s: &str, parts: &[&str]) {
+        let t = ast(s);
+        for p in parts {
+            assert!(t.contains(p), "{s:?}: no {p} in\n{t}");
+        }
+    }
+    fn hasnt(s: &str, part: &str) {
+        let t = format!("{:?}", Parser::parse(s));
+        assert!(!t.contains(part), "{s:?}: {part} in\n{t}");
+    }
+
+    #[test]
+    fn numbered_lists() {
+        has("1. a\n2. b\n", &["OrderedList(", "ListItem(Cat(Empty, L(\"a\")), 0)", "0, 1)"]);
+        has("x\n\n3) a\n", &["OrderedList(", "0, 3)"]);
+        // blank lines between: one list
+        assert_eq!(ast("1. a\n\n1. b\n").matches("OrderedList").count(), 1);
+        // in a paragraph only the 1 of several
+        has("x\n1. a\n2. b", &["OrderedList("]);
+        hasnt("born in\n2008. Then", "OrderedList");
+        hasnt("on the\n1. of May", "OrderedList");
+        // one kind in the other
+        has("1. a\n   - b\n     1. c\n2. d", &["OrderedList(", "List(", "ListItem(Cat(Empty, L(\"c\")), 2)"]);
+        has("- a\n    - far in", &["ListItem(Cat(Empty, L(\"far in\")), 1)"]);
+        has("- [ ] a\n- [x] b", &["Checkbox(false)", "Checkbox(true)"]);
+        has("- a\n+ b", &["List("]);
+    }
+
+    #[test]
+    fn code_in_a_list() {
+        has("1. a\n   ```\n   x\n     y\n   ```\n2. b", &["PreformattedL(\"x\\n  y\\n\")", "L(\"b\")"]);
+    }
+
+    #[test]
+    fn quotations() {
+        has("> a\n> b\n>\n> - c\n\nd", &["BlockQuote(", "Paragraph", "List("]);
+        has("> a\n> > b", &["BlockQuote(Cat(Cat(L(\"a\"), LineBreak), BlockQuote(L(\"b\"))))"]);
+        hasnt("x\n>(a note) y", "BlockQuote");
+        hasnt(">>(m)\nx", "BlockQuote");
+    }
+
+    #[test]
+    fn a_problem_in_a_part_has_its_place() {
+        let (_, d) = Parser::parse_with_diagnostics("x\n\n> a\n> b _c\n");
+        assert_eq!((d[0].line, d[0].col), (4, 5), "{d:?}");
+        let (_, d) = Parser::parse_with_diagnostics("a | b\n--|--\nx | _y\n");
+        assert_eq!((d[0].line, d[0].col), (3, 5), "{d:?}");
+    }
+
+    #[test]
+    fn tables() {
+        has("| a | b |\n|:-:|--:|\n| 1 | x \\| y |\n| 2 |\n\nz", &["align: [Center, Right]", "L(\"x | y\")", "[L(\"2\"), Empty]", "L(\"z\")"]);
+        has("a | b\n---|---\n# | - x", &["Table", "L(\"#\")"]);
+        hasnt("a | b\nc | d", "Table");
+        hasnt("| a | b |\n|---|", "Table");
+    }
+
+    #[test]
+    fn rules_and_headings() {
+        for r in ["***", "---", "___", "* * *", "-----"] {
+            has(&format!("a\n\n{r}\n\nb"), &["Rule"]);
+        }
+        has("Title\n===\n\ntext", &["Heading(L(\"Title\"), 0, \"\")", "VSpace"]);
+        has("---\ntitle: x\n---\ntext", &["MetaDataItem"]);
+        has("# a `b`", &["InlineCode(L(\"b\"))"]);
+        hasnt("issue #12", "Heading");
+    }
+
+    #[test]
+    fn within_a_line() {
+        has("~~a _b_~~ ~x", &["Strike(", "Italic(", "~x"]);
+        has("__a__ ***b***", &["Bold(L(\"a\"))", "BoldItalic(L(\"b\"))"]);
+        has("snake_case_name", &["L(\"snake\")", "L(\"_\")"]);
+        has("\\*a\\* \\_b", &["EscapeLit(\"*\")", "EscapeLit(\"_\")"]);
+        has("&copy; &#8364; &x41; &", &["EscapeLit(\"\u{a9}\")", "EscapeLit(\"\u{20ac}\")", "x41;"]);
+        has("``a ` b``", &["InlineCode(L(\"a ` b\"))"]);
+        // mato's own escapes stay
+        has("\\[bu] \\%x \\(en \\[x]", &["L(\"\\\\[bu]\")", "\\\\%x \\\\(en", "EscapeLit(\"[\")"]);
+        has("a\\\nb  \nc", &["L(\"a\"), HardBreak), L(\"b  \")), HardBreak), L(\"c\")"]);
+        has("a<br>b", &["HardBreak"]);
+        hasnt("a  \n\nb", "HardBreak");
+        has("- a\\\n  b\n- c", &["HardBreak), L(\"b\")", "L(\"c\")"]);
+        has("a <!-- b --> c", &["L(\"a \")", "L(\" c\")"]);
+        hasnt("a < b and <b>", "HyperRef");
+    }
+
+    #[test]
+    fn addresses() {
+        has("<https://a.b/c>, (see https://a.b/(x)).", &["HyperRef(L(\"https://a.b/c\"), L(\"https://a.b/c\"))", "HyperRef(L(\"https://a.b/(x)\")", "L(\").\")"]);
+        has("<me@a.b>", &["L(\"mailto:me@a.b\")"]);
+        assert_eq!(ast("[https://a.b](https://a.b)").matches("HyperRef").count(), 1);
+        has("[a](https://a.b \"T\")", &["HyperRef(L(\"a\"), L(\"https://a.b\"))"]);
+    }
+
+    #[test]
+    fn defined_elsewhere() {
+        has("[a][X] [x] [b] n[^1]\n\n[x]: <u.html> 'T'\n[^1]: a\n  _b_\n\nend", &["HyperRef(L(\"a\"), L(\"u.html\"))", "HyperRef(L(\"x\")", "L(\"b\")", "Footnote(", "Italic(", "L(\"end\")"]);
+        // a note that names itself
+        has("a[^1]\n\n[^1]: x", &["Footnote(L(\"x\"))"]);
+        let _ = Parser::parse("a[^1]\n\n[^1]: x [^1][^1]");
+        hasnt("[note]: these are words", "Source");
+        let (_, d) = Parser::parse_with_diagnostics("a[^2]");
+        assert_eq!(d.len(), 1);
+    }
+
+    #[test]
+    fn mato_fmt_keeps_them_as_written() {
+        let fmt = |s: &str| markdown::Renderer::new().render(Parser::parse(s));
+        for s in [
+            "a [b][c] &copy; \\* <https://a.b> <br> n[^1]\n\n[c]: u.html \"T\"\n[^1]: note",
+            "| a | b |\n|---|--:|\n| 1 | 2 |\n\nx",
+            "> a\n> b\n>\n> c\n\nx",
+            "Title\n=====\n\nx",
+            "~~~sh\na  \n  b\n~~~\n\nx",
+            "1. a\n2. b\n   - c\n     1. d\n3. e\n\nx",
+            "- [ ] a\n- [x] b\n\n***\n\n<!-- c\nd -->\n\n~~x~~",
+            "a\\\nb",
+        ] {
+            assert_eq!(fmt(s), s);
+        }
+        // a numbered list counts on
+        assert_eq!(fmt("1. a\n1. b"), "1. a\n2. b");
+        assert_eq!(fmt("a  \nb"), "a\\\nb");
+        assert_eq!(fmt("1. a\n   ```\n   x\n     y\n   ```\n2. b"), "1. a\n   ```\n   x\n     y\n   ```\n2. b");
+    }
+}

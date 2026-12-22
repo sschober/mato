@@ -22,6 +22,10 @@ impl ImageConverter<'_> {
         match exp {
             Tree::Document(be) => Tree::Document(Box::new(self.walk(*be))),
             chain @ Tree::Cat(..) => chain.map_cat_parts(|p| self.walk(p)),
+            Tree::List(b, l) => Tree::List(Box::new(self.walk(*b)), l),
+            Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
+            Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
+            Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(self.walk(*b))),
             Tree::Image(caption, path, size_spec) => self.resolve_path(*caption, *path, *size_spec),
             _ => exp,
         }
@@ -41,7 +45,14 @@ impl ImageConverter<'_> {
                         .to_string();
                 }
                 m_dbg!("resolved path: {}", resolved_path);
-                let resolved_path = self.convert_svg_if_needed(&resolved_path);
+                let resolved_path = if crate::raster::is_raster(&resolved_path) {
+                    crate::raster::to_pdf(&resolved_path).unwrap_or_else(|e| {
+                        eprintln!("mato: image {resolved_path}: {e}");
+                        resolved_path
+                    })
+                } else {
+                    self.convert_svg_if_needed(&resolved_path)
+                };
                 lit(&resolved_path)
             }
             _ => path,

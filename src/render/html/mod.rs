@@ -9,6 +9,7 @@
 use std::fmt::Write as _;
 
 use crate::config::Config;
+use crate::syntax::Align;
 use crate::{css, escapes, locate, Render, Tree};
 
 const DEFAULT_CSS: &str = include_str!("default.css");
@@ -338,6 +339,37 @@ impl Renderer<'_> {
                 Tree::Empty() => String::new(),
                 other => format!("<li>{}</li>", self.render_inner(other)),
             },
+            Tree::OrderedList(b, _, n) => {
+                let start = if n == 1 { String::new() } else { format!(" start=\"{n}\"") };
+                format!("<ol{start}>{}</ol>", self.render_inner(*b))
+            }
+            Tree::Checkbox(done) => format!("<input type=\"checkbox\" disabled{}> ", if done { " checked" } else { "" }),
+            Tree::BlockQuote(b) => format!("<blockquote><p>{}</p></blockquote>", self.render_inner(*b)),
+            Tree::Rule => "<hr>".to_string(),
+            Tree::HardBreak => "<br>\n".to_string(),
+            Tree::Strike(b) => format!("<del>{}</del>", self.render_inner(*b)),
+            Tree::Source(b, _) => self.render_inner(*b),
+            Tree::Table(t) => {
+                let rows = t.rows.len();
+                let mut out = String::from("<table>");
+                for (i, row) in t.rows.into_iter().enumerate() {
+                    let tag = if i == 0 { "th" } else { "td" };
+                    out.push_str(["<thead><tr>", "<tbody><tr>", "<tr>"][i.min(2)]);
+                    for (cell, a) in row.into_iter().zip(&t.align) {
+                        let align = match a {
+                            Align::Left => "",
+                            Align::Center => " style=\"text-align:center\"",
+                            Align::Right => " style=\"text-align:right\"",
+                        };
+                        let _ = write!(out, "<{tag}{align}>{}</{tag}>", self.render_inner(cell));
+                    }
+                    out.push_str(if i == 0 { "</tr></thead>" } else { "</tr>" });
+                    if i > 0 && i + 1 == rows {
+                        out.push_str("</tbody>");
+                    }
+                }
+                out + "</table>"
+            }
             Tree::MetaDataBlock(b) => {
                 self.render_inner(*b);
                 String::new()

@@ -92,7 +92,9 @@ impl Walk {
             Tree::CodeBlock(kind, b) if crate::diagram::is_diagram(kind) => self.diagrams.push(crate::diagram::code_source(b)),
             Tree::Document(b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
-            | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) => self.walk(b, in_mark),
+            | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
+            | Tree::Strike(b) | Tree::Source(b, _) => self.walk(b, in_mark),
+            Tree::Table(t) => t.rows.iter().flatten().for_each(|c| self.walk(c, in_mark)),
             Tree::Cat(..) => {
                 for p in t.cat_parts() {
                     self.walk(p, in_mark);

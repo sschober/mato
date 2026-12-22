@@ -11,7 +11,7 @@ pub mod preamble;
 
 use std::rc::Rc;
 
-use crate::syntax::Tree;
+use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
 use hyph::Hyphenator;
 pub use para::{Fonts, Line, Link, PGlyph, Rgb};
@@ -348,8 +348,10 @@ struct DropCap {
 }
 
 enum Block {
-    /// `notes`: right margin notes, level with the paragraph's first line
-    Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem> },
+    /// `notes`: right margin notes, level with the paragraph's first line;
+    /// `quote`: how many quotations it is in; `joined`: it goes on after a
+    /// line break in the one above
+    Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem>, quote: i32, joined: bool },
     /// a left margin note (mato's level 3 heading), level with the next line
     LeftNote { items: Vec<Item> },
     /// `title` and `name` for the PDF bookmark
@@ -363,6 +365,9 @@ enum Block {
     Code { lines: Vec<Line> },
     /// an image, centered, with its label below
     Image(Image),
+    Table { align: Vec<Align>, rows: Vec<Vec<Vec<Item>>> },
+    /// a horizontal rule
+    Rule,
     /// `//.SP n`: n lines of space (negative: up)
     Skip(i32),
     /// `//.NEWPAGE`, `//.bp`
@@ -454,11 +459,32 @@ const LABEL_DROP: i32 = 13647;
 struct ListItem {
     text_x: i32,
     bullet_x: i32,
-    bullet: PGlyph,
+    bullet: Bullet,
+}
+
+#[derive(Clone)]
+enum Bullet {
+    /// a glyph or a number
+    Line(Line),
+    /// an empty or ticked box
+    Box(bool),
+    /// none: the item goes on after a line break
+    None,
 }
 
 /// how far every list level is indented
 const LIST_SHIFT: i32 = 18 * PT;
+
+/// how far a quotation is indented on both sides
+const QUOTE_SHIFT: i32 = 18 * PT;
+
+/// a list being collected
+struct OpenList {
+    /// where the text of its items starts
+    text_x: i32,
+    /// a numbered list's next number, and the width of its widest
+    number: Option<(u32, i32)>,
+}
 
 /// how a document's lines came out: what tests/typography.rs holds the
 /// line breaking to
@@ -568,7 +594,9 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             }
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b)
-            | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) => stack.push(b),
+            | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
+            | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
+            Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
                 stack.push(b);
                 stack.push(a);
@@ -681,7 +709,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
         }
         Tree::EscapeLit(s) if s == "`" => out.push(InChar::Exact('`')),
         Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
-        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) => plain(b, out, color),
+        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) => plain(b, out, color),
         Tree::InlineCode(b) => match escapes::code(b) {
             Some(s) => out.extend(literal_chars(&s)),
             None => plain(b, out, color),
@@ -781,6 +809,15 @@ struct Collector<'a> {
     meta: Vec<(String, String)>,
     /// the paragraph being collected is a list item
     item: Option<ListItem>,
+    /// the lists the current item is in
+    lists: Vec<OpenList>,
+    /// how many quotations the text is in
+    quote: i32,
+    strike: bool,
+    /// the next paragraph goes on after a line break
+    joined: bool,
+    /// collects a run of items for something else (a note, a heading)
+    run: bool,
     /// the line break right after a code block belongs to it
     eat_linebreak: bool,
     /// a list or code block just ended: an empty source line after it is
@@ -814,6 +851,11 @@ impl<'a> Collector<'a> {
             link: None,
             meta: Vec::new(),
             item: None,
+            lists: Vec::new(),
+            quote: 0,
+            strike: false,
+            joined: false,
+            run: false,
             eat_linebreak: false,
             after_block: false,
             cont_text: false,
@@ -823,6 +865,7 @@ impl<'a> Collector<'a> {
     /// set `t` as a separate run of items (footnotes, margin notes)
     fn sub_items(&mut self, t: &Tree, face: Face, size: i32, prefix: Vec<Item>, hyph_min: (usize, usize)) -> Vec<Item> {
         let mut sub = Collector::new(self.r);
+        sub.run = true;
         let mut pb = self.r.para_builder();
         pb.hyph_min = hyph_min;
         pb.push_items(prefix);
@@ -992,11 +1035,20 @@ impl<'a> Collector<'a> {
             let k = (width / pw).min(st.image_height.map_or(f64::MAX, |m| f64::from(m) / ph));
             Some(((pw * k).round() as i32, (ph * k).round() as i32))
         };
-        let fitted = if pts(&w).is_none() && pts(&h).is_none() { fit() } else { None };
+        // a photo as wide as it is at 144 dpi, or as the line
+        let photo = || {
+            let st = &self.r.style;
+            let (pw, ph) = crate::pdf::picture_size(&file).filter(|_| file.ends_with(crate::raster::SUFFIX))?;
+            let width = f64::from(st.line_length()).min(pw * f64::from(PT) / 2.0);
+            let high = f64::from(st.leading * st.lines_per_page()) * 0.6;
+            let k = (width / pw).min(high / ph);
+            Some(((pw * k).round() as i32, (ph * k).round() as i32))
+        };
+        let fitted = if pts(&w).is_none() && pts(&h).is_none() { fit().or_else(photo) } else { None };
         let shrinks = fitted.is_some();
         let (w, h) = fitted.unwrap_or((pts(&w).unwrap_or(100 * PT), pts(&h).unwrap_or(100 * PT)));
         let path = if !file.to_lowercase().ends_with(".pdf") {
-            self.warnings.push(format!("image {file}: only PDF and SVG can be embedded, space left empty"));
+            self.warnings.push(format!("image {file}: only PDF, SVG, PNG and JPEG can be embedded, space left empty"));
             None
         } else {
             match std::fs::canonicalize(&file) {
@@ -1022,9 +1074,11 @@ impl<'a> Collector<'a> {
         let r = self.r;
         let color = self.color;
         let link = self.link.clone();
+        let strike = self.strike;
         let b = self.cur.get_or_insert_with(|| r.para_builder());
         b.color = color;
         b.link = link;
+        b.strike = strike;
         b
     }
 
@@ -1049,11 +1103,75 @@ impl<'a> Collector<'a> {
                 && !cont
                 && !no_indent
                 && !self.after_heading
-                && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. }));
+                && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. } | Block::Table { .. }));
             let notes = std::mem::take(&mut self.notes);
-            self.blocks.push(Block::Para { items, indent, dropcap, notes, item });
+            let joined = std::mem::take(&mut self.joined);
+            self.blocks.push(Block::Para { items, indent, dropcap, notes, item, quote: self.quote, joined });
             self.after_heading = false;
         }
+    }
+
+    /// a block of its own like a list: `was_para_break` as in `walk`
+    fn before_block(&mut self, was_para_break: bool) {
+        let text_above = self.cur.as_ref().is_some_and(|b| !b.is_empty());
+        self.end_para();
+        if was_para_break || text_above {
+            self.blocks.push(Block::Blank);
+        }
+    }
+
+    fn after_block(&mut self) {
+        self.end_para();
+        self.after_heading = false;
+        self.eat_linebreak = false;
+        self.after_block = true;
+        self.cont_text = true;
+    }
+
+    /// a table's cells, their notes numbered with the document's
+    fn table(&mut self, t: &Table, size: i32) {
+        let mut rows = Vec::new();
+        for (i, row) in t.rows.iter().enumerate() {
+            let face = if i == 0 { Face::B } else { Face::R };
+            rows.push(
+                row.iter()
+                    .map(|cell| {
+                        let mut sub = Collector::new(self.r);
+                        sub.run = true;
+                        sub.footnotes = std::mem::take(&mut self.footnotes);
+                        sub.cur = Some(self.r.para_builder());
+                        sub.walk(cell, face, size);
+                        let (items, w) = sub.cur.take().map(|b| b.finish()).unwrap_or_default();
+                        self.warnings.extend(w);
+                        self.warnings.extend(sub.warnings);
+                        self.footnotes = sub.footnotes;
+                        items
+                    })
+                    .collect(),
+            );
+        }
+        self.blocks.push(Block::Table { align: t.align.clone(), rows });
+    }
+
+    fn open_list(&mut self, b: &Tree, number: Option<u32>, size: i32) {
+        let outer = self.lists.last().map_or(0, |l| l.text_x);
+        let st = self.style(Face::R, size);
+        let space = self.r.fonts.space_width(st);
+        let line = number.map(|n| {
+            let items = b.cat_parts().iter().filter(|t| matches!(t, Tree::ListItem(..))).count() as u32;
+            let last = n.saturating_add(items.saturating_sub(1));
+            // (the figures are all as wide as each other)
+            (n, self.number(last, st).map_or(0, |l| l.width))
+        });
+        let width = match line {
+            Some((_, w)) => w,
+            None => self.r.fonts.glyph(st, &InChar::Exact('\u{2022}')).map_or(0, |g| g.w),
+        };
+        self.lists.push(OpenList { text_x: outer + LIST_SHIFT + width + space, number: line });
+    }
+
+    fn number(&self, n: u32, st: Style) -> Option<Line> {
+        self.r.plain_line(&format!("{n}.").chars().map(InChar::Char).collect::<Vec<_>>(), st)
     }
 
     fn text(&mut self, s: &str, face: Face, size: i32) {
@@ -1086,7 +1204,7 @@ impl<'a> Collector<'a> {
         if !matches!(t, Tree::Cat(..) | Tree::LineBreak() | Tree::Empty() | Tree::RightSidenote(_) | Tree::Literal(_)) {
             self.after_note = false;
         }
-        if !matches!(t, Tree::Cat(..) | Tree::Empty() | Tree::LineBreak() | Tree::Literal(_) | Tree::List(..) | Tree::ListItem(..) | Tree::CodeBlock(..)) {
+        if !matches!(t, Tree::Cat(..) | Tree::Empty() | Tree::LineBreak() | Tree::Literal(_) | Tree::List(..) | Tree::OrderedList(..) | Tree::ListItem(..) | Tree::CodeBlock(..)) {
             // only an empty line right after a list or code block is a blank line
             self.after_block = false;
             self.eat_linebreak = false;
@@ -1184,6 +1302,7 @@ impl<'a> Collector<'a> {
                 let (hface, hsize, caps, tracking) = (h.face, size + h.size, h.caps, h.tracking);
                 let mut sub = Collector::new(self.r);
                 sub.caps = caps;
+                sub.run = true;
                 sub.fam_base = self.r.heading_fam[(*level as usize).min(2)];
                 let mut pb = ParaBuilder::new(&self.r.fonts, None);
                 pb.tracking = tracking;
@@ -1315,34 +1434,91 @@ impl<'a> Collector<'a> {
                 self.after_block = true;
                 self.cont_text = true;
             }
-            Tree::List(b, level) => {
+            Tree::List(b, level) | Tree::OrderedList(b, level, _) => {
                 self.end_para();
                 if *level == 0 && was_para_break {
                     self.blocks.push(Block::Blank);
                 }
+                self.open_list(b, if let Tree::OrderedList(_, _, n) = t { Some(*n) } else { None }, size);
                 self.walk(b, face, size);
                 self.end_para();
+                self.lists.pop();
                 if *level == 0 {
-                    self.after_heading = false;
-                    self.after_block = true;
+                    self.after_block();
+                }
+            }
+            Tree::BlockQuote(b) => {
+                self.before_block(was_para_break);
+                self.quote += 1;
+                self.cont_text = true;
+                self.at_para_break = false;
+                self.walk(b, face, size);
+                self.end_para();
+                self.quote -= 1;
+                self.after_block();
+            }
+            Tree::Table(tab) => {
+                self.before_block(was_para_break);
+                self.table(tab, size);
+                self.after_block();
+            }
+            Tree::Rule => {
+                self.before_block(was_para_break);
+                self.blocks.push(Block::Rule);
+                self.after_block();
+            }
+            Tree::HardBreak => {
+                // a note or a cell has no lines of its own to end
+                if self.run || self.dropcap.is_some() {
+                    let st = self.style(face, size);
+                    self.builder().push_space(st);
+                } else if self.cur.as_ref().is_some_and(|b| !b.is_empty()) {
+                    let item = self.item.clone().map(|i| ListItem { bullet: Bullet::None, ..i });
+                    self.end_para();
+                    self.item = item;
+                    self.joined = true;
                     self.cont_text = true;
                 }
             }
-            Tree::ListItem(b, level) => {
+            Tree::Strike(b) => {
+                let outer = std::mem::replace(&mut self.strike, true);
+                self.walk(b, face, size);
+                self.strike = outer;
+                if let Some(b) = self.cur.as_mut() {
+                    b.strike = outer;
+                }
+            }
+            Tree::Checkbox(done) => {
+                if let Some(i) = self.item.as_mut() {
+                    i.bullet = Bullet::Box(*done);
+                }
+            }
+            Tree::Source(b, _) => self.walk(b, face, size),
+            Tree::ListItem(b, _) => {
                 self.end_para();
                 if matches!(**b, Tree::Empty()) {
                     return;
                 }
                 let st = self.style(Face::R, size);
-                let Some(bullet) = self.r.fonts.glyph(st, &InChar::Exact('\u{2022}')) else {
+                let space = self.r.fonts.space_width(st);
+                if self.lists.is_empty() {
+                    self.open_list(b, None, size);
+                }
+                let (text_x, number) = self.lists.last().map_or((0, None), |l| (l.text_x, l.number));
+                // the bullet at the list's indent, the text after it and
+                // a word space; numbers end where the widest does
+                let line = match number {
+                    Some((n, _)) => self.number(n, st),
+                    None => self.r.fonts.glyph(st, &InChar::Exact('\u{2022}')).map(|g| Line { x0: 0, width: g.w, glyphs: vec![(0, g)], marks: Vec::new(), actual: None, dbg: None, expand: 0 }),
+                };
+                if let Some((n, _)) = self.lists.last_mut().and_then(|l| l.number.as_mut()) {
+                    *n = n.saturating_add(1);
+                }
+                let Some(line) = line else {
                     self.warnings.push("no bullet glyph in the text font".into());
                     return;
                 };
-                // the bullet at the list's indent, the text after it and
-                // a word space
-                let step = LIST_SHIFT + bullet.w + self.r.fonts.space_width(st);
-                let bullet_x = i32::from(*level) * step + LIST_SHIFT;
-                self.item = Some(ListItem { text_x: bullet_x + bullet.w + self.r.fonts.space_width(st), bullet_x, bullet });
+                self.item = Some(ListItem { text_x, bullet_x: text_x - space - line.width, bullet: Bullet::Line(line) });
                 self.walk(b, face, size);
                 if self.cur.is_none() {
                     self.builder();
@@ -1648,7 +1824,7 @@ impl Renderer {
         for (bi, block) in blocks.iter().enumerate() {
             // a document that starts with a paragraph, a code block or an
             // image starts a line lower, one with a list does not
-            if first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Image(_)) {
+            if first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Image(_) | Block::Table { .. } | Block::Rule) {
                 p.n += 1;
             }
             match block {
@@ -1767,13 +1943,16 @@ impl Renderer {
                         }
                     }
                 }
-                Block::Para { items, indent, dropcap, notes, item } => {
+                Block::Para { items, indent, dropcap, notes, item, quote, joined } => {
+                    let inset = (quote * QUOTE_SHIFT).min(ll / 3);
+                    let full = ll;
+                    let ll = ll - inset;
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
                     // blank lines between paragraphs, but not
                     // between the items of a list, nor at the top of a page
-                    if s.para_space > 0 && !p.at_top() {
+                    if s.para_space > 0 && !p.at_top() && !joined {
                         if let Some(Block::Para { item: prev_item, .. }) = bi.checked_sub(1).and_then(|i| blocks.get(i)) {
                             if !(prev_item.is_some() && item.is_some()) {
                                 p.n += s.para_space;
@@ -1800,13 +1979,13 @@ impl Renderer {
                     // spare space of a line goes, see `Breaker::reverse`)
                     for it in items {
                         if let Item::Mark(m) = it {
-                            note_lines[*m] = breaker.break_greedy(&footnotes[*m], ll);
+                            note_lines[*m] = breaker.break_greedy(&footnotes[*m], full);
                         }
                     }
-                    let shift = item.as_ref().map_or(0, |i| i.text_x);
+                    let shift = item.as_ref().map_or(0, |i| i.text_x) + inset;
                     let (first, dc_lines) = match dropcap {
-                        Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT), dc.lines),
-                        None if *indent => ((1, s.para_indent), 0),
+                        Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT + inset), dc.lines),
+                        None if *indent => ((1, s.para_indent + inset), 0),
                         None => ((0, shift), 0),
                     };
                     breaker.trailing = items
@@ -1851,7 +2030,7 @@ impl Renderer {
                         for note in notes {
                             for l in breaker.break_ragged(note, s.note_w(false)) {
                                 y += s.mn_lead();
-                                p.margin.push((y, s.left + ll + s.note_gutter, l));
+                                p.margin.push((y, s.left + full + s.note_gutter, l));
                             }
                         }
                     }
@@ -1867,7 +2046,7 @@ impl Renderer {
                             dbg: None,
                             expand: 0,
                         };
-                        p.page().push(Mark::Line { y, x: s.left, line, color: None });
+                        p.page().push(Mark::Line { y, x: s.left + inset, line, color: None });
                     }
                     // the footnotes go to the page where the paragraph
                     // starts, even if the marker's line ends up on the next
@@ -1891,8 +2070,16 @@ impl Renderer {
                         }
                         let y = s.grid(p.n);
                         if let (0, Some(it)) = (i, item) {
-                            let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None, dbg: None, expand: 0 };
-                            p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: s.marker_color });
+                            let x = s.left + inset + it.bullet_x;
+                            match &it.bullet {
+                                Bullet::Line(line) => p.page().push(Mark::Line { y, x, line: line.clone(), color: s.marker_color }),
+                                Bullet::Box(done) => {
+                                    let side = s.size * 62 / 100;
+                                    let right = s.left + inset + it.text_x - s.size / 3;
+                                    p.page().push(self.tick_box(right - side, y - side, side, *done));
+                                }
+                                Bullet::None => {}
+                            }
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
                         p.n += 1;
@@ -1950,6 +2137,24 @@ impl Renderer {
                             p.n += 1;
                         }
                     }
+                }
+                Block::Rule => {
+                    if std::mem::take(&mut rule_space) {
+                        p.n -= 1;
+                    }
+                    if !p.fits(p.n, 0) {
+                        p.new_page();
+                    }
+                    let y = s.grid(p.n) - s.size * 3 / 10;
+                    let mark = self.bar(s.left + ll / 3, y, ll / 3, PT / 2);
+                    p.page().push(mark);
+                    p.n += 1;
+                }
+                Block::Table { align, rows } => {
+                    if std::mem::take(&mut rule_space) {
+                        p.n -= 1;
+                    }
+                    self.set_table(&mut p, &mut breaker, align, rows, footnotes);
                 }
                 Block::Image(img) => {
                     if std::mem::take(&mut rule_space) {
@@ -2093,6 +2298,145 @@ impl Renderer {
     }
 
     /// a single unbroken line of plain text
+    /// a filled bar in the text's color
+    fn bar(&self, x: i32, y: i32, w: i32, h: i32) -> Mark {
+        let shape = Shape::rect(0, 0, w, h, self.style.text_color.unwrap_or((0, 0, 0)));
+        Mark::Image { y, x, w, h, path: Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() })) }
+    }
+
+    /// a task's box with its top left corner at (x, y)
+    fn tick_box(&self, x: i32, y: i32, side: i32, done: bool) -> Mark {
+        let color = self.style.marker_color.or(self.style.text_color).unwrap_or((0, 0, 0));
+        let stroke = |width| Some(Stroke { color, width, dash: None, round: true });
+        let mut frame = Shape::rect(0, 0, side, side, color);
+        (frame.fill, frame.stroke) = (None, stroke(side / 12));
+        let mut shapes = vec![frame];
+        if done {
+            let at = |a: i32| side * a / 100;
+            shapes.push(Shape { fill: None, stroke: stroke(side / 6), path: vec![Seg::M(at(22), at(52)), Seg::L(at(43), at(74)), Seg::L(at(80), at(25))] });
+        }
+        Mark::Image { y, x, w: side, h: side, path: Pic::Drawing(Rc::new(Drawn { shapes, labels: Vec::new() })) }
+    }
+
+    /// a table on the line grid, with a rule above, below and under its
+    /// head: as wide as its text, or as the line with the wide columns
+    /// broken; the head again on every page
+    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], rows: &[Vec<Vec<Item>>], footnotes: &[Vec<Item>]) {
+        let s = &self.style;
+        let ll = s.line_length();
+        let gap = s.size * 3 / 2;
+        let cols = align.len() as i32;
+        if cols == 0 {
+            return;
+        }
+        let mut widths = vec![0; align.len()];
+        for row in rows {
+            for (w, cell) in widths.iter_mut().zip(row) {
+                *w = breaker.break_ragged(cell, 40 * ll).iter().map(|l| l.x0 + l.width).max().unwrap_or(0).max(*w);
+            }
+        }
+        // columns narrower than a fair share keep their width, the others
+        // share what is left
+        let mut left = (ll - gap * (cols - 1)).max(cols * s.size);
+        let mut open: Vec<usize> = (0..widths.len()).collect();
+        open.sort_by_key(|&i| widths[i]);
+        while let Some(&i) = open.first() {
+            let share = left / open.len() as i32;
+            // (a hair more, for the rounding of the glyphs' places)
+            widths[i] = (widths[i] + PT / 10).min(share);
+            left -= widths[i];
+            open.remove(0);
+        }
+        let total: i32 = widths.iter().sum::<i32>() + gap * (cols - 1);
+        let x0 = s.left + if s.ragged { 0 } else { ((ll - total) / 2).max(0) };
+        let set: Vec<Vec<Vec<Line>>> = rows.iter().map(|r| r.iter().zip(&widths).map(|(c, w)| breaker.break_ragged(c, *w)).collect()).collect();
+        let height = |r: &[Vec<Line>]| r.iter().map(Vec::len).max().unwrap_or(0).max(1) as i32;
+        // the head and two rows stay together
+        let need: i32 = set.iter().take(3).map(|r| height(r)).sum();
+        if !p.at_top() && !p.fits(p.n + need - 1, 0) {
+            p.new_page();
+        }
+        let below = (s.leading * 100 - s.size * 48) / 200;
+        let head = |p: &mut Pages| {
+            let y = s.grid(p.n) - s.size * 11 / 10;
+            p.page().push(self.bar(x0, y, total, PT * 4 / 5));
+        };
+        // the body a little lower, clear of the rule under the head
+        let drop = s.leading / 4;
+        let put = |p: &mut Pages, row: &[Vec<Line>], again: bool| {
+            for i in 0..height(row) as usize {
+                if !p.fits(p.n, 0) {
+                    p.new_page();
+                    if again {
+                        head(p);
+                    }
+                }
+                let y = s.grid(p.n) + if again { drop } else { 0 };
+                let mut x = x0;
+                for ((cell, w), a) in row.iter().zip(&widths).zip(align) {
+                    if let Some(l) = cell.get(i) {
+                        let free = (w - l.x0 - l.width).max(0);
+                        let shift = match a {
+                            Align::Left => 0,
+                            Align::Center => free / 2,
+                            Align::Right => free,
+                        };
+                        p.page().push(Mark::Line { y, x: x + shift, line: l.clone(), color: None });
+                    }
+                    x += w + gap;
+                }
+                p.n += 1;
+            }
+        };
+        head(p);
+        for (i, row) in set.iter().enumerate() {
+            if i > 1 && !p.fits(p.n + height(row) - 1, 0) && !p.at_top() {
+                let y = s.grid(p.n - 1) + below + drop;
+                p.page().push(self.bar(x0, y, total, PT * 4 / 5));
+                p.new_page();
+                head(p);
+                put(p, &set[0], false);
+                let y = s.grid(p.n - 1) + below + drop / 2;
+                p.page().push(self.bar(x0, y, total, PT * 2 / 5));
+            }
+            put(p, row, i > 0);
+            if i == 0 {
+                let y = s.grid(p.n - 1) + below + drop / 2;
+                p.page().push(self.bar(x0, y, total, PT * 2 / 5));
+            }
+            for m in rows[i].iter().flatten() {
+                if let Item::Mark(m) = m {
+                    let note = breaker.break_greedy(&footnotes[*m], ll);
+                    if p.fits(p.n - 1, note.len()) && p.deferred_notes.is_empty() {
+                        p.notes.extend(note);
+                    } else {
+                        p.deferred_notes.extend(note);
+                    }
+                }
+            }
+        }
+        let y = s.grid(p.n - 1) + below + if set.len() > 1 { drop } else { 0 };
+        p.page().push(self.bar(x0, y, total, PT * 4 / 5));
+    }
+
+    /// the lines through struck text
+    fn strikes(&self, marks: &mut Vec<Mark>) {
+        let mut out = Vec::new();
+        for m in marks.iter() {
+            let Mark::Line { y, x, line, .. } = m else { continue };
+            let mut open: Option<(i32, i32, i32)> = None;
+            for (gx, g) in line.glyphs.iter() {
+                match (&mut open, g.strike) {
+                    (Some(o), true) => o.1 = gx + g.w,
+                    (None, true) => open = Some((*gx, gx + g.w, g.size)),
+                    (_, false) => out.extend(open.take().map(|o| (*y, x + line.x0, o))),
+                }
+            }
+            out.extend(open.map(|o| (*y, x + line.x0, o)));
+        }
+        marks.extend(out.into_iter().map(|(y, x, (a, b, size))| self.bar(x + a, y - size * 27 / 100, b - a, size / 18)));
+    }
+
     fn plain_line(&self, text: &[InChar], st: Style) -> Option<Line> {
         let mut b = ParaBuilder::new(&self.fonts, None);
         for c in text {
@@ -2279,6 +2623,7 @@ impl Renderer {
             .into_iter()
             .enumerate()
             .map(|(pn, mut marks)| {
+                self.strikes(&mut marks);
                 let overlay = typo.as_ref().map(|t| t.draw(&marks)).unwrap_or_default();
                 let s = &self.style;
                 if !bare.contains(&pn) {

@@ -32,6 +32,7 @@ pub mod otf;
 pub mod parser;
 pub mod pdf;
 pub mod process;
+pub mod raster;
 
 pub mod render;
 pub mod styles;

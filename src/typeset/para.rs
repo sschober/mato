@@ -37,6 +37,8 @@ pub struct PGlyph {
     /// a hyphen at a point inside a compound's part, where the compound
     /// has a joint to break at instead ("Skifah-ren" for "Ski-fahren")
     pub weak: bool,
+    /// struck through
+    pub strike: bool,
     /// a typed ASCII character: such glyphs next to each other go into
     /// the PDF as one string, the others each at its own place
     pub simple: bool,
@@ -170,6 +172,7 @@ impl Fonts {
             color: None,
             link: None,
             weak: false,
+            strike: false,
             simple: false,
         }
     }
@@ -207,12 +210,15 @@ pub struct ParaBuilder<'a> {
     hyph: Option<&'a Hyphenator>,
     pub items: Vec<Item>,
     word: Vec<(InChar, Style)>,
-    /// the color and link of each letter of `word`
-    word_color: Vec<(Option<Rgb>, Option<Rc<Link>>)>,
+    /// the color and link of each letter of `word`, and whether it is
+    /// struck through
+    word_color: Vec<(Option<Rgb>, Option<Rc<Link>>, bool)>,
     /// color of the text pushed now (links)
     pub color: Option<Rgb>,
     /// the link of the text pushed now
     pub link: Option<Rc<Link>>,
+    /// the text pushed now is struck through
+    pub strike: bool,
     /// explicit hyphenation points of the current word (char indices)
     explicit: Vec<usize>,
     /// words known to be words (lower case): the document's and a word
@@ -244,7 +250,7 @@ fn breaks_after(c: &InChar) -> bool {
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, strike: false, explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -253,7 +259,7 @@ impl<'a> ParaBuilder<'a> {
             return;
         }
         self.word.push((c, st));
-        self.word_color.push((self.color, self.link.clone()));
+        self.word_color.push((self.color, self.link.clone(), self.strike));
     }
 
     pub fn push_space(&mut self, st: Style) {
@@ -376,7 +382,13 @@ impl<'a> ParaBuilder<'a> {
         // a break after `-` and the em dash only where the word may be
         // hyphenated at all, not in words with explicit \% points
         let auto_hyph = self.explicit.is_empty() && self.hyph.is_some();
-        let list: Vec<usize> = if self.explicit.is_empty() {
+        // an address breaks after its slashes and points, without a hyphen
+        let address = self.explicit.is_empty()
+            && self.word_color[0].1.is_some()
+            && self.word.windows(3).take(8).any(|w| w.iter().map(|c| &c.0).eq([':', '/', '/'].map(InChar::Char).iter()));
+        let list: Vec<usize> = if address {
+            Vec::new()
+        } else if self.explicit.is_empty() {
             let pts = self.hyphen_points();
             weak_at = pts.iter().filter(|p| p.1).map(|p| p.0).collect();
             pts.into_iter().map(|p| p.0).collect()
@@ -402,7 +414,7 @@ impl<'a> ParaBuilder<'a> {
             if i > 0 && points[i] {
                 let hy_style = word[i - 1].1;
                 let hy = self.fonts.hyphen(hy_style).map(|mut h| {
-                    (h.color, h.link) = colors[i - 1].clone();
+                    (h.color, h.link, h.strike) = colors[i - 1].clone();
                     h.weak = weak_at.contains(&i);
                     if let Some(p) = &prev {
                         h.pre_kern = self.fonts.kern(p, &h);
@@ -444,7 +456,7 @@ impl<'a> ParaBuilder<'a> {
             let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
             match glyph {
                 Some(mut g) => {
-                    (g.color, g.link) = colors[i].clone();
+                    (g.color, g.link, g.strike) = colors[i].clone();
                     if self.tracking != 0 && i > 0 {
                         self.items.push(Item::Kern(self.tracking));
                         g.track = self.tracking;
@@ -468,6 +480,10 @@ impl<'a> ParaBuilder<'a> {
                 }
             }
             i += consumed;
+            if address && i < word.len() && matches!(c, InChar::Char('/' | '.' | '-' | '_' | '?' | '&' | '=' | '#')) && !matches!(word[i].0, InChar::Char('/')) {
+                self.items.push(Item::Disc(None));
+                continue;
+            }
             // ... and only between letters (both need hyphenation codes)
             if breaks_after(c)
                 && auto_hyph
@@ -1196,7 +1212,7 @@ mod tests {
     #[test]
     fn a_very_long_word() {
         use super::*;
-        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, simple: true };
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true };
         let mut items = Vec::new();
         for letters in [2, 5_000, 2, 2, 2, 2, 2, 2, 2, 2] {
             items.extend((0..letters).map(|_| Item::G(g.clone())));

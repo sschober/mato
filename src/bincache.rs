@@ -21,7 +21,7 @@ const FORMAT: u32 = 3;
 const MAGIC: &[u8; 8] = b"MATOBIN\0";
 
 /// the cache directory, None when the cache is off
-fn dir() -> Option<PathBuf> {
+pub fn dir() -> Option<PathBuf> {
     if std::env::var_os("MATO_NO_FONT_CACHE").is_some_and(|v| v == "1") {
         return None;
     }

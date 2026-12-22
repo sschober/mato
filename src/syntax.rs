@@ -75,6 +75,34 @@ pub enum Tree {
     EnDash,
     /// a `//` line: a command to the typesetter (`//pagebreak`)
     PassThrough(String),
+    /// a numbered list: its level and first number
+    OrderedList(Box<Tree>, u8, u32),
+    /// at the start of a list item, `[x]` or `[ ]`
+    Checkbox(bool),
+    BlockQuote(Box<Tree>),
+    Table(Box<Table>),
+    /// a horizontal rule
+    Rule,
+    /// a line end that stays one
+    HardBreak,
+    Strike(Box<Tree>),
+    /// a tree and how it was written, where that is not what `mato fmt`
+    /// would write for it; [`Tree::resolve`] leaves only the tree
+    Source(Box<Tree>, String),
+}
+
+/// `rows[0]` is the head; every row has as many cells as `align`
+#[derive(Debug, Default)]
+pub struct Table {
+    pub align: Vec<Align>,
+    pub rows: Vec<Vec<Tree>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
 }
 
 impl Tree {
@@ -137,6 +165,41 @@ impl Tree {
         acc
     }
 
+    /// the trees a node holds
+    fn children_mut(&mut self) -> Vec<&mut Tree> {
+        match self {
+            Tree::Cat(a, b) | Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => vec![a, b],
+            Tree::Image(a, b, c) => vec![a, b, c],
+            Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
+            | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
+            | Tree::RightSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
+            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => vec![b],
+            Tree::Table(t) => t.rows.iter_mut().flatten().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `f` on every node, the outer ones first (in a loop, like
+    /// [`Tree::cat_parts`])
+    pub fn each(&mut self, mut f: impl FnMut(&mut Tree)) {
+        let mut stack = vec![self];
+        while let Some(t) = stack.pop() {
+            f(t);
+            stack.extend(t.children_mut());
+        }
+    }
+
+    /// what is meant instead of how it was written: no [`Tree::Source`]
+    #[must_use]
+    pub fn resolve(mut self) -> Tree {
+        self.each(|t| {
+            while let Tree::Source(inner, _) = t {
+                *t = std::mem::replace(inner, Tree::Empty());
+            }
+        });
+        self
+    }
+
     /// Drops the tree without recursing down its `Cat` chains, as the drop
     /// the compiler writes would, once per link. (Tree cannot implement
     /// Drop itself: the walkers move its parts out by matching.)
@@ -163,7 +226,12 @@ impl Tree {
                 | Tree::DocRef(_, b)
                 | Tree::List(b, _)
                 | Tree::ListItem(b, _)
+                | Tree::OrderedList(b, ..)
+                | Tree::BlockQuote(b)
+                | Tree::Strike(b)
+                | Tree::Source(b, _)
                 | Tree::MetaDataBlock(b) => stack.push(*b),
+                Tree::Table(t) => stack.extend(t.rows.into_iter().flatten()),
                 Tree::Image(a, b, c) => {
                     stack.push(*a);
                     stack.push(*b);
@@ -297,6 +365,11 @@ impl fmt::Display for Tree {
             Tree::EmDash => write!(f, "{} [label=\"---\"]", address_of(self)),
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
+            Tree::Source(t, _) => t.fmt(f),
+            Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) => {
+                write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
+            }
+            Tree::Table(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
         }
     }
 }

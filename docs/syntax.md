@@ -1,7 +1,6 @@
 # mato syntax reference
 
-mato reads a small Markdown dialect. Most of it looks like ordinary
-Markdown, and some of it is mato's own: footnotes, margin notes, drop caps,
+mato reads Markdown, with some marks of its own: footnotes, margin notes, drop caps,
 chapter marks, small caps and `//` commands. This page lists every
 construct, what it becomes in the PDF (`mato doc.md`) and, where that
 differs, in the HTML page (`mato html doc.md`). How it all looks is the
@@ -11,28 +10,20 @@ matter of the [style sheet](style.md).
 
 ## Compared with Markdown
 
-mato knows less than CommonMark or GitHub's Markdown, and a few marks mean
-something else.
+Nearly everything in GitHub's Markdown works. These marks mean something else in
+mato, or nothing:
 
 | Markdown | in mato |
 |---|---|
-| `#` to `###`, paragraphs, `-` and `*` lists (nested), fenced code blocks, `` `code` ``, `[text](url)`, `![caption](file)`, `_italic_`, `**bold**` | the same |
-| `*text*` | **bold**, not italic |
+| `*text*` | **bold**, not italic; italic is `_text_` |
 | `####` | a note in the left margin, not a heading |
-| `---` | an em dash, not a rule; at the top, meta data |
-| `1.` numbered lists, `+` lists, `- [ ]` tasks | not known: text |
-| `>` quotations | not known: text |
-| tables | not known: text |
-| `***both***`, `__bold__` | not known: `_*both*_`, `*bold*` |
-| `\*` escapes, `&copy;` entities, HTML | not known: text |
-| `<https://…>`, bare addresses, `[text][1]` | not known: text, no link |
-| two spaces or `\` at the end of a line | not known: no line break |
-| `~~struck~~`, `[^1]` footnotes | not known: text; footnotes are `^(…)` |
-| PNG and JPEG images | in the HTML page only; the PDF takes PDF and SVG |
+| a blank line and more text in a list item | the text after it is no longer in the item; code blocks and nested lists in items work |
+| code by indentation | not known: put it between lines of three backticks or `~~~` |
+| HTML | text, but for `<br>` and `<!-- comments -->` |
+| an image within a link | not known |
+| pictures | PNG, JPEG, SVG and PDF in the PDF, no web addresses |
 
-What is not known is set as it stands, without a warning.
-
-mato has instead: footnotes and margin notes where they are written, drop caps,
+mato has besides: footnotes and margin notes where they are written, drop caps,
 small caps, chapter marks, heading anchors, Pikchr diagrams and `//` commands.
 
 ## Blocks
@@ -59,6 +50,8 @@ A blank line directly before a heading starts no extra paragraph.
 | `###` | heading 3 |
 | `####` | a note in the left margin, next to the following paragraph |
 
+A line underlined with `===` or `---` (three or more) is a heading 1 or 2, too.
+
 A heading that directly follows another heading gets no extra space
 between them.
 
@@ -77,13 +70,54 @@ bookmarks shown.
   continued on an indented line
   - nested item (two more spaces)
 - second item
-* items may also start with *
 ```
 
-An item starts with `- ` or `* ` at the start of a line. Each nesting level
-adds two spaces of indentation. A line indented to the item's text level
+```
+1. first step
+2. second step
+   - with a detail
+3. third step
+
+- [x] done
+- [ ] to do
+```
+
+An item starts with `- `, `* ` or `+ `, or with a number and `.` or `)`. A list
+counts on from its first number. An item indented by two or more spaces is in
+the one above it. A line indented to the item's text level
 continues the item. Text right after a list, without a blank line, goes
 on without a first-line indent.
+
+A line within a paragraph that happens to start with a number (`2008. Then`)
+stays text: a numbered list starts after a blank line, or with `1.` and `2.`
+below each other.
+
+### Quotations
+
+```
+> Quoted text, indented on both sides.
+>
+> - it may hold lists, headings and
+> > further quotations
+```
+
+### Tables
+
+```
+| Name   | Amount | Note  |
+|:-------|-------:|:-----:|
+| Apples |     12 | fresh |
+```
+
+The line under the head says how each column is aligned: left, right or centered.
+The bars at the ends of the lines may be left out; `\|` is a bar in a cell. A
+table is as wide as its text. When that is wider than the page, the text in the
+wide columns is broken. A table that goes on on the next page repeats its head.
+
+### Rules and comments
+
+`***`, `---` or `___` on a line of its own is a short rule. `<!-- … -->` is a comment,
+which only the source has.
 
 ### Code blocks
 
@@ -94,7 +128,7 @@ fn main() {}
 ````
 
 The block ends at a line of three backticks. The type after the opening
-fence is optional. The type `pikchr` (or `pic`) draws the block as a
+fence is optional. Lines of `~~~` do the same. The type `pikchr` (or `pic`) draws the block as a
 diagram with [Pikchr](https://pikchr.org/), a language in the spirit of pic:
 centered like an image, at Pikchr's scale and at most as wide as the line,
 labels in the text font (`mono` ones in the code font), inline SVG in HTML. A block Pikchr cannot draw stays
@@ -115,9 +149,6 @@ A meta data block is a `---` line, then `key: value` lines, then a closing
 `---` line. `title` and `author` become the PDF's document properties, and
 `title` the title of the HTML page. Some styles set them on a title page. Other keys are left alone.
 
-A `---` line that is not followed by such a block is an em dash, and
-`mato lint` warns about it.
-
 ### Images
 
 ```
@@ -126,10 +157,11 @@ A `---` line that is not followed by such a block is an em dash, and
 ```
 
 The optional `|WIDTHxHEIGHT` gives the size in points (the default is
-100x100, unless the [style sheet](style.md) says otherwise). The image is centered, with the caption below it in small grey
+100x100 for drawings, and for photos their size at 144 dpi, at most the line's
+width, unless the [style sheet](style.md) says otherwise). The image is centered, with the caption below it in small grey
 italics. When it does not fit on the page, it goes to the top of the next one
-and the text after it fills the page. mato embeds PDF (the first page) and
-SVG; other formats leave the space empty, with a warning. HTML
+and the text after it fills the page. mato embeds PNG, JPEG (upright,
+as the camera noted it), SVG and PDF (the first page); other formats leave the space empty, with a warning. HTML
 uses an `<img>`, which shows whatever the browser can.
 
 ### Chapter marks
@@ -169,15 +201,22 @@ Any other command is left out, with a warning. HTML leaves all of them out, and
 | Source | Result | Notes |
 |---|---|---|
 | `_italic_` | *italic* | |
-| `*bold*` or `**bold**` | **bold** | `_*both*_` or `*_both_*` is bold italic |
+| `*bold*`, `**bold**` or `__bold__` | **bold** | `***both***` or `_*both*_` is bold italic |
+| `~~struck~~` | struck through | |
 | `{Small Caps}` | small caps | capitals stay capitals, lowercase letters become small capitals; a word of two or more capitals and no lowercase letter (`{USB}`, `{USB-C}`) becomes small capitals throughout. Needs a font with `.sc` glyphs |
-| `` `code` `` | code font | contents are not parsed; two backslashes become one |
+| `` `code` `` | code font | contents are not parsed; two backslashes become one; between double backticks it may hold a backtick |
 | `"quoted"` | typographic quotes | |
 | `--` / `---` | en dash – / em dash — | |
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
+| `word[^1]` and `[^1]: text` | footnote | the text on a line of its own anywhere; the name is not printed, notes are numbered in order |
 | `>(margin note)` | note in the right margin | a space after the closing `)` is dropped; a `\{color}` at its start colors it |
 | `%Initial` | drop cap, two lines deep | only at the start of a line; `%%I` makes it three lines deep |
 | `[text](https://…)` | link | the URL may contain balanced parentheses; a clickable PDF link in the link color |
+| `[text][name]`, `[name]` | link | with a line `[name]: https://…` anywhere |
+| `<https://…>`, `https://…`, `<me@example.com>` | link | long addresses are broken after `/` and `.` |
+| two spaces or `\` at the end of a line, `<br>` | line break | |
+| `\*` | the mark itself | for every mark; not before `(`, `%`, `~` and `-`: `\%` is where a word may be hyphenated, `\~` a space that does not break, `\-` a minus |
+| `&copy;`, `&#8364;` | ©, € | the usual names |
 | `[text](#name)` | internal link | to a heading with the anchor `/name/` |
 
 Footnotes, margin notes and chapter marks may contain other inline markup,
@@ -202,13 +241,10 @@ entry.md:12:7: warning: unclosed italic '_', taken as text
 
 - links to an `#anchor` that no heading defines
 - a `\{color}` outside a chapter mark or margin note (it only works at their start)
-- a `---` line that is not a meta data block
+- a `[^name]` without its text
 - a `%` drop cap that is not followed by a letter
 
 It exits with 1 if it found anything, and 2 if a file could not be read.
 
-There is no backslash escape. To write a markup character as text, put it
-in `code`, or rely on the rule above: an `_` or `*` without a partner in the
-same paragraph stays text, but you get a warning. Watch out for two
-underscores in one paragraph, as in `snake_case and more_words`: the text
-between them becomes italic.
+To write a markup character as text, put a backslash before it, or put it in
+`code`. An underscore within a word (`snake_case`) is text anyway.

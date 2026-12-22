@@ -69,6 +69,19 @@ impl Canonicalizer {
                     _ => Tree::Italic(self.walk(*b_exp, InFormat::Italic)),
                 },
             },
+            // numbers in lists and tables are lining figures
+            Tree::OrderedList(be, lvl, n) => Tree::OrderedList(self.walk(*be, fmt), lvl, n),
+            Tree::Table(mut t) => {
+                let orig = std::mem::replace(&mut self.replace_numerals, false);
+                for cell in t.rows.iter_mut().flatten() {
+                    let c = std::mem::replace(cell, Tree::Empty());
+                    *cell = *self.walk(c, fmt);
+                }
+                self.replace_numerals = orig;
+                Tree::Table(t)
+            }
+            Tree::BlockQuote(be) => Tree::BlockQuote(self.walk(*be, fmt)),
+            Tree::Strike(be) => Tree::Strike(self.walk(*be, fmt)),
             Tree::CodeBlock(b1, b2) => Tree::CodeBlock(b1, self.walk(*b2, fmt)),
             Tree::MetaDataBlock(b_exp) => meta_data_block(*self.walk(*b_exp, fmt)),
             Tree::ChapterMark(b_exp) => Tree::ChapterMark(self.walk(*b_exp, fmt)),
