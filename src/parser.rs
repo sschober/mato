@@ -1,12 +1,13 @@
 use crate::syntax::{
-    bold, color, empty, escape_lit, footnote, heading, hyperref, image, image_size, lit, meta_data_item, prelit, Tree,
+    color, empty, escape_lit, footnote, heading, hyperref, image, image_size, lit, meta_data_item, prelit, Tree,
 };
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::str;
 
 pub(crate) mod blocks;
+mod emphasis;
 use blocks::{Defs, Part};
 
 /// Answers to the parser's look ahead, made once per input: is an
@@ -24,6 +25,8 @@ struct Lookahead {
     closers: HashMap<i32, Vec<usize>>,
     /// the last `-->`
     comment_end: Option<usize>,
+    /// the marks of emphasis that belong together; made on first use
+    emphasis: OnceCell<emphasis::Pairs>,
 }
 
 impl std::fmt::Debug for Lookahead {
@@ -51,13 +54,18 @@ impl Lookahead {
             balance.push(b);
         }
         let comment_end = memchr::memmem::rfind(input, b"-->");
-        Lookahead { comment_end, blanks, occurs: RefCell::new(HashMap::new()), balance, closers }
+        Lookahead { emphasis: OnceCell::new(), comment_end, blanks, occurs: RefCell::new(HashMap::new()), balance, closers }
     }
 
     /// the first paragraph end at or after `from`, else the input's end
     fn para_end(&self, from: usize, len: usize) -> usize {
         let k = self.blanks.partition_point(|&k| k < from);
         self.blanks.get(k).copied().unwrap_or(len)
+    }
+
+    /// the marks of emphasis that open at `pos`: how many, and where they close
+    fn pair(&self, text: &str, pos: usize) -> Option<(usize, usize)> {
+        self.emphasis.get_or_init(|| emphasis::pairs(text)).get(&pos).copied()
     }
 
     /// is there a `c` from `from` to the end of its paragraph (the first
@@ -280,7 +288,7 @@ impl Parser<'_> {
         exp
     }
 
-    /// `_italic_` and `"quote"`: an opener without a closer in the same
+    /// `"quote"`: an opener without a closer in the same
     /// paragraph is plain text
     fn parse_symmetric(&mut self, wrap: fn(Box<Tree>) -> Tree, name: &str) -> Tree {
         let c = self.current_char;
@@ -310,24 +318,30 @@ impl Parser<'_> {
         }
     }
 
-    fn try_bold_or_lit_until(&mut self, break_chars: &[u8]) -> Tree {
-        let break_char = self.current_char;
-        self.consume(break_char); // opening quote
-        let exp = self.parse_format_until(
-            format!(
-                "{}{}",
-                break_char as char,
-                str::from_utf8(break_chars).unwrap()
-            )
-            .as_bytes(),
-        ); // body
-        if self.current_char == break_char {
-            self.consume(break_char); // ending quote
-            Tree::Bold(Box::new(exp))
-        } else {
-            // we consumed the '*', so we prepend it again
-            lit("*").cat(exp)
+    /// `*italic*`, `**bold**`, the same with `_`, or marks that are text
+    fn parse_emphasis(&mut self, break_chars: &[u8], link: bool) -> Tree {
+        let start = self.current_position;
+        let pair = self.ahead.pair(self.text, start).filter(|&(n, end)| {
+            // it ends in the note, link or caption it starts in
+            let inside = &self.input[start + n..end];
+            break_chars.iter().all(|c| match c {
+                b')' => self.balanced_close(n).is_none_or(|p| p > end),
+                b']' | b'|' | b'}' => !inside.contains(c),
+                _ => true,
+            })
+        });
+        if let Some((n, end)) = pair {
+            return self.parse_pair(n, end, link);
         }
+        let mark = self.current_char;
+        let from = self.input[..start].iter().rposition(|c| *c != mark).map_or(0, |i| i + 1);
+        let to = self.input[start..].iter().position(|c| *c != mark).map_or(self.input_len, |i| start + i);
+        if from == start && emphasis::flanks(self.text, from, to) == (true, false) {
+            let (name, n) = if to - from == 1 { ("italic", 1) } else { ("bold", 2) };
+            self.warn(format!("unclosed {name} '{}', taken as text", (mark as char).to_string().repeat(n)));
+        }
+        self.advance();
+        lit(&(mark as char).to_string())
     }
 
     /// parses something that is asymmetrically quoted, like with '(' and ')'
@@ -708,26 +722,6 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_bold(&mut self) -> Tree {
-        let double = self.peek(1, b'*');
-        if !self.closes_from(if double { 2 } else { 1 }, b'*') {
-            self.warn("unclosed bold '*', taken as text");
-            self.advance();
-            if double {
-                self.advance();
-                return lit("**");
-            }
-            return lit("*");
-        }
-        if double {
-            self.consume(b'*')
-        }
-        let res = bold(self.parse_symmetric_quoted());
-        if self.current_char == b'*' {
-            self.consume(b'*')
-        }
-        res
-    }
     fn parse_code_block(&mut self) -> Tree {
         let mut block_type = empty();
         self.consume(b'`');
@@ -794,6 +788,7 @@ impl Parser<'_> {
     }
 
     fn parse_image(&mut self) -> Tree {
+        let start = self.current_position;
         let complete = self.peek(1, b'[') && self.closes_from(2, b']') && {
             // `](` after the caption, and a closing `)`, all in one paragraph
             let rest = &self.input[self.current_position..];
@@ -820,9 +815,15 @@ impl Parser<'_> {
             }
             self.consume(b']');
             self.consume(b'(');
-            let path = self.parse_literal(b")");
+            let path = self.parse_string_until(b")");
             self.consume(b')');
-            image(caption, path, size_spec)
+            // (the title is for a web page's readers)
+            let (address, title) = blocks::split_title(path.trim_end());
+            if title.is_some() {
+                let raw = String::from_utf8_lossy(&self.input[start..self.current_position.min(self.input_len)]).into_owned();
+                return Tree::Source(Box::new(image(caption, lit(address), size_spec)), raw);
+            }
+            image(caption, lit(&path), size_spec)
         } else {
             self.consume(b'!');
             lit("!")
@@ -844,8 +845,7 @@ impl Parser<'_> {
             let expr = match self.current_char {
                 _ if more.is_some() => more.unwrap_or_else(empty),
                 b'-' => self.parse_inline_dash(),
-                b'*' => self.try_bold_or_lit_until(b"]"),
-                b'_' => self.parse_symmetric(Tree::Italic, "italic"),
+                b'*' | b'_' => self.parse_emphasis(break_chars, true),
                 b'{' => self.parse_small_caps(),
                 b'`' => self.parse_code(),
                 b'"' => self.parse_symmetric(Tree::Quote, "quote"),
@@ -957,8 +957,7 @@ impl Parser<'_> {
                 b'-' => self.parse_mdb_or_list_or_lit(),
                 b'#' if self.line_start() && self.heading_at(self.current_position) => self.parse_heading(),
                 b'*' if self.line_start() && self.peek(1, b' ') => self.parse_list(0),
-                b'*' => self.parse_bold(),
-                b'_' => self.parse_symmetric(Tree::Italic, "italic"),
+                b'*' | b'_' => self.parse_emphasis(break_chars, false),
                 b'{' => self.parse_small_caps(),
                 b'`' => self.parse_code(),
                 b'"' => self.parse_symmetric(Tree::Quote, "quote"),
@@ -1092,7 +1091,7 @@ mod tests {
         // as best-effort based on the order markers are encountered
         assert_eq!(
             parse_to_ast("*this is _wrong* nesting_"),
-            "Document(Bold(Cat(Literal(\"this is \"), Italic(Cat(Cat(Literal(\"wrong\"), Literal(\"*\")), Literal(\" nesting\"))))))"
+            "Document(Cat(Cat(Italic(Cat(Cat(Literal(\"this is \"), Literal(\"_\")), Literal(\"wrong\"))), Literal(\" nesting\")), Literal(\"_\")))"
         )
     }
 
@@ -1173,7 +1172,7 @@ mod tests {
             ("a [b](c", "Literal(\"[\")"),
             ("![b](c", "Literal(\"![\")"),
             ("a \\{red", "Literal(\"\\\\{\")"),
-            ("5 * 3", "Literal(\"*\")"),
+            ("a *b", "Literal(\"*\")"),
         ] {
             let (tree, d) = Parser::parse_with_diagnostics(src);
             let ast = format!("{tree:?}");
@@ -1490,7 +1489,7 @@ mod tests {
     #[test]
     fn bold() {
         assert_eq!(
-            parse_to_ast("*bold*"),
+            parse_to_ast("**bold**"),
             "Document(Bold(Literal(\"bold\")))"
         );
     }

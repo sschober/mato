@@ -627,6 +627,22 @@ impl<'a> Parser<'a> {
         Some(wrap(Box::new(body)))
     }
 
+    /// `n` marks around the text up to `end`
+    pub(super) fn parse_pair(&mut self, n: usize, end: usize, link: bool) -> Tree {
+        let start = self.current_position;
+        let text = self.slice(start + n, end);
+        let part = if link || self.part == Part::LinkText { Part::LinkText } else { Part::Inline };
+        let body = Box::new(self.sub(text, part, self.current_line, self.current_col + n, 0));
+        self.go_to(end + n);
+        if n == 2 {
+            return Tree::Bold(body);
+        }
+        // `_` is text within a word
+        let letter = |c: Option<&u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || *c >= 0x80);
+        let in_word = letter(start.checked_sub(1).and_then(|i| self.input.get(i))) || letter(self.input.get(end + n));
+        if in_word { self.written(Tree::Italic(body), start) } else { Tree::Italic(body) }
+    }
+
     /// a backslash that takes the meaning of the mark after it. The other
     /// characters are for [`escapes`].
     fn escapes_mark(&self) -> bool {
@@ -822,16 +838,6 @@ impl<'a> Parser<'a> {
                 self.advance();
                 Some(Tree::HardBreak)
             }
-            b'*' => self.parse_delimited("***", Tree::BoldItalic, link),
-            b'_' => {
-                let letter = |c: Option<u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c >= 0x80);
-                // snake_case
-                if letter(start.checked_sub(1).map(|i| self.input[i])) && letter(self.byte(1)) {
-                    self.advance();
-                    return Some(lit("_"));
-                }
-                self.parse_delimited("__", Tree::Bold, link)
-            }
             b'~' => self.parse_delimited("~~", Tree::Strike, link),
             b'&' => {
                 let name = self.input[start + 1..].iter().take(12).position(|c| *c == b';')?;
@@ -964,7 +970,7 @@ mod tests {
     #[test]
     fn within_a_line() {
         has("~~a _b_~~ ~x", &["Strike(", "Italic(", "~x"]);
-        has("__a__ ***b***", &["Bold(L(\"a\"))", "BoldItalic(L(\"b\"))"]);
+        has("__a__ ***b***", &["Bold(L(\"a\"))", "Italic(Bold(L(\"b\")))"]);
         has("snake_case_name", &["L(\"snake\")", "L(\"_\")"]);
         has("\\*a\\* \\_b", &["EscapeLit(\"*\")", "EscapeLit(\"_\")"]);
         has("&copy; &#8364; &x41; &", &["EscapeLit(\"\u{a9}\")", "EscapeLit(\"\u{20ac}\")", "x41;"]);

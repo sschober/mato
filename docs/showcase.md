@@ -46,8 +46,8 @@ A slash inside a heading is just a slash.
 Italic, bold, both, code, typographic quotes, en and em dashes.
 
 ```text
-Text can be _italic_, *bold*, **bold as well**, or _*bold
-italic*_. Names of programs go in `code`, set in the code font.
+Text can be _italic_, *italic as well*, **bold**, or
+***bold italic***. Names of programs go in `code`, set in the code font.
 Inside code nothing is parsed: `_not italic_`.
 
 "Straight quotes" become typographic quotes. Two hyphens make

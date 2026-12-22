@@ -420,12 +420,16 @@ impl Render for Renderer {
                 if bold_text.starts_with('\n') {
                     bold_text.remove(0);
                     self.char_index += 1;
-                    format!("\n*{bold_text}*")
+                    format!("\n**{bold_text}**")
                 } else {
-                    format!("*{bold_text}*")
+                    format!("**{bold_text}**")
                 }
             }
-            Tree::Italic(b_exp) => format!("_{}_", self.render(*b_exp)),
+            Tree::Italic(b_exp) => {
+                let text = self.render(*b_exp);
+                // `__` would be bold
+                if text.starts_with('_') || text.ends_with('_') { format!("*{text}*") } else { format!("_{text}_") }
+            }
             Tree::BoldItalic(b_exp) => format!("_**{}**_", self.render(*b_exp)),
             Tree::SmallCaps(be) => format!("{{{}}}", self.render(*be)),
             // the parser reads a backquote inside code as `\[ga]`
@@ -752,14 +756,14 @@ mod tests {
 
     #[test]
     fn bold_node() {
-        assert_eq!(render(Tree::Bold(Box::new(lit("text")))), "*text*");
+        assert_eq!(render(Tree::Bold(Box::new(lit("text")))), "**text**");
     }
 
     #[test]
     fn bold_starting_with_newline_moves_star_to_newline() {
         // If bold content starts with \n, the opening * is moved to the newline
         let exp = Tree::Bold(Box::new(Tree::LineBreak().cat(lit("text"))));
-        assert_eq!(render(exp), "\n*text*");
+        assert_eq!(render(exp), "\n**text**");
     }
 
     #[test]

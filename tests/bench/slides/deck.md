@@ -6,7 +6,7 @@ author: A. Writer
 # Warum mato?
 
 - Markdown rein, PDF raus
-- eigener Satz, *kein* TeX
+- eigener Satz, **kein** TeX
 - Stile in CSS
 
 Und ein Satz darunter.

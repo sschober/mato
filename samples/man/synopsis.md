@@ -2,4 +2,4 @@
 
 ## SYNOPSIS
 
-`matogro` [-*dhtVv*] _file_
+`matogro` [-**dhtVv**] _file_

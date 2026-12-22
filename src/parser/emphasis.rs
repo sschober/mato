@@ -1,0 +1,204 @@
+//! `*italic*`, `**bold**`, `***both***` and the same with `_`: which marks
+//! belong together, by the rules of CommonMark. A mark opens where text follows
+//! it and closes where text is before it, so `5 * 3` has none; `**a *b* c**`
+//! nests, and a `_` within a word is text.
+
+use std::collections::HashMap;
+
+use super::blocks;
+
+/// where a pair opens: how many marks (1 or 2) it has on either side, and
+/// where the closing ones start
+pub(super) type Pairs = HashMap<usize, (usize, usize)>;
+
+/// how many open runs a closing one looks back at
+const LOOK_BACK: usize = 32;
+
+/// marks that may still open a pair; `len` of `all` are left, from `start`
+struct Run {
+    mark: u8,
+    start: usize,
+    len: usize,
+    all: usize,
+    closes: bool,
+}
+
+/// may the run from `from` to `to` open, may it close?
+pub(super) fn flanks(text: &str, from: usize, to: usize) -> (bool, bool) {
+    let before = text[..from].chars().next_back().unwrap_or(' ');
+    let after = text[to..].chars().next().unwrap_or(' ');
+    let punctuation = |c: char| !c.is_alphanumeric() && !c.is_whitespace();
+    let open = !after.is_whitespace() && (!punctuation(after) || before.is_whitespace() || punctuation(before));
+    let close = !before.is_whitespace() && (!punctuation(before) || after.is_whitespace() || punctuation(after));
+    if text.as_bytes()[from] == b'_' {
+        return (open && (!close || punctuation(before)), close && (!open || punctuation(after)));
+    }
+    (open, close)
+}
+
+/// does a block of its own start with this line of a paragraph?
+fn starts_block(line: &str, in_list: bool) -> bool {
+    let l = line.trim_start();
+    let hashes = l.bytes().take_while(|c| *c == b'#').count();
+    match blocks::numbered(l) {
+        Some(_) if in_list || l.starts_with("1.") || l.starts_with("1)") => return true,
+        _ => {}
+    }
+    ["- ", "* ", "+ ", "```", "~~~"].iter().any(|m| l.starts_with(m))
+        || (1..=6).contains(&hashes) && l[hashes..].starts_with(' ')
+        || blocks::is_quote(l)
+}
+
+pub(super) fn pairs(text: &str) -> Pairs {
+    let input = text.as_bytes();
+    let mut found = Pairs::new();
+    let mut open: Vec<Run> = Vec::new();
+    let mut in_list = false;
+    let mut i = 0;
+    while i < input.len() {
+        if i == 0 || input[i - 1] == b'\n' {
+            let line = text[i..].split('\n').next().unwrap_or("");
+            if line.is_empty() {
+                in_list = false;
+                open.clear();
+            } else if starts_block(line, in_list) {
+                open.clear();
+                in_list |= blocks::numbered(line.trim_start()).is_some();
+                // the star of a list
+                let indent = line.len() - line.trim_start().len();
+                if line[indent..].starts_with("* ") {
+                    i += indent + 1;
+                    continue;
+                }
+            }
+        }
+        match input[i] {
+            b'\\' => i += 2,
+            // code holds no marks
+            b'`' => {
+                let n = input[i..].iter().take_while(|c| **c == b'`').count();
+                i = code_end(input, i + n, n).unwrap_or(i + n);
+            }
+            c @ (b'*' | b'_') => {
+                let n = input[i..].iter().take_while(|d| **d == c).count();
+                run(text, i, n, &mut open, &mut found);
+                i += n;
+            }
+            _ => i += 1,
+        }
+    }
+    found
+}
+
+/// the end of the code that `n` backticks before `from` have opened, if it
+/// closes on the same or one of the next lines of the paragraph
+fn code_end(input: &[u8], from: usize, n: usize) -> Option<usize> {
+    let mut i = from;
+    while i < input.len() {
+        if input[i] == b'\n' && input.get(i + 1) == Some(&b'\n') && n < 3 {
+            return None;
+        }
+        let m = input[i..].iter().take_while(|c| **c == b'`').count();
+        if m == n {
+            return Some(i + n);
+        }
+        i += m.max(1);
+    }
+    None
+}
+
+fn run(text: &str, start: usize, n: usize, open: &mut Vec<Run>, found: &mut Pairs) {
+    let (opens, closes) = flanks(text, start, start + n);
+    let (mut at, mut left) = (start, n);
+    let mark = text.as_bytes()[start];
+    while closes && left > 0 {
+        // a run that may do both does not close one it makes a multiple of
+        // three with: in `*a**b**c*` the `**` belong together
+        let fits = |r: &Run| r.mark == mark && !((r.closes || opens) && (r.all + n) % 3 == 0 && !(r.all % 3 == 0 && n % 3 == 0));
+        let Some(back) = open.iter().rev().take(LOOK_BACK).position(fits) else { break };
+        let k = open.len() - 1 - back;
+        open.truncate(k + 1);
+        let r = &mut open[k];
+        let m = if r.len >= 2 && left >= 2 { 2 } else { 1 };
+        r.len -= m;
+        found.insert(r.start + r.len, (m, at));
+        at += m;
+        left -= m;
+        if r.len == 0 {
+            open.pop();
+        }
+    }
+    if opens && left > 0 {
+        open.push(Run { mark, start: at, len: left, all: n, closes });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::Parser;
+    use crate::render::markdown;
+    use crate::Render;
+
+    /// the tree in short, and the number of warnings
+    fn read(s: &str) -> (String, usize) {
+        let (_, d) = Parser::parse_with_diagnostics(s);
+        let config = crate::config::Config::default();
+        let mut r: Box<dyn Render + '_> = Box::new(crate::render::html::new(&config));
+        let page = crate::transform(&mut r, &mut crate::process::code_block::CodeBlockProcessor {}, &config, s);
+        let page = page.split("<article>").nth(1).unwrap().split("</article>").next().unwrap().trim();
+        (page.trim_start_matches("<p>").trim_end_matches("</p>").trim().to_string(), d.len())
+    }
+
+    #[test]
+    fn as_on_github() {
+        for (src, html) in [
+            ("*a*", "<em>a</em>"),
+            ("**a**", "<strong>a</strong>"),
+            ("**a *b* c**", "<strong>a <em>b</em> c</strong>"),
+            ("*a **b** c*", "<em>a <strong>b</strong> c</em>"),
+            ("*a **b***", "<em>a <strong>b</strong></em>"),
+            ("**a *b***", "<strong>a <em>b</em></strong>"),
+            ("un*frei*willig", "un<em>frei</em>willig"),
+            ("*a**b**c*", "<em>a<strong>b</strong>c</em>"),
+            ("5 * 3 * 2", "5 * 3 * 2"),
+            ("_a_ __b__", "<em>a</em> <strong>b</strong>"),
+            ("_a __b__ c_", "<em>a <strong>b</strong> c</em>"),
+            ("_*a* b_", "<em><em>a</em> b</em>"),
+            ("_foo_bar_baz_", "<em>foo_bar_baz</em>"),
+            ("snake_case_name", "snake_case_name"),
+            ("a_ b _ c", "a_ b _ c"),
+            ("5 * 3*", "5 * 3*"),
+            ("*a `*` b*", "<em>a <code>*</code> b</em>"),
+            ("*a \\* b*", "<em>a * b</em>"),
+        ] {
+            assert_eq!(read(src), (html.to_string(), 0), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn unclosed() {
+        for src in ["*a", "**a", "_a", "*a\n\nb*", "*a\n- b*"] {
+            let (html, n) = read(src);
+            assert!(html.contains(['*', '_']) && !html.contains("<em>") && n >= 1, "{src:?}: {html}, {n}");
+        }
+        // the first star of two is one too many
+        assert_eq!(read("**a*").0, "*<em>a</em>");
+        // it does not reach out of a note or a link
+        assert!(!read("x^(a *b) c*").0.contains("<em>"));
+        assert!(!read("[a *b](u) c*").0.contains("<em>"));
+    }
+
+    #[test]
+    fn fmt_keeps_the_meaning() {
+        for (src, out) in [
+            ("*a*", "_a_"),
+            ("**a**", "**a**"),
+            ("***a***", "_**a**_"),
+            ("un*frei*willig", "un*frei*willig"),
+            ("_*a*_", "*_a_*"),
+        ] {
+            let once = markdown::Renderer::new().render(Parser::parse(src));
+            assert_eq!(once.trim_end(), out, "{src:?}");
+        }
+    }
+}

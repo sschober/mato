@@ -335,7 +335,8 @@ impl Renderer<'_> {
                 let url_str = self.render_inner(*url);
                 format!(
                     "<a href=\"{}\">{}</a>",
-                    escape_attr(&url_str),
+                    // (rendering has escaped the rest)
+                    url_str.replace('"', "&quot;"),
                     self.render_inner(*text)
                 )
             }
@@ -404,14 +405,14 @@ impl Renderer<'_> {
             }
             Tree::ImageSizeSpec(_, _) => String::new(), // not applied in HTML MVP -- see module doc comment
             Tree::Image(caption, path, _size) => {
-                let path_str = self.render_inner(*path);
+                let path_str = self.render_inner(*path).replace('"', "&quot;");
                 let caption_html = self.render_inner(*caption);
                 if caption_html.is_empty() {
-                    format!("<figure><img src=\"{}\" alt=\"\"></figure>", escape_attr(&path_str))
+                    format!("<figure><img src=\"{path_str}\" alt=\"\"></figure>")
                 } else {
                     format!(
                         "<figure><img src=\"{}\" alt=\"{}\"><figcaption>{}</figcaption></figure>",
-                        escape_attr(&path_str),
+                        path_str,
                         without_tags(&caption_html),
                         caption_html
                     )
@@ -750,6 +751,16 @@ mod tests {
     #[test]
     fn small_caps_escapes_become_letters() {
         assert_eq!(super::render_literal_text("\\[K.sc]\\[a.sc]p & x"), "Kap &amp; x");
+    }
+
+    #[test]
+    fn addresses_are_escaped_once() {
+        let config = crate::config::Config::default();
+        let mut r: Box<dyn crate::Render + '_> = Box::new(super::new(&config));
+        let html = crate::transform(&mut r, &mut crate::process::code_block::CodeBlockProcessor {}, &config, "[x](u?a=1&b=2) <https://v.w/?a=1&b=2> ![y](p&q.png \"T\")");
+        for part in ["href=\"u?a=1&amp;b=2\"", "href=\"https://v.w/?a=1&amp;b=2\"", "src=\"p&amp;q.png\""] {
+            assert!(html.contains(part), "{part}: {html}");
+        }
     }
 
     #[test]

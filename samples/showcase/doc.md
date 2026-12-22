@@ -5,7 +5,7 @@ This document shows all the features, we have.
 
 ### Markup
 
-_Italic text_, *fat text*, `code formatting`.
+_Italic text_, **fat text**, `code formatting`.
 
 ### Listings and Side notes
 

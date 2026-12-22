@@ -23,9 +23,9 @@ mato is the MArkdown TransfOrmer framework.
 ```mermaid
 graph LR
 md[Markdown] -- parser --> tree[Tree]
-css[style.css] -- css --> style[PageStyle]
+css[style.css] -- css --> page[PageStyle]
 tree --> ts(typeset)
-style --> ts
+page --> ts
 ts --> doc[Document] -- pdf --> PDF
 tree -- render/html --> HTML
 tree -- render/markdown --> fmt["Markdown (mato fmt)"]

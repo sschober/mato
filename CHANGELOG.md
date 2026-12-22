@@ -4,7 +4,15 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
-## Unreleased
+## 0.7.0
+
+- **`*text*` is italic**, as everywhere in Markdown; it was bold. Bold is
+  `**text**`.
+- `*` and `_` follow the rules of CommonMark: `**bold with *italics* in it**`
+  nests, `5 * 3` is no mark, and within a word only the star counts
+  (`un*frei*willig`; `snake_case` is text).
+- Web pages: an address with `&` in it was escaped twice, so the link was wrong.
+- A picture may have a title: `![caption](path "title")`.
 
 - A new README, logo and documentation site, and the
   [showcase](docs/showcase.md) with a picture of every feature.

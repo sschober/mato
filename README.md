@@ -37,8 +37,6 @@ GitHub. For the page there is more:
 | `{Small Caps}` | small capitals |
 | a code block in the language `pikchr` | a diagram |
 
-One mark differs from GitHub: `*text*` is bold, and italics are `_text_`.
-
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full
   page; here it is [as mato sets it](docs/tutorial/tutorial.pdf).
 - The [showcase](docs/showcase.md) has a picture of every feature.

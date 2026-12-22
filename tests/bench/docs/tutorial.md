@@ -72,10 +72,10 @@ paragraph does nothing, so you can wrap the source wherever you like.
 Most marks look like ordinary Markdown:
 
 ```
-_italic_, *bold*, `code`, "quotes", 1990--1999, and a dash---like this.
+_italic_, **bold**, `code`, "quotes", 1990--1999, and a dash---like this.
 ```
 
-gives _italic_, *bold*, `code`, "quotes", 1990--1999, and a dash---like
+gives _italic_, **bold**, `code`, "quotes", 1990--1999, and a dash---like
 this. Straight quotes become typographic ones, two hyphens an en dash
 and three an em dash.
 

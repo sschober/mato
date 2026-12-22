@@ -15,7 +15,6 @@ mato, or nothing:
 
 | Markdown | in mato |
 |---|---|
-| `*text*` | **bold**, not italic; italic is `_text_` |
 | a blank line and more text in a list item | the text after it is no longer in the item; code blocks and nested lists in items work |
 | code by indentation | not known: put it between lines of three backticks or `~~~` |
 | HTML | text, but for `<br>` and `<!-- comments -->` |
@@ -199,8 +198,8 @@ Any other command is left out, with a warning. HTML leaves all of them out, and
 
 | Source | Result | Notes |
 |---|---|---|
-| `_italic_` | *italic* | |
-| `*bold*`, `**bold**` or `__bold__` | **bold** | `***both***` or `_*both*_` is bold italic |
+| `_italic_` or `*italic*` | *italic* | within a word only the star counts: `un*frei*willig`, but `snake_case` |
+| `**bold**` or `__bold__` | **bold** | `***both***` or `_**both**_` is bold italic |
 | `~~struck~~` | struck through | |
 | `{Small Caps}` | small caps | capitals stay capitals, lowercase letters become small capitals; a word of two or more capitals and no lowercase letter (`{USB}`, `{USB-C}`) becomes small capitals throughout. Needs a font with `.sc` glyphs |
 | `` `code` `` | code font | contents are not parsed; two backslashes become one; between double backticks it may hold a backtick |
