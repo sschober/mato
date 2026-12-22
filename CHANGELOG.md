@@ -6,6 +6,7 @@ lists the changes that matter to users.
 
 ## 0.14.1
 
+- Code has as much space below it as above.
 - Code, a picture, a diagram or a quotation right below a heading has one blank line
   above it, not two.
 

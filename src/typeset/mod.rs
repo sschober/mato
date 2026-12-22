@@ -2306,11 +2306,9 @@ impl Renderer {
                     }
                 }
                 Block::Code { lines, inset } => {
-                    // a block that fits on the page with a line to spare
-                    // below sits half a line lower, between the grid lines;
-                    // otherwise its lines run on the grid and across the
-                    // page break. Either way the text goes on two lines
-                    // below its last line.
+                    // its lines run on the grid, with one blank line above
+                    // and one below; a block that does not fit goes on
+                    // across the page break
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
@@ -2330,10 +2328,10 @@ impl Renderer {
                     // the block and one more line must end above the
                     // footnotes
                     if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
-                        let first = s.grid(p.n) + s.leading / 2;
+                        let first = s.grid(p.n);
                         p.page().extend(field(first, k));
                         for (i, l) in lines.iter().enumerate() {
-                            let y = s.grid(p.n + i as i32) + s.leading / 2;
+                            let y = s.grid(p.n + i as i32);
                             p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                         }
                         p.n += k + 1;
@@ -3527,23 +3525,23 @@ mod tests {
     }
 
     #[test]
-    fn code_block_sits_between_the_grid_lines() {
+    fn code_block_sits_on_the_grid() {
         let Some(mut r) = diary() else { return };
         let code = Tree::CodeBlock(Box::new(Tree::Empty()), Box::new(Tree::PreformattedLiteral("a\n  b'\n".into())));
         let tree = cat(cat(cat(*lit("Text."), para_break()), code), cat(Tree::LineBreak(), *lit("Later.")));
         let out = r.typeset(&tree);
         let s = &r.style;
         // text on grid line 2, the empty paragraph's blank line, then the
-        // code half a line below grid line 4, indented by the para indent
-        let y = s.grid(4) + s.leading / 2;
+        // code on grid line 4, indented by the para indent
+        let y = s.grid(4);
         let (_, ay, ax, a) = find(&out, "a");
         assert_eq!((ay, ax), (y, s.left + s.para_indent));
         assert_eq!((out.fonts.get(a[0].font).name.as_str(), a[0].size), ("IosevkaCurlySlabR", 8800));
         // two spaces of the code font, and a straight quote
         let sw = r.fonts.space_width(Style { font: 4, size: s.size * s.code_size / 100 });
         assert_eq!(at(&out, "b'"), (y + s.leading, s.left + s.para_indent + 2 * sw));
-        // the text after it: one and a half lines below the last code
-        // line, without the first-line indent
+        // the text after it: two lines below the last code line,
+        // without the first-line indent
         assert_eq!(at(&out, "Later."), (s.grid(7), s.left));
     }
 
@@ -3796,6 +3794,15 @@ mod tests {
         let head = heads.iter().position(|&h| h == y("Head")).unwrap();
         let gap = heads.iter().copied().filter(|&h| h > heads[head]).min().unwrap() - heads[head];
         assert!(gap > line && gap < 2 * line, "{gap}");
+    }
+
+    #[test]
+    fn code_has_as_much_space_below_as_above() {
+        let Some(mut r) = diary() else { return };
+        let line = r.style.leading;
+        let d = prepared(&mut r, "Before.\n\n```\nfirst\nlast\n```\n\nAfter.\n");
+        let y = |t: &str| find(&d, t).1;
+        assert_eq!((y("first") - y("Before."), y("After.") - y("last")), (2 * line, 2 * line));
     }
 
     #[test]
