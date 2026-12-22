@@ -12,6 +12,7 @@ lists the changes that matter to users.
 - **Long lines of code** go on in the next line instead of off the page.
 - German web pages have German quotation marks, „so“, as the PDF does.
 - A line with thousands of citations or bare addresses no longer takes seconds.
+- mato builds on Linux on ARM, too.
 - For programs that link mato: `PGlyph` has the new field `text`, `Config`
   `german_quotes`, `Font` `pictures`.
 

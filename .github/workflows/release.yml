@@ -39,6 +39,8 @@ jobs:
   build:
     needs: version
     strategy:
+      # one that fails should not hide how the others do
+      fail-fast: false
       matrix:
         include:
           # static: runs on every Linux, whatever its C library

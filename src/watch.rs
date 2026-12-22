@@ -135,7 +135,7 @@ mod imp {
 
     extern "C" {
         fn inotify_init() -> i32;
-        fn inotify_add_watch(fd: i32, pathname: *const i8, mask: u32) -> i32;
+        fn inotify_add_watch(fd: i32, pathname: *const core::ffi::c_char, mask: u32) -> i32;
         fn inotify_rm_watch(fd: i32, wd: i32) -> i32;
         fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize;
         fn close(fd: i32) -> i32;
