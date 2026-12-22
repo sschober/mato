@@ -12,6 +12,8 @@ lists the changes that matter to users.
 - **Long lines of code** go on in the next line instead of off the page.
 - German web pages have German quotation marks, „so“, as the PDF does.
 - A line with thousands of citations or bare addresses no longer takes seconds.
+- Tables have as much space below them as above, and stand closer to a heading
+  right above them.
 - mato builds on Linux on ARM, too.
 - Warnings say when a picture's file is not there, and name all characters a font
   does not have in one line.

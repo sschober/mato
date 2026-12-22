@@ -11,6 +11,8 @@ tomatoes, onions and thyme, "in the Spanish style".
 
 ## In the kitchen
 
+Three kinds are enough to begin with:
+
 | Variety     | Weight | Good for   |
 |:------------|-------:|:-----------|
 | Cherry      |   15 g | salads     |

@@ -2024,8 +2024,14 @@ impl Renderer {
                     // line, as text does
                     let heading = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space)).and_then(|b| if let Block::Heading { level, .. } = b { Some(*level) } else { None });
                     let list = matches!(blocks.get(bi + 1), Some(Block::Para { item: Some(_), .. }));
-                    // and on a slide everything does
-                    if heading.is_some_and(|l| list || s.headings[(l as usize).min(2)].new_page) {
+                    // and on a slide everything does; a table under a blank
+                    // line has that one (under a heading's rule a second,
+                    // or two rules would meet)
+                    let table = matches!(blocks.get(bi + 1), Some(Block::Table { .. })) && matches!(blocks[..bi].last(), Some(Block::Space));
+                    if heading.is_some_and(|l| {
+                        let hs = &s.headings[(l as usize).min(2)];
+                        list || hs.new_page || table && !hs.rule
+                    }) {
                         continue;
                     }
                     // the page is full: the blank line goes to the top of
@@ -2640,24 +2646,31 @@ impl Renderer {
         if !p.at_top() && !p.fits(p.n + need - 1, 0) {
             p.new_page();
         }
+        // the body a little lower than the head, clear of the rule between
+        // them
+        let drop = s.leading / 4;
+        // the whole table a little higher, so that the space from the line
+        // above to the first rule (2 lines less 1.1 sizes) is that from the
+        // last rule to the letters below, 0.73 sizes high. Not at the top
+        // of a page.
+        let (start, up) = (p.pages.len(), if p.at_top() { 0 } else { ((s.leading * 375 - s.size * 305) / 1000).max(0) });
+        let grid = |p: &Pages, n: i32| s.grid(n) - if p.pages.len() == start { up } else { 0 };
         if let Some(name) = name {
-            let y = s.grid(p.n - 1);
+            let y = grid(p, p.n - 1);
             p.page().push(Mark::Bookmark { y, name: name.to_string(), title: String::new(), level: 0 });
         }
         for l in caption {
             // clear of the rule above the head
-            let y = s.grid(p.n) - s.leading / 3;
+            let y = grid(p, p.n) - s.leading / 3;
             let x = x0 + if s.ragged { 0 } else { (total - l.width) / 2 };
             p.page().push(Mark::Line { y, x: x.max(s.left), line: l.clone(), color: s.color("darkgrey") });
             p.n += 1;
         }
         let below = (s.leading * 100 - s.size * 48) / 200;
         let head = |p: &mut Pages| {
-            let y = s.grid(p.n) - s.size * 11 / 10;
+            let y = grid(p, p.n) - s.size * 11 / 10;
             p.page().push(self.bar(x0, y, total, PT * 4 / 5));
         };
-        // the body a little lower, clear of the rule under the head
-        let drop = s.leading / 4;
         let put = |p: &mut Pages, row: &[Vec<Line>], again: bool| {
             for i in 0..height(row) as usize {
                 if !p.fits(p.n, 0) {
@@ -2666,7 +2679,7 @@ impl Renderer {
                         head(p);
                     }
                 }
-                let y = s.grid(p.n) + if again { drop } else { 0 };
+                let y = grid(p, p.n) + if again { drop } else { 0 };
                 let mut x = x0;
                 for ((cell, w), a) in row.iter().zip(&widths).zip(align) {
                     if let Some(l) = cell.get(i) {
@@ -2686,17 +2699,17 @@ impl Renderer {
         head(p);
         for (i, row) in set.iter().enumerate() {
             if i > 1 && !p.fits(p.n + height(row) - 1, 0) && !p.at_top() {
-                let y = s.grid(p.n - 1) + below + drop;
+                let y = grid(p, p.n - 1) + below + drop;
                 p.page().push(self.bar(x0, y, total, PT * 4 / 5));
                 p.new_page();
                 head(p);
                 put(p, &set[0], false);
-                let y = s.grid(p.n - 1) + below + drop / 2;
+                let y = grid(p, p.n - 1) + below + drop / 2;
                 p.page().push(self.bar(x0, y, total, PT * 2 / 5));
             }
             put(p, row, i > 0);
             if i == 0 {
-                let y = s.grid(p.n - 1) + below + drop / 2;
+                let y = grid(p, p.n - 1) + below + drop / 2;
                 p.page().push(self.bar(x0, y, total, PT * 2 / 5));
             }
             for m in rows[i].iter().flatten() {
@@ -2710,7 +2723,7 @@ impl Renderer {
                 }
             }
         }
-        let y = s.grid(p.n - 1) + below + if set.len() > 1 { drop } else { 0 };
+        let y = grid(p, p.n - 1) + below + if set.len() > 1 { drop } else { 0 };
         p.page().push(self.bar(x0, y, total, PT * 4 / 5));
     }
 
@@ -3759,6 +3772,24 @@ mod tests {
         let (_, _, one, _) = find(&d, "One");
         let (_, _, sub, _) = find(&d, "heading");
         assert!(sub > one + LIST_SHIFT, "the second level is not indented");
+    }
+
+    #[test]
+    fn a_table_has_as_much_space_below_as_above() {
+        let Some(mut r) = diary() else { return };
+        let line = r.style.leading;
+        let table = "| Name | Much |\n|---|---:|\n| x | 12 |\n\n";
+        let d = prepared(&mut r, &format!("Before.\n\n{table}After.\n\n### Head\n\n{table}- item\n"));
+        let bars: Vec<i32> = d.pages[0].marks.iter().filter_map(|m| if let Mark::Image { y, .. } = m { Some(*y) } else { None }).collect();
+        let y = |w: &str| find(&d, w).1;
+        assert_eq!(bars.len(), 6);
+        let (above, below) = (bars[0] - y("Before."), y("After.") - r.style.size * 73 / 100 - bars[2]);
+        assert!((above - below).abs() < PT, "{above} {below}");
+        // below a heading one blank line, not two
+        let heads: Vec<i32> = d.pages[0].marks.iter().filter_map(|m| if let Mark::Line { y, line, .. } = m { (line.width > 0).then_some(*y) } else { None }).collect();
+        let head = heads.iter().position(|&h| h == y("Head")).unwrap();
+        let gap = heads.iter().copied().filter(|&h| h > heads[head]).min().unwrap() - heads[head];
+        assert!(gap > line && gap < 2 * line, "{gap}");
     }
 
     #[test]
