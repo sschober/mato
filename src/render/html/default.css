@@ -140,7 +140,9 @@ blockquote {
 
 figure { margin: 1.5em 0; text-align: center; }
 figure img { max-width: 100%; height: auto; }
-figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
+figcaption, caption, .caption { font-size: 0.85em; color: var(--muted); font-style: italic; }
+figcaption { margin-top: 0.4em; }
+caption { caption-side: top; margin-bottom: 0.4em; }
 
 /* Class selector, not tag-qualified (was `aside.sidenote`) -- the
    RightSidenote match arm in mod.rs renders a <span>, not an <aside>;

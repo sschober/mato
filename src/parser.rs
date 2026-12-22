@@ -1027,7 +1027,7 @@ impl Parser<'_> {
 }
 /// split `Title/anchor/` into ("Title", "anchor"); a heading without a
 /// trailing `/name/` (name non-empty, no spaces or slashes) has no anchor
-fn split_heading_anchor(line: &str) -> (&str, &str) {
+pub(crate) fn split_heading_anchor(line: &str) -> (&str, &str) {
     let t = line.trim_end();
     if let Some(body) = t.strip_suffix('/') {
         if let Some(i) = body.rfind('/') {

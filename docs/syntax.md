@@ -245,6 +245,41 @@ names the heading already. The word therefore belongs inside the link. `#3` and
 The numbers are those at the foot of the page: they count from the first page
 of the PDF, with a title page if there is one.
 
+### Numbered figures and tables
+
+```
+[Figure #](#page) shows a page, [table #](#prices) what it costs.
+
+![A page/page/](page.svg)
+
+| Paper | Price |
+|:--|--:|
+| laid | 4.10 |
+
+: Price of a sheet/prices/
+```
+
+A picture with a `/name/` at the end of its caption, written as for a heading,
+is numbered: “Figure 1: A page”. One without a name keeps its caption and gets
+no number. A size comes after the name: `![A page/page/|200x120](page.svg)`.
+
+A table gets its caption from the paragraph right below it when that starts with
+a colon and a space. The caption is set above the table, and with a name it has a
+number: “Table 1: Price of a sheet”. The same paragraph below a `pikchr` diagram
+is the diagram's caption; diagrams and pictures are counted together, tables by
+themselves. In a German text the words are “Abbildung” and “Tabelle”.
+
+A `#` in a link to such a name is its number, on paper and on the web page:
+
+| Source | Result |
+|---|---|
+| `see [figure #](#page)` | see figure 1 |
+| `[Tab. #](#prices)` | Tab. 1 |
+| `on [page #](#prices)` | on page 3 (on a web page: on Table 1) |
+
+After the word for a page (page, p., Seite, S.) it is the number of the page.
+`mato lint` reports links to a name that does not exist, and names given twice.
+
 ### Citations and bibliography
 
 ```

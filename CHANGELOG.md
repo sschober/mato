@@ -4,6 +4,16 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.13.0
+
+- **Numbered figures and tables:** `![A page/page/](page.svg)` is “Figure 1: A page”,
+  and `[figure #](#page)` refers to it by its number. A paragraph `: Prices/prices/`
+  below a table is its caption, “Table 1: Prices”; below a diagram, the diagram's.
+  See [docs/syntax.md](docs/syntax.md#numbered-figures-and-tables).
+- Long captions go on in a second line, and a line end in the source of a caption
+  is a space (the words on both sides ran together).
+- For programs that link mato: `Tree` has the new variant `Figure`.
+
 ## 0.12.0
 
 - **Table of contents:** `//toc` lists the headings that follow it with their page

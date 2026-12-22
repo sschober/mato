@@ -95,11 +95,26 @@ pub enum Tree {
     Bibliography(Vec<Reference>),
     /// in a link, the number of the page the heading with this name is on
     PageNumber(String),
+    /// a picture, a table or a diagram with a caption or a number
+    Figure(Box<Figure>),
     /// the table of contents, for `//toc`
     Toc(Vec<TocEntry>),
     /// a tree and how it was written, where that is not what `mato fmt`
     /// would write for it; [`Tree::resolve`] leaves only the tree
     Source(Box<Tree>, String),
+}
+
+/// see `process::figures`
+#[derive(Debug)]
+pub struct Figure {
+    pub body: Tree,
+    /// with its number; a picture has its own
+    pub caption: Tree,
+    /// what links lead to; "": it has no number either
+    pub name: String,
+    pub number: u32,
+    /// "Figure 1"
+    pub label: String,
 }
 
 /// a heading in the table of contents
@@ -206,6 +221,7 @@ impl Tree {
             | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => vec![b],
             Tree::Bibliography(r) => r.iter_mut().map(|r| &mut r.text).collect(),
             Tree::Toc(e) => e.iter_mut().map(|e| &mut e.text).collect(),
+            Tree::Figure(f) => vec![&mut f.body, &mut f.caption],
             Tree::Table(t) => t.rows.iter_mut().flatten().collect(),
             _ => Vec::new(),
         }
@@ -276,6 +292,7 @@ impl Tree {
                 | Tree::MetaDataBlock(b) => stack.push(*b),
                 Tree::Bibliography(r) => stack.extend(r.into_iter().map(|r| r.text)),
                 Tree::Toc(e) => stack.extend(e.into_iter().map(|e| e.text)),
+                Tree::Figure(f) => stack.extend([f.body, f.caption]),
                 Tree::Table(t) => stack.extend(t.rows.into_iter().flatten()),
                 Tree::Image(a, b, c) => {
                     stack.push(*a);
@@ -414,7 +431,7 @@ impl fmt::Display for Tree {
             Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
-            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::PageNumber(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
+            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
         }
     }
 }

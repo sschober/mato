@@ -366,7 +366,8 @@ enum Block {
     Code { lines: Vec<Line>, inset: i32 },
     /// an image, centered, with its label below
     Image(Image),
-    Table { align: Vec<Align>, rows: Vec<Vec<Vec<Item>>> },
+    /// `caption`: above it, like an image's; `name`: a place links lead to
+    Table { align: Vec<Align>, rows: Vec<Vec<Vec<Item>>>, caption: Vec<Line>, name: Option<String> },
     /// a horizontal rule
     Rule,
     /// `//.SP n`: n lines of space (negative: up)
@@ -443,7 +444,9 @@ struct Image {
     w: i32,
     h: i32,
     /// the caption (italic, a point smaller, grey)
-    label: Option<Line>,
+    label: Vec<Line>,
+    /// a place links lead to
+    name: Option<String>,
 }
 
 /// the text after an image resumes on the first grid line at least `IMG_SHIM` plus one
@@ -608,6 +611,7 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => stack.push(b),
             Tree::Bibliography(r) => stack.extend(r.iter().map(|r| &r.text)),
             Tree::Toc(e) => stack.extend(e.iter().map(|e| &e.text)),
+            Tree::Figure(f) => stack.extend([&f.caption, &f.body]),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
                 stack.push(b);
@@ -632,6 +636,7 @@ fn prints_page_numbers(t: &Tree) -> bool {
             | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::Image(b, ..) => stack.push(b),
+            Tree::Figure(f) => stack.extend([&f.body, &f.caption]),
             Tree::Cat(a, b) => {
                 stack.push(a);
                 stack.push(b);
@@ -1100,15 +1105,56 @@ impl<'a> Collector<'a> {
                 }
             }
         };
+        let label = self.label(caption);
+        Image { shrinks, path, w, h, label, name: None }
+    }
+
+    /// a caption: one line, or several where it is longer than the text's
+    fn label(&self, caption: &Tree) -> Vec<Line> {
         let mut chars = Vec::new();
         plain(caption, &mut chars, &mut None);
-        let label = if text(caption).is_empty() {
-            None
-        } else {
-            let st = self.style(Face::I, self.r.style.label_size());
-            self.r.plain_line(&chars, st)
-        };
-        Image { shrinks, path, w, h, label }
+        if chars.iter().all(|c| matches!(c, InChar::Char(c) if c.is_whitespace())) {
+            return Vec::new();
+        }
+        let st = self.style(Face::I, self.r.style.label_size());
+        let ll = self.r.style.line_length();
+        match self.r.plain_line(&chars, st) {
+            Some(l) if l.width > ll => {
+                let mut b = self.r.para_builder();
+                for c in chars {
+                    match c {
+                        InChar::Char(c) if c.is_whitespace() && c != '\u{a0}' => b.push_space(st),
+                        c => b.push_char(c, st),
+                    }
+                }
+                Breaker::default().break_ragged(&b.finish().0, ll * 9 / 10)
+            }
+            l => l.into_iter().collect(),
+        }
+    }
+
+    /// a picture, a table or a diagram with its name and caption
+    fn figure(&mut self, f: &crate::syntax::Figure, face: Face, size: i32) {
+        self.walk(&f.body, face, size);
+        let lines = self.label(&f.caption);
+        let its_name = Some(f.name.clone()).filter(|n| !n.is_empty());
+        match self.blocks.last_mut() {
+            Some(Block::Image(img)) => {
+                if !lines.is_empty() {
+                    img.label = lines;
+                }
+                img.name = its_name;
+            }
+            Some(Block::Table { caption, name, .. }) => {
+                *caption = lines;
+                *name = its_name;
+            }
+            // a diagram shown as code
+            _ => {
+                self.walk(&f.caption, face, size);
+                self.end_para();
+            }
+        }
     }
 
     fn builder(&mut self) -> &mut ParaBuilder<'a> {
@@ -1192,7 +1238,7 @@ impl<'a> Collector<'a> {
                     .collect(),
             );
         }
-        self.blocks.push(Block::Table { align: t.align.clone(), rows });
+        self.blocks.push(Block::Table { align: t.align.clone(), rows, caption: Vec::new(), name: None });
     }
 
     fn open_list(&mut self, b: &Tree, number: Option<u32>, size: i32) {
@@ -1243,6 +1289,9 @@ impl<'a> Collector<'a> {
     }
 
     fn walk(&mut self, t: &Tree, face: Face, size: i32) {
+        if let Tree::Figure(f) = t {
+            return self.figure(f, face, size);
+        }
         if !matches!(t, Tree::Cat(..) | Tree::LineBreak() | Tree::Empty() | Tree::RightSidenote(_) | Tree::Literal(_)) {
             self.after_note = false;
         }
@@ -1469,7 +1518,7 @@ impl<'a> Collector<'a> {
                         None
                     }
                 };
-                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: None }));
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -1851,7 +1900,7 @@ impl Pages<'_> {
 
     /// lines an image takes from its top grid line to the next text line
     fn image_lines(&self, img: &Image, shim: i32) -> i32 {
-        let label = if img.label.is_some() { self.s.label_lead() } else { 0 };
+        let label = img.label.len() as i32 * self.s.label_lead();
         (img.h + shim + label + self.s.leading - 1) / self.s.leading + 1
     }
 
@@ -1862,7 +1911,7 @@ impl Pages<'_> {
 
     /// the height an image may have with its top on grid line `n`
     fn image_room(&self, img: &Image, n: i32) -> i32 {
-        let label = if img.label.is_some() { self.s.label_lead() } else { 0 };
+        let label = img.label.len() as i32 * self.s.label_lead();
         // measured: it fits when the text after it, placed as after a
         // deferred float, could still take the page's last line
         let mut limit = self.s.grid(self.s.lines_per_page());
@@ -1877,13 +1926,16 @@ impl Pages<'_> {
     fn image(&mut self, img: &Image, n: i32, shim: i32) -> i32 {
         let s = self.s;
         let y = s.grid(n);
+        if let Some(name) = &img.name {
+            self.page().push(Mark::Bookmark { y: y - s.leading / 2, name: name.clone(), title: String::new(), level: 0 });
+        }
         if let Some(path) = &img.path {
             let x = s.left + (s.line_length() - img.w) / 2;
             self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone() });
         }
-        if let Some(l) = &img.label {
+        for (i, l) in img.label.iter().enumerate() {
             let x = s.left + ((s.line_length() - l.width) / 2).max(0);
-            self.page().push(Mark::Line { y: y + img.h + LABEL_DROP, x, line: l.clone(), color: s.color("darkgrey") });
+            self.page().push(Mark::Line { y: y + img.h + LABEL_DROP + i as i32 * s.label_lead(), x, line: l.clone(), color: s.color("darkgrey") });
         }
         let next = n + self.image_lines(img, shim);
         // the extra line below a float is lost at the bottom of the
@@ -2293,11 +2345,11 @@ impl Renderer {
                     p.page().push(mark);
                     p.n += 1;
                 }
-                Block::Table { align, rows } => {
+                Block::Table { align, rows, caption, name } => {
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
-                    self.set_table(&mut p, &mut breaker, align, rows, footnotes);
+                    self.set_table(&mut p, &mut breaker, align, rows, footnotes, (caption, name.as_deref()));
                 }
                 Block::Image(img) => {
                     if std::mem::take(&mut rule_space) {
@@ -2464,7 +2516,7 @@ impl Renderer {
     /// a table on the line grid, with a rule above, below and under its
     /// head: as wide as its text, or as the line with the wide columns
     /// broken; the head again on every page
-    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], rows: &[Vec<Vec<Item>>], footnotes: &[Vec<Item>]) {
+    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], rows: &[Vec<Vec<Item>>], footnotes: &[Vec<Item>], (caption, name): (&[Line], Option<&str>)) {
         let s = &self.style;
         let ll = s.line_length();
         let gap = s.size * 3 / 2;
@@ -2495,9 +2547,21 @@ impl Renderer {
         let set: Vec<Vec<Vec<Line>>> = rows.iter().map(|r| r.iter().zip(&widths).map(|(c, w)| breaker.break_ragged(c, *w)).collect()).collect();
         let height = |r: &[Vec<Line>]| r.iter().map(Vec::len).max().unwrap_or(0).max(1) as i32;
         // the head and two rows stay together
-        let need: i32 = set.iter().take(3).map(|r| height(r)).sum();
+        let above = caption.len() as i32;
+        let need: i32 = above + set.iter().take(3).map(|r| height(r)).sum::<i32>();
         if !p.at_top() && !p.fits(p.n + need - 1, 0) {
             p.new_page();
+        }
+        if let Some(name) = name {
+            let y = s.grid(p.n - 1);
+            p.page().push(Mark::Bookmark { y, name: name.to_string(), title: String::new(), level: 0 });
+        }
+        for l in caption {
+            // clear of the rule above the head
+            let y = s.grid(p.n) - s.leading / 3;
+            let x = x0 + if s.ragged { 0 } else { (total - l.width) / 2 };
+            p.page().push(Mark::Line { y, x: x.max(s.left), line: l.clone(), color: s.color("darkgrey") });
+            p.n += 1;
         }
         let below = (s.leading * 100 - s.size * 48) / 200;
         let head = |p: &mut Pages| {
@@ -3516,7 +3580,7 @@ mod tests {
     /// a document as `mato` prepares it, set
     fn prepared(r: &mut Renderer, text: &str) -> Document {
         let mut t = crate::parser::Parser::parse(text).resolve();
-        for p in [&mut crate::process::anchors::new(), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
+        for p in [&mut crate::process::code_block::new(), &mut crate::process::anchors::new(), &mut crate::process::figures::new(&crate::config::Config::default()), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
             t = p.process(t);
         }
         r.typeset(&t)
@@ -3584,6 +3648,31 @@ mod tests {
         let (_, _, one, _) = find(&d, "One");
         let (_, _, sub, _) = find(&d, "heading");
         assert!(sub > one + LIST_SHIFT, "the second level is not indented");
+    }
+
+    #[test]
+    fn a_table_has_its_caption_above() {
+        let Some(mut r) = diary() else { return };
+        let long = "a caption of so many words that it cannot stand on one line of this small page and goes on with another";
+        let d = prepared(&mut r, &format!("See [page #](#t).\n\n//pagebreak\n\n| Name | Much |\n|---|---:|\n| x | 12 |\n\n: {long}/t/\n\nAfter.\n"));
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        assert!(lines_of(&d, 0)[0].starts_with("Seepage") && lines_of(&d, 0)[0].contains('2'), "{:?}", lines_of(&d, 0));
+        let ((p, first), (_, last), (_, head), (_, after)) = {
+            let y = |w: &str| { let (p, y, ..) = find(&d, w); (p, y) };
+            (y("caption"), y("another"), y("Name"), y("After"))
+        };
+        assert!(p == 1 && first < last && last < head && head < after, "{first} {last} {head} {after}");
+        assert!(d.pages[1].marks.iter().any(|m| matches!(m, Mark::Bookmark { name, level: 0, .. } if name == "t")));
+    }
+
+    #[test]
+    fn a_diagram_has_its_caption_below() {
+        let Some(mut r) = diary() else { return };
+        let d = prepared(&mut r, "```pikchr\nbox \"inside\"\n```\n\n: Outside/d/\n\nAfter.\n");
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        let y = |w: &str| find(&d, w).1;
+        assert!(y("Outside") < y("After"), "{} {}", y("Outside"), y("After"));
+        assert!(d.pages[0].marks.iter().any(|m| matches!(m, Mark::Bookmark { name, .. } if name == "d")));
     }
 
     #[test]

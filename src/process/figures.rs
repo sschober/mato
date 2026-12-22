@@ -1,0 +1,265 @@
+//! numbered figures and tables. A picture with a name at the end of its
+//! caption, `![A page/page/](page.svg)`, is "Figure 1: A page", and
+//! `[figure #](#page)` leads to it (see `page_refs`). A table and a
+//! diagram get their caption from a paragraph below them that starts with
+//! a colon: `: Prices/prices/`. Without a name there is no number.
+
+use crate::config::Config;
+use crate::diagram;
+use crate::parser::split_heading_anchor;
+use crate::process::page_refs::merged;
+use crate::syntax::{lit, Figure, Tree};
+use crate::{m_trc, Process};
+use std::collections::VecDeque;
+
+#[derive(Debug)]
+pub struct Figures {
+    german: bool,
+    figures: u32,
+    tables: u32,
+}
+
+pub fn new(config: &Config) -> Box<dyn Process> {
+    Box::new(Figures { german: matches!(config.lang.as_str(), "den" | "de" | "det"), figures: 0, tables: 0 })
+}
+
+/// the names of a document's figures and tables, in order
+#[must_use]
+pub fn names(tree: Tree) -> Vec<String> {
+    let mut tree = Figures { german: false, figures: 0, tables: 0 }.process(tree.resolve());
+    let mut out = Vec::new();
+    tree.each_in_order(|t| {
+        if let Tree::Figure(f) = t {
+            if !f.name.is_empty() {
+                out.push(f.name.clone());
+            }
+        }
+    });
+    tree.dispose();
+    out
+}
+
+impl Process for Figures {
+    fn process(&mut self, exp: Tree) -> Tree {
+        m_trc!("{:?}", self);
+        (self.figures, self.tables) = (0, 0);
+        self.walk(exp)
+    }
+}
+
+impl Figures {
+    fn walk(&mut self, t: Tree) -> Tree {
+        match t {
+            Tree::Document(b) => Tree::Document(Box::new(self.walk(*b))),
+            Tree::Cat(..) => self.chain(t),
+            Tree::List(b, l) => Tree::List(Box::new(self.walk(*b)), l),
+            Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
+            Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
+            Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(self.walk(*b))),
+            Tree::Image(caption, path, size) => self.image(*caption, path, size),
+            t => t,
+        }
+    }
+
+    #[inline(never)]
+    fn chain(&mut self, t: Tree) -> Tree {
+        let mut parts: VecDeque<Tree> = t.into_cat_parts().into();
+        let mut out = Vec::with_capacity(parts.len());
+        while let Some(p) = parts.pop_front() {
+            let found = if takes_caption(&p) { caption_after(&parts) } else { None };
+            let Some((from, to)) = found else {
+                out.push(self.walk(p));
+                continue;
+            };
+            let text = joined(parts.drain(..to).skip(from));
+            out.push(self.captioned(p, text));
+        }
+        joined(out.into_iter())
+    }
+
+    /// a picture whose caption ends with a name; its caption has the number
+    #[inline(never)]
+    fn image(&mut self, caption: Tree, path: Box<Tree>, size: Box<Tree>) -> Tree {
+        let (caption, name) = split_name(merged(on_one_line(caption)));
+        if name.is_empty() {
+            return Tree::Image(Box::new(caption), path, size);
+        }
+        let (number, label) = self.number(false);
+        let caption = labelled(&label, caption);
+        Tree::Figure(Box::new(Figure { body: Tree::Image(Box::new(caption), path, size), caption: Tree::Empty(), name, number, label }))
+    }
+
+    #[inline(never)]
+    fn captioned(&mut self, body: Tree, text: Tree) -> Tree {
+        let (mut caption, name) = split_name(without_colon(merged(on_one_line(text))));
+        let (mut number, mut label) = (0, String::new());
+        if !name.is_empty() {
+            (number, label) = self.number(matches!(body, Tree::Table(_)));
+            caption = labelled(&label, caption);
+        }
+        Tree::Figure(Box::new(Figure { body, caption, name, number, label }))
+    }
+
+    /// the next number, and what it is called
+    fn number(&mut self, table: bool) -> (u32, String) {
+        let (count, word) = match (table, self.german) {
+            (false, false) => (&mut self.figures, "Figure"),
+            (false, true) => (&mut self.figures, "Abbildung"),
+            (true, false) => (&mut self.tables, "Table"),
+            (true, true) => (&mut self.tables, "Tabelle"),
+        };
+        *count += 1;
+        (*count, format!("{word}\u{a0}{count}"))
+    }
+}
+
+fn joined(mut parts: impl Iterator<Item = Tree>) -> Tree {
+    let first = parts.next().unwrap_or(Tree::Empty());
+    parts.fold(first, Tree::cat)
+}
+
+/// the ends of the source's lines are spaces in a caption
+fn on_one_line(mut t: Tree) -> Tree {
+    t.each(|t| {
+        if matches!(t, Tree::LineBreak()) {
+            *t = lit(" ");
+        }
+    });
+    t
+}
+
+fn labelled(label: &str, caption: Tree) -> Tree {
+    if matches!(&caption, Tree::Empty()) {
+        lit(label)
+    } else {
+        lit(&format!("{label}: ")).cat(caption)
+    }
+}
+
+fn takes_caption(t: &Tree) -> bool {
+    match t {
+        Tree::Table(_) | Tree::Diagram(_) => true,
+        Tree::CodeBlock(kind, _) => diagram::is_diagram(kind),
+        _ => false,
+    }
+}
+
+/// the paragraph right after a table when it is its caption: where it
+/// starts and ends
+fn caption_after(parts: &VecDeque<Tree>) -> Option<(usize, usize)> {
+    let from = parts.iter().position(|p| !is_gap(p))?;
+    let Tree::Literal(s) = &parts[from] else { return None };
+    if !s.starts_with(": ") {
+        return None;
+    }
+    let mut to = parts.iter().skip(from).position(ends_paragraph).map_or(parts.len(), |n| from + n);
+    while is_gap(&parts[to - 1]) {
+        to -= 1;
+    }
+    Some((from, to))
+}
+
+/// nothing but line ends
+fn is_gap(t: &Tree) -> bool {
+    match t {
+        Tree::LineBreak() | Tree::Paragraph() | Tree::Empty() => true,
+        Tree::Cat(..) => t.cat_parts().into_iter().all(is_gap),
+        _ => false,
+    }
+}
+
+fn ends_paragraph(t: &Tree) -> bool {
+    match t {
+        Tree::Cat(..) => t.cat_parts().into_iter().any(ends_paragraph),
+        Tree::Paragraph() | Tree::Heading(..) | Tree::List(..) | Tree::OrderedList(..) | Tree::BlockQuote(_) | Tree::Table(_)
+        | Tree::CodeBlock(..) | Tree::Diagram(_) | Tree::Image(..) | Tree::PassThrough(_) | Tree::Rule => true,
+        _ => false,
+    }
+}
+
+fn without_colon(t: Tree) -> Tree {
+    let mut first = true;
+    t.map_cat_parts(|p| match p {
+        Tree::Literal(s) if std::mem::take(&mut first) => match s.trim_start_matches(':').trim_start() {
+            "" => Tree::Empty(),
+            s => lit(s),
+        },
+        p => p,
+    })
+}
+
+/// a caption and the name at its end, as headings have it
+fn split_name(t: Tree) -> (Tree, String) {
+    let mut parts = t.into_cat_parts();
+    let mut name = String::new();
+    if let Some(Tree::Literal(s)) = parts.last_mut() {
+        let (text, n) = split_heading_anchor(s.trim_end());
+        if !n.is_empty() {
+            name = n.to_string();
+            let text = text.trim_end().to_string();
+            if text.is_empty() {
+                parts.pop();
+            } else {
+                *s = text;
+            }
+        }
+    }
+    (joined(parts.into_iter()), name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::Parser;
+    use crate::process::anchors::plain;
+
+    /// each figure as "label|name|caption"
+    fn of(text: &str, german: bool) -> Vec<String> {
+        let mut t = Figures { german, figures: 0, tables: 0 }.process(Parser::parse(text).resolve());
+        let mut out = Vec::new();
+        t.each_in_order(|t| {
+            if let Tree::Figure(f) = t {
+                let caption = if let Tree::Image(c, ..) = &f.body { plain(c) } else { plain(&f.caption) };
+                out.push(format!("{}|{}|{caption}", f.label, f.name).replace('\u{a0}', "~"));
+            }
+        });
+        out
+    }
+
+    const TABLE: &str = "| a |\n|---|\n| 1 |\n";
+
+    #[test]
+    fn pictures_with_a_name_are_numbered() {
+        let text = "![One *thing*/one/](a.svg)\n\n![No name](b.svg)\n\n- ![Two a_b/two-2/|20x20](c.svg)\n\n![/three/](d.svg)\n";
+        assert_eq!(of(text, false), ["Figure~1|one|Figure~1: One thing", "Figure~2|two-2|Figure~2: Two a_b", "Figure~3|three|Figure~3"]);
+        assert_eq!(of("![Eins/e/](a.svg)", true), ["Abbildung~1|e|Abbildung~1: Eins"]);
+    }
+
+    #[test]
+    fn tables_and_diagrams_have_a_caption_below() {
+        assert_eq!(of(&format!("{TABLE}\n: The *prices*\nof today/prices/\n\nText.\n"), false).len(), 1);
+        assert_eq!(of(&format!("{TABLE}: Prices/p/\n\n{TABLE}\n: Plain\n\n{TABLE}\n: More/m/"), false), ["Table~1|p|Table~1: Prices", "||Plain", "Table~2|m|Table~2: More"]);
+        assert_eq!(of(&format!("```pikchr\nbox\n```\n\n: A box/b/\n\n{TABLE}\n: T/t/\n"), true), ["Abbildung~1|b|Abbildung~1: A box", "Tabelle~1|t|Tabelle~1: T"]);
+    }
+
+    #[test]
+    fn a_caption_goes_on_in_the_next_line() {
+        assert_eq!(of("![One *two\nthree*\nfour/f/](a.svg)", false), ["Figure~1|f|Figure~1: One two three four"]);
+        assert_eq!(of(&format!("{TABLE}\n: One *two\nthree*\nfour/t/\n"), false), ["Table~1|t|Table~1: One two three four"]);
+    }
+
+    #[test]
+    fn other_paragraphs_are_text() {
+        for text in [format!("{TABLE}\nText: x/y/\n"), format!("{TABLE}\nText.\n\n: a/b/\n"), "Text\n\n: a/b/\n".into(), format!("{TABLE}\n:-) a/b/\n")] {
+            assert!(of(&text, false).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_text_after_a_caption_stays() {
+        let mut t = Figures { german: false, figures: 0, tables: 0 }.process(Parser::parse(&format!("{TABLE}\n: Cap/c/\n\nAfter.\n")).resolve());
+        let mut seen = false;
+        t.each(|t| seen |= matches!(t, Tree::Literal(s) if s == "After."));
+        assert!(seen);
+    }
+}

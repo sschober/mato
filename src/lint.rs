@@ -2,7 +2,7 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Parser};
-use crate::process::{anchors, bibliography, page_refs};
+use crate::process::{anchors, bibliography, figures, page_refs};
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
@@ -45,14 +45,23 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
     let mut w = Walk::default();
     w.walk(tree, false);
     let mut diags = Vec::new();
-    let anchors: BTreeSet<String> = anchors::names(&w.headings).into_iter().collect();
+    let mut anchors: BTreeSet<String> = anchors::names(&w.headings).into_iter().collect();
+    // (a second look at the text only where a figure can have a name)
+    if ["/](", "/|", "\n: "].iter().any(|s| text.contains(s)) {
+        for name in figures::names(Parser::parse(text)) {
+            if !anchors.insert(name.clone()) {
+                let (line, col) = [format!("/{name}/]"), format!("/{name}/|"), format!("/{name}/")].iter().map(|n| find(text, n, "")).find(|at| *at != (1, 1)).unwrap_or((1, 1));
+                diags.push(Diagnostic { line, col, message: format!("a second '{name}': links lead to the first") });
+            }
+        }
+    }
     for target in &w.refs {
         if anchors::resolve(target, |n| anchors.contains(n)).is_none() {
             let (line, col) = find(text, &format!("(#{target})"), "");
             diags.push(Diagnostic {
                 line,
                 col,
-                message: format!("link to unknown anchor '#{target}' (a heading's is its text in lower case with hyphens, or as in '# Title/{target}/')"),
+                message: format!("link to unknown anchor '#{target}' (a heading's is its text in lower case with hyphens, or as in '# Title/{target}/'; a figure's stands at the end of its caption, '![Caption/{target}/](…)')"),
             });
         }
     }
@@ -180,6 +189,15 @@ mod tests {
     fn anchors_made_of_the_heading() {
         assert!(lint("# Where to go\n\nSee [x](#where-to-go).\n").is_empty());
         assert_eq!(lint("# Where to go/where/\n\nSee [x](#where-to-go).\n").len(), 1);
+    }
+
+    #[test]
+    fn anchors_of_figures() {
+        let text = "# A\n\n[figure #](#f) [table #](#t)\n\n![F/f/](a.svg)\n\n| a |\n|---|\n| 1 |\n\n: T/t/\n";
+        assert!(lint(text).is_empty(), "{:?}", lint(text));
+        let d = lint(&text.replace("/f/", "/a/").replace("#f", "#a"));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].line == 5 && d[0].message.starts_with("a second 'a'"));
     }
 
     #[test]

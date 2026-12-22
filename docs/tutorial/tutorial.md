@@ -116,6 +116,11 @@ heading is on, and the line `//toc` a table of contents: all the headings
 below it, with their pages. A web page has no page numbers; there the link
 names the heading.
 
+Figures and tables are referred to by number. Give a picture a name at the end
+of its caption, `![A page/page/](page.svg)`, and `[figure #](#page)` becomes
+“figure 1”. A table takes its caption from the paragraph below it that starts
+with a colon, such as `: Prices/prices/`.
+
 ## Citing
 
 Put the works you cite into a file `references.bib` next to your text;

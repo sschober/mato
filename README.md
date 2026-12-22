@@ -38,6 +38,9 @@ GitHub. For the page there is more:
 | a code block in the language `pikchr` | a diagram |
 | `[page #](#name)` | the number of the page a heading is on |
 | `//toc` | a table of contents |
+| `![A page/page/](page.svg)` | a numbered figure, “Figure 1: A page” |
+| `: Prices/prices/` below a table | its caption, “Table 1: Prices” |
+| `[figure #](#page)` | the number of a figure or table |
 | `[@knuth1981, p. 3]` | a citation, from a `.bib` file |
 | `//bibliography` | the list of works cited |
 

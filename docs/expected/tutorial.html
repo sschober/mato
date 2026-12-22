@@ -147,7 +147,9 @@ blockquote {
 
 figure { margin: 1.5em 0; text-align: center; }
 figure img { max-width: 100%; height: auto; }
-figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
+figcaption, caption, .caption { font-size: 0.85em; color: var(--muted); font-style: italic; }
+figcaption { margin-top: 0.4em; }
+caption { caption-side: top; margin-bottom: 0.4em; }
 
 /* Class selector, not tag-qualified (was `aside.sidenote`) -- the
    RightSidenote match arm in mod.rs renders a <span>, not an <aside>;
@@ -580,6 +582,11 @@ Markdown, <code>[Pikchr](https://pikchr.org/)</code>.
 heading is on, and the line <code>//toc</code> a table of contents: all the headings
 below it, with their pages. A web page has no page numbers; there the link
 names the heading.
+</p>
+<p>Figures and tables are referred to by number. Give a picture a name at the end
+of its caption, <code>![A page/page/](page.svg)</code>, and <code>[figure #](#page)</code> becomes
+“figure <span class="oldstyle-nums">1</span>”. A table takes its caption from the paragraph below it that starts
+with a colon, such as <code>: Prices/prices/</code>.
 <h2 class="heading-2" id="citing">Citing</h2><span class="vspace"></span>
 </p>
 <p>Put the works you cite into a file <code>references.bib</code> next to your text;

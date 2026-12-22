@@ -26,6 +26,10 @@ impl ImageConverter<'_> {
             Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
             Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
             Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(self.walk(*b))),
+            Tree::Figure(mut f) => {
+                f.body = self.walk(std::mem::replace(&mut f.body, Tree::Empty()));
+                Tree::Figure(f)
+            }
             Tree::Image(caption, path, size_spec) => self.resolve_path(*caption, *path, *size_spec),
             _ => exp,
         }

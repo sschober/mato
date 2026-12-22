@@ -1,4 +1,5 @@
-//! page numbers in links, `[page #](#name)`, and the table of contents,
+//! page numbers in links, `[page #](#name)`, those of figures and tables,
+//! `[figure #](#name)`, and the table of contents,
 //! `//toc`. The numbers are known only when the pages are set (see
 //! `typeset`); a web page has none, there the link names the heading.
 
@@ -10,6 +11,14 @@ use std::collections::HashMap;
 #[derive(Debug)]
 pub struct PageRefs {
     web: bool,
+}
+
+/// what a link leads to
+enum Target {
+    /// a heading with this text
+    Heading(String),
+    /// a figure: its number, and "Figure 1"
+    Figure(u32, String),
 }
 
 /// `web`: for a page without page numbers
@@ -46,7 +55,7 @@ impl Process for PageRefs {
         if !wanted && !toc {
             return exp;
         }
-        let mut titles: HashMap<String, String> = HashMap::new();
+        let mut titles: HashMap<String, Target> = HashMap::new();
         // those after the table (there is one: the first)
         let mut headings: Vec<TocEntry> = Vec::new();
         let (mut begun, mut nameless) = (false, 0);
@@ -56,10 +65,13 @@ impl Process for PageRefs {
                     nameless += 1;
                     *name = format!("heading:{nameless}");
                 }
-                titles.entry(name.clone()).or_insert_with(|| plain(text).trim().to_string());
+                titles.entry(name.clone()).or_insert_with(|| Target::Heading(plain(text).trim().to_string()));
                 if begun {
                     headings.push(TocEntry { anchor: name.clone(), level: *level, text: entry(text) });
                 }
+            }
+            Tree::Figure(f) if !f.name.is_empty() => {
+                titles.entry(f.name.clone()).or_insert_with(|| Target::Figure(f.number, f.label.clone()));
             }
             Tree::PassThrough(line) if toc_command(line).is_some() => begun = true,
             _ => {}
@@ -67,9 +79,9 @@ impl Process for PageRefs {
         let mut headings = Some(headings);
         exp.each_in_order(|t| match t {
             Tree::DocRef(target, text) => {
-                if let Some(title) = titles.get(target.as_str()).filter(|_| has_mark(text)) {
+                if let Some(to) = titles.get(target.as_str()).filter(|_| has_mark(text)) {
                     **text = merged(std::mem::replace(text, Tree::Empty()));
-                    number(text, target, title, self.web);
+                    number(text, target, to, self.web);
                 }
             }
             Tree::PassThrough(line) => {
@@ -154,7 +166,7 @@ fn has_mark(text: &Tree) -> bool {
 }
 
 /// the literals next to each other made one
-fn merged(t: Tree) -> Tree {
+pub fn merged(t: Tree) -> Tree {
     let inner = |b: Box<Tree>| Box::new(merged(*b));
     match t {
         Tree::Cat(..) => {
@@ -179,7 +191,10 @@ fn merged(t: Tree) -> Tree {
 
 /// puts the number, or on the web the heading, in place of the first mark
 /// in a link's text
-fn number(text: &mut Tree, target: &str, title: &str, web: bool) {
+fn number(text: &mut Tree, target: &str, to: &Target, web: bool) {
+    let title = match to {
+        Target::Heading(title) | Target::Figure(_, title) => title.as_str(),
+    };
     let named = web && !title.is_empty() && plain(text).to_lowercase().contains(&title.to_lowercase());
     let mut done = false;
     text.each_in_order(|t| {
@@ -187,7 +202,12 @@ fn number(text: &mut Tree, target: &str, title: &str, web: bool) {
         let Some(at) = mark(s).filter(|_| !done) else { return };
         done = true;
         let (before, after) = (&s[..at], &s[at + 1..]);
-        *t = if !web {
+        let of_page = without_word(before).len() < before.len();
+        *t = if let (Target::Figure(n, _), false) = (to, of_page) {
+            // the same on paper and on the web
+            let before = before.strip_suffix(' ').filter(|b| !b.is_empty()).map_or(before.to_string(), |b| format!("{b}\u{a0}"));
+            lit(&format!("{before}{n}{after}"))
+        } else if !web {
             // the number stays with the word before it
             let before = match before.strip_suffix(' ') {
                 Some(b) if !b.is_empty() => format!("{b}\u{a0}"),
@@ -198,6 +218,8 @@ fn number(text: &mut Tree, target: &str, title: &str, web: bool) {
             // "Fonts (p. #)" already says where
             let before = without_word(before).trim_end_matches(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | '[' | ';' | ':'));
             lit(&format!("{before}{}", after.trim_start_matches([')', ']'])))
+        } else if let Target::Figure(_, label) = to {
+            lit(&format!("{}{label}{after}", without_word(before)))
         } else {
             join(without_word(before), Tree::Quote(Box::new(lit(title))), after)
         };
@@ -305,6 +327,21 @@ mod tests {
         assert_eq!(link("[The Fonts (S. #)](#f)", true), "{The Fonts}");
         assert_eq!(link("[the fonts, page #](#f)", true), "{the fonts}");
         assert_eq!(link("[#](#f)", true), "{“The Fonts”}");
+    }
+
+    #[test]
+    fn the_number_of_a_figure() {
+        let show = |text: &str, web| {
+            let config = crate::config::Config::default();
+            let t = crate::process::figures::new(&config).process(Parser::parse(&format!("{text}\n\n![A/a/](a.svg)\n\n![B/b/](b.svg)\n")).resolve());
+            show(&PageRefs { web }.process(t)).split("\n").next().unwrap().trim().to_string()
+        };
+        for web in [false, true] {
+            assert_eq!(show("See [fig. #](#b) and [#](#a).", web), "See {fig.~2} and {1}.");
+        }
+        assert_eq!(show("[figure # on page #](#b)", false), "{figure~2 on page #}");
+        assert_eq!(show("On [page #](#b).", false), "On {page~<b>}.");
+        assert_eq!(show("On [page #](#b).", true).replace("Abbildung", "Figure"), "On {Figure~2}.");
     }
 
     #[test]

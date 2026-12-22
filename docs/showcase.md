@@ -364,3 +364,29 @@ rest in [Notes in the margin (p. #)](#notes-in-the-margin).
 ```
 
 <img src="../assets/showcase/20-contents.png" alt="Contents and page numbers, set by mato" width="397">
+
+## Numbered figures and tables
+
+A `/name/` at the end of a caption gives a figure or table its number, and a `#` in a link to it becomes that number. The caption of a table or diagram is a paragraph below it that starts with a colon.
+
+````text
+The shapes are in [figure #](#shapes), the way to the page in
+[figure #](#way), and [table #](#paper) has the sizes of paper.
+
+![Three shapes/shapes/|160x90](drawing.svg)
+
+```pikchr
+box "Text" fit; arrow; box "mato" fit; arrow; box "PDF" fit
+```
+
+: From the text to the page/way/
+
+| Paper | Width | Height |
+|:--|--:|--:|
+| A4 | 210 mm | 297 mm |
+| A5 | 148 mm | 210 mm |
+
+: Sizes of paper/paper/
+````
+
+<img src="../assets/showcase/21-numbered.png" alt="Numbered figures and tables, set by mato" width="397">

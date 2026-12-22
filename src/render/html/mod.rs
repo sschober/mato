@@ -421,6 +421,22 @@ impl Renderer<'_> {
                 }
                 out + "</ul></nav>"
             }
+            Tree::Figure(f) => {
+                let id = if f.name.is_empty() { String::new() } else { format!(" id=\"{}\"", escape_attr(&f.name)) };
+                let body = self.render_inner(f.body);
+                let caption = self.render_inner(f.caption);
+                if let Some(rest) = body.strip_prefix("<table") {
+                    let caption = if caption.is_empty() { caption } else { format!("<caption>{caption}</caption>") };
+                    format!("<table{id}{}", rest.replacen('>', &format!(">{caption}"), 1))
+                } else if let Some(rest) = body.strip_prefix("<figure") {
+                    let caption = if caption.is_empty() { caption } else { format!("<figcaption>{caption}</figcaption>") };
+                    let rest = rest.strip_suffix("</figure>").unwrap_or(rest);
+                    format!("<figure{id}{rest}{caption}</figure>")
+                } else {
+                    // (a diagram shown as code)
+                    format!("{body}<span class=\"caption\"{id}>{caption}</span>")
+                }
+            }
             Tree::Bibliography(works) => {
                 let mut out = String::from("<ul class=\"bibliography\">");
                 for w in works {
