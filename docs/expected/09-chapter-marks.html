@@ -284,7 +284,7 @@ article { position: relative; z-index: 0; }
 
 </style>
 <style>
-/* The diary's page with English text, and Iosevka for code. */
+/* The style `diary` with English text, and what the web page has besides. */
 /* diary: mato's own A5 page, Alegreya with Grenze Gotisch margin notes (German) */
 :root { --lang: de; }
 
@@ -302,7 +302,7 @@ h3 { font-size: 10pt; font-style: italic; font-weight: normal; }
 
 
 :root { --lang: en; }
-code  { font-family: "Iosevka Curly Slab", "IBM Plex Mono"; }
+code  { font-family: "IBM Plex Mono"; }
 
 /* the HTML page */
 @media screen {
@@ -310,39 +310,38 @@ p { text-indent: 0; }
 h1, h2, h3 { text-transform: none; }
 .note { line-height: inherit; }
 
-/* our own copies of the fonts (Alegreya and Grenze Gotisch in their
-   Latin subset); a CDN's versioned addresses go stale */
+/* the fonts come along, in ../fonts */
 @font-face {
   font-family: 'Alegreya';
-  src: url('/fonts/Alegreya-Variable.woff2') format('woff2');
+  src: url('../fonts/Alegreya-Variable.woff2') format('woff2');
   font-weight: 400 900;
   font-style: normal;
 }
 @font-face {
   font-family: 'Alegreya';
-  src: url('/fonts/Alegreya-Italic-Variable.woff2') format('woff2');
+  src: url('../fonts/Alegreya-Italic-Variable.woff2') format('woff2');
   font-weight: 400 900;
   font-style: italic;
 }
 @font-face {
   font-family: 'Grenze Gotisch';
-  src: url('/fonts/GrenzeGotisch-Variable.woff2') format('woff2');
+  src: url('../fonts/GrenzeGotisch-Variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
 }
 @font-face {
-  font-family: 'Iosevka Curly Slab';
-  src: url('/fonts/IosevkaCurlySlab-Regular.woff2') format('woff2');
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/IBMPlexMono-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
 }
 
 :root {
-  --text: #2b2620;
-  --muted: #6b6255;
-  --bg: #fdfaf3;
+  --text: #17231c;
+  --muted: #58675d;
+  --bg: #ffffff;
   --link: var(--mdb);
-  --rule: #d8d0bf;
+  --rule: #cfd8cf;
   /* always light grey on light paper; on a dark page that would glow,
      so it has a color of its own there */
   --watermark-color: var(--lightgrey);
@@ -350,31 +349,31 @@ h1, h2, h3 { text-transform: none; }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #e8e2d5;
-    --muted: #9a9081;
-    --bg: #1c1913;
+    --text: #e4ebe5;
+    --muted: #93a398;
+    --bg: #14201a;
     --link: #6fb8e0;
-    --rule: #443f33;
+    --rule: #35463c;
     --watermark-color: var(--rule);
   }
 }
 
-/* the diary app switches day and night with data-theme on the root
-   element, whatever the browser prefers */
+/* a page around this one may switch day and night with data-theme on the
+   root element, whatever the browser prefers */
 :root[data-theme="dark"] {
-  --text: #e8e2d5;
-  --muted: #9a9081;
-  --bg: #1c1913;
+  --text: #e4ebe5;
+  --muted: #93a398;
+  --bg: #14201a;
   --link: #6fb8e0;
-  --rule: #443f33;
+  --rule: #35463c;
   --watermark-color: var(--rule);
 }
 :root[data-theme="light"] {
-  --text: #2b2620;
-  --muted: #6b6255;
-  --bg: #fdfaf3;
+  --text: #17231c;
+  --muted: #58675d;
+  --bg: #ffffff;
   --link: var(--mdb);
-  --rule: #d8d0bf;
+  --rule: #cfd8cf;
   --watermark-color: var(--lightgrey);
 }
 
@@ -398,7 +397,6 @@ body {
    as in the PDF */
 .heading-1 {
   font-variant: small-caps; font-weight: 400; font-size: 1.3em;
-  /* the rule under the date */
   border: none; border-bottom: 1px solid var(--rule); padding-bottom: 0.3em;
 }
 .heading-2 {
@@ -446,8 +444,9 @@ p { margin: 0; }
 p:not(:has(.dropcap)):not(.after-label) { text-indent: 1.5em; }
 
 code, pre, .language-npm, pre code {
-  font-family: 'Iosevka Curly Slab', ui-monospace, monospace;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
 }
+pre { font-size: 0.82em; }
 }
 
 </style>
@@ -474,8 +473,8 @@ document.fonts.ready.then(() => {
 <p><span class="chapter-mark" style="color:var(--mato_dark_green)">S</span><span class="chapter-watermark" aria-hidden="true">S</span>
 A chapter mark is a line of its own. It puts a large letter in
 the right margin and a pale copy of it lower on the page. The
-color is optional and comes from the preamble. The diary uses
-chapter marks for the initial of the weekday, here <em>Sunday</em>.
+color is optional and comes from the style sheet. In a diary the
+mark can be the initial of the weekday, here <em>Sunday</em>.
 </p>
 
 </article>

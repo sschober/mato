@@ -95,6 +95,12 @@ mato takes the first one that is installed. `serif`, `sans-serif` and
 `monospace` stand for Source Serif, IBM Plex Sans and IBM Plex Mono. A
 `font-weight` of 600 or more is bold.
 
+`mato fonts install` downloads the fonts of the built-in styles, Alegreya, IBM
+Plex, Source Serif, Inter, Roboto Condensed and Grenze Gotisch, in fixed
+versions and checked by SHA-256. What your system already has is used instead;
+with `--no-download` it uses only that. Iosevka is taken from the system if it
+is there, but not downloaded, as its packages are over 100 MB.
+
 ## The line grid
 
 mato sets every line on a grid, so that lines on facing pages are level.

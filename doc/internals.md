@@ -16,7 +16,7 @@ tests. For a first start see [the README](../README.md).
 
 mato is the MArkdown TransfOrmer framework.
 
-![mato logo](../assets/logo.svg)
+<img src="../assets/logo.svg" alt="mato" width="200">
 
 ## From Markdown to PDF
 

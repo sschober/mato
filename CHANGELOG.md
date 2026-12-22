@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## Unreleased
+
+- A new README, logo and documentation site, and the
+  [showcase](docs/showcase.md) with a picture of every feature.
+
 ## 0.6.1
 
 - Web pages: a note in the left margin keeps its code, italics and links, and

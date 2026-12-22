@@ -1,0 +1,5 @@
+@import "details.css";
+@page { margin: 6mm 17mm 3mm 19mm; }
+body { font: 11pt/14pt Alegreya; }
+.note { font: italic 8pt Alegreya; }
+@media print { .note { width: 14mm; margin: 0 2mm; } }

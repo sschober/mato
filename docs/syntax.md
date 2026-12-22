@@ -58,8 +58,8 @@ between them.
 for internal links. The name has no spaces. Only a trailing `/name/` counts
 as an anchor, so `### CI / CD` is a plain heading with a slash in it.
 
-**Bookmarks.** In the PDF every heading of levels one
-to three is a bookmark, nested by level, and the PDF opens with the
+**Bookmarks.** In the PDF every heading
+is a bookmark, nested by level, and the PDF opens with the
 bookmarks shown.
 
 ### Lists
@@ -172,7 +172,7 @@ uses an `<img>`, which shows whatever the browser can.
 A chapter mark is a line of its own. It puts a large letter in the right
 margin and a huge pale copy of it as a watermark lower on the page. The
 optional `\{color}` at its start colors the letter. The
-color names come from the style sheet's `:root`. The diary uses chapter
+color names come from the style sheet's `:root`. A diary may use chapter
 marks as the weekday's initial.
 
 ### Commands

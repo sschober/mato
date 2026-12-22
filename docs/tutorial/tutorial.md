@@ -173,7 +173,7 @@ new one at every heading of level one.
 
 ## A diary entry
 
-Everything together, as the diary uses it:
+Everything together, in a page of a diary:
 
 ```
 # 29. November 2026

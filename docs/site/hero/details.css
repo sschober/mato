@@ -1,0 +1,6 @@
+/* the close-ups of the start page: small sheets, shown enlarged, all at the
+   same scale (margin.md has notes and wider margins) */
+@import "book";
+:root { --lang: en; }
+@page { size: 78mm 52mm; margin: 3mm 10mm 3mm; @bottom-center { content: none; } }
+body { font: 13pt/16pt Alegreya; }
