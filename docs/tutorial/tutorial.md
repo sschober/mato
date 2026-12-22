@@ -105,8 +105,10 @@ paragraph; it may stand on a line of its own above it.
 
 There are six levels, as in Markdown; four to six look like three.
 
-A heading can carry an anchor, `## Where to go/where/`, and a link can
-point to it: `[see below](#where)`. Links to the web work as in
+A link can point to a heading by its text, in lower case and with
+hyphens: `[see below](#where-to-go)` leads to `## Where to go`. A
+heading can also carry a name of its own, `## Where to go/where/`, for
+`[see below](#where)`. Links to the web work as in
 Markdown, `[Pikchr](https://pikchr.org/)`.
 
 ## Typographic touches

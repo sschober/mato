@@ -1,3 +1,4 @@
+pub mod anchors;
 pub mod canonicalize;
 pub mod chain;
 pub mod code_block;

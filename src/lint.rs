@@ -2,6 +2,7 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Parser};
+use crate::process::anchors;
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
@@ -21,13 +22,14 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
     let mut w = Walk::default();
     w.walk(tree, false);
     let mut diags = Vec::new();
+    let anchors: BTreeSet<String> = anchors::names(&w.headings).into_iter().collect();
     for target in &w.refs {
-        if !w.anchors.contains(target) {
+        if anchors::resolve(target, |n| anchors.contains(n)).is_none() {
             let (line, col) = find(text, &format!("(#{target})"), "");
             diags.push(Diagnostic {
                 line,
                 col,
-                message: format!("link to unknown anchor '#{target}' (a heading names one as '# Title/{target}/')"),
+                message: format!("link to unknown anchor '#{target}' (a heading's is its text in lower case with hyphens, or as in '# Title/{target}/')"),
             });
         }
     }
@@ -61,7 +63,8 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
 
 #[derive(Default)]
 struct Walk {
-    anchors: BTreeSet<String>,
+    /// the name written in each heading, and its text
+    headings: Vec<(String, String)>,
     refs: Vec<String>,
     stray_colors: Vec<String>,
     /// the source of every diagram block, in order
@@ -72,9 +75,7 @@ impl Walk {
     fn walk(&mut self, t: &Tree, in_mark: bool) {
         match t {
             Tree::Heading(b, _, name) => {
-                if !name.is_empty() {
-                    self.anchors.insert(name.clone());
-                }
+                self.headings.push((name.clone(), anchors::plain(b)));
                 self.walk(b, in_mark);
             }
             Tree::DocRef(target, b) => {
@@ -150,6 +151,12 @@ mod tests {
         let d = lint("# A/a/\n\nSee [x](#b).\n");
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].line, d[0].col), (3, 8));
+    }
+
+    #[test]
+    fn anchors_made_of_the_heading() {
+        assert!(lint("# Where to go\n\nSee [x](#where-to-go).\n").is_empty());
+        assert_eq!(lint("# Where to go/where/\n\nSee [x](#where-to-go).\n").len(), 1);
     }
 
     #[test]

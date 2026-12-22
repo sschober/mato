@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 use syntax::Tree;
 
-use crate::process::{canonicalize, chain, code_block, image_converter};
+use crate::process::{anchors, canonicalize, chain, code_block, image_converter};
 
 pub mod bincache;
 pub mod config;
@@ -80,12 +80,13 @@ pub fn read_input(source_file: &str) -> String {
 
 /// constructs what is considered by us to be a default chain:
 ///
-/// `canonicalize -> image_converter -> code_block_converter`
+/// `code_block -> anchors -> canonicalize -> image_converter`
 ///
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
     m_trc!("constructing chain...");
-    let chain = chain::new(code_block::new(), canonicalize::new(replace_numerals))
+    let chain = chain::new(code_block::new(), anchors::new())
+        .append(canonicalize::new(replace_numerals))
         .append(image_converter::new(config));
     m_trc!("done");
     m_dbg!("chain: {:?}", chain);
@@ -97,7 +98,7 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
 /// directory and SVG into PDF. A browser wants the path as
 /// written, relative to the page next to the source.
 pub fn create_html_chain(replace_numerals: bool) -> Chain<'static> {
-    chain::new(code_block::new(), canonicalize::new(replace_numerals))
+    chain::new(code_block::new(), anchors::new()).append(canonicalize::new(replace_numerals))
 }
 
 const MATO_CONFIG_DIR_NAME: &str = "mato";

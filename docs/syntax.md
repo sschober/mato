@@ -52,8 +52,13 @@ A line underlined with `===` or `---` (three or more) is a heading 1 or 2, too.
 A heading that directly follows another heading gets no extra space
 between them.
 
-**Anchors.** `# Title/name/` gives the heading the anchor `name`, a target
-for internal links. The name has no spaces. Only a trailing `/name/` counts
+**Anchors.** Every heading is a target for internal links. Its anchor is its text
+as on GitHub: in lower case, a hyphen for each space, without punctuation.
+`[there](#where-to-go)` leads to `## Where to go`. When several headings have the
+same text, the second is `#notes-1`, the third `#notes-2`.
+
+`# Title/name/` gives the heading the anchor `name` instead, which stays when
+the text changes. The name has no spaces. Only a trailing `/name/` counts
 as an anchor, so `### CI / CD` is a plain heading with a slash in it.
 
 **Bookmarks.** In the PDF every heading
@@ -226,7 +231,7 @@ Any other command is left out, with a warning. HTML leaves all of them out, and
 | two spaces or `\` at the end of a line, `<br>` | line break | |
 | `\*` | the mark itself | for every mark; not before `(`, `%`, `~` and `-`: `\%` is where a word may be hyphenated, `\~` a space that does not break, `\-` a minus |
 | `&copy;`, `&#8364;` | ©, € | the usual names |
-| `[text](#name)` | internal link | to a heading with the anchor `/name/` |
+| `[text](#name)` | internal link | to the heading with this anchor, see [Headings](#headings) |
 
 Footnotes, margin notes and chapter marks may contain other inline markup,
 and they may contain balanced parentheses: `^(see (p. 3) there)`.
@@ -248,7 +253,7 @@ entry.md:12:7: warning: unclosed italic '_', taken as text
 
 `mato lint` also checks the finished document:
 
-- links to an `#anchor` that no heading defines
+- links to an `#anchor` that no heading has
 - a `\{color}` outside a chapter mark or margin note (it only works at their start)
 - a `[^name]` without its text
 - a `%` drop cap that is not followed by a letter

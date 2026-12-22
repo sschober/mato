@@ -4,6 +4,13 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.9.0
+
+- Every heading has an anchor, made of its text as on GitHub: `[there](#where-to-go)`
+  finds `## Where to go`, in the PDF and on the web page. `## Where to go/where/`
+  still gives it a name of your own instead.
+- A link may name its anchor as a browser writes it (`#%C3%BCber-uns`).
+
 ## 0.8.0
 
 - Lists as on GitHub: an item may hold several paragraphs, quotations, code and

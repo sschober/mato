@@ -191,6 +191,15 @@ impl Tree {
         }
     }
 
+    /// `f` on every node in the order of the text, the outer ones first
+    pub fn each_in_order(&mut self, mut f: impl FnMut(&mut Tree)) {
+        let mut stack = vec![self];
+        while let Some(t) = stack.pop() {
+            f(t);
+            stack.extend(t.children_mut().into_iter().rev());
+        }
+    }
+
     /// what is meant instead of how it was written: no [`Tree::Source`]
     #[must_use]
     pub fn resolve(mut self) -> Tree {

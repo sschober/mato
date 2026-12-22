@@ -471,7 +471,7 @@ document.fonts.ready.then(() => {
 <body>
 <header class="title-page"><p>A mato tutorial</p></header>
 <article>
-<p><h1 class="heading-1">A mato tutorial</h1><span class="vspace"></span>
+<p><h1 class="heading-1" id="a-mato-tutorial">A mato tutorial</h1><span class="vspace"></span>
 <span class="chapter-mark" style="color:var(--mato_dark_blue)">m</span><span class="chapter-watermark" aria-hidden="true">m</span>
 <span class="dropcap" style="--dropcap-lines:2">m</span>ato turns Markdown into typeset PDF and into HTML. You
 write plain text with a few marks in it, and mato sets it with real
@@ -481,7 +481,7 @@ Lists, tables, quotations and links are
 written as on GitHub; the few differences are in the syntax
 reference. This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, <code>docs/tutorial/tutorial.md</code>.
-<h2 class="heading-2">The mato command</h2><span class="vspace"></span>
+<h2 class="heading-2" id="the-mato-command">The mato command</h2><span class="vspace"></span>
 </p>
 <p>Everything is one program, <code>mato</code>. Install it from mato's repository
 and fetch its fonts and hyphenation patterns:
@@ -500,7 +500,7 @@ there.
 </p>
 <p><ul><li><code>mato html</code> writes an HTML page.</li><li><code>mato lint</code> checks a document without setting it.</li><li><code>mato fmt</code> writes it back in a normalized form.</li><li><code>mato edit</code> opens an editor next to a live PDF preview.</li><li><code>mato styles</code> lists the page styles.</li></ul>
 <code>mato help</code> lists them all.
-<h2 class="heading-2">A first document</h2><span class="vspace"></span>
+<h2 class="heading-2" id="a-first-document">A first document</h2><span class="vspace"></span>
 </p>
 <p>Write a file <code>hello.md</code>:
 </p>
@@ -524,7 +524,7 @@ again whenever you save it.
 </p>
 <p>A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.
-<h2 class="heading-2">Marking up text</h2><span class="vspace"></span>
+<h2 class="heading-2" id="marking-up-text">Marking up text</h2><span class="vspace"></span>
 </p>
 <p>Most marks look like ordinary Markdown:
 </p>
@@ -549,7 +549,7 @@ markup and even parentheses of its own.
 appears in the right margin next to the line where it was written.
 <code>&lt;(...)</code> puts one into the left margin, beside the first line of its
 paragraph; it may stand on a line of its own above it.
-<h2 class="heading-2">Headings and links</h2><span class="vspace"></span>
+<h2 class="heading-2" id="headings-and-links">Headings and links</h2><span class="vspace"></span>
 </p>
 <p><pre><code># Level one
 ## Level two
@@ -558,10 +558,12 @@ paragraph; it may stand on a line of its own above it.
 </p>
 <p>There are six levels, as in Markdown; four to six look like three.
 </p>
-<p>A heading can carry an anchor, <code>## Where to go/where/</code>, and a link can
-point to it: <code>[see below](#where)</code>. Links to the web work as in
+<p>A link can point to a heading by its text, in lower case and with
+hyphens: <code>[see below](#where-to-go)</code> leads to <code>## Where to go</code>. A
+heading can also carry a name of its own, <code>## Where to go/where/</code>, for
+<code>[see below](#where)</code>. Links to the web work as in
 Markdown, <code>[Pikchr](https://pikchr.org/)</code>.
-<h2 class="heading-2">Typographic touches</h2><span class="vspace"></span>
+<h2 class="heading-2" id="typographic-touches">Typographic touches</h2><span class="vspace"></span>
 </p>
 <p>A percent sign before the first letter of a paragraph makes a large
 initial, two lines deep, and two percent signs make it three lines
@@ -582,7 +584,7 @@ abbreviations are written, becomes small capitals throughout: <code>{USB}</code>
 <p>Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: <span class="oldstyle-nums">1984</span> or <span class="oldstyle-nums">3</span>.<span class="oldstyle-nums">14159</span>. Headings and code
 are left as they are and show the font's default figures.
-<h2 class="heading-2">Styles</h2><span class="vspace"></span>
+<h2 class="heading-2" id="styles">Styles</h2><span class="vspace"></span>
 </p>
 <p>mato comes with page styles: <code>mato styles</code> lists them, and
 </p>
@@ -618,7 +620,7 @@ everything it can set.
 </p>
 <p>There is a style for slides, too: <code>mato --style slides talk.md</code> starts a
 new one at every heading of level one.
-<h2 class="heading-2">A diary entry</h2><span class="vspace"></span>
+<h2 class="heading-2" id="a-diary-entry">A diary entry</h2><span class="vspace"></span>
 </p>
 <p>Everything together, in a page of a diary:
 </p>
@@ -639,7 +641,7 @@ glyphs.
 </p>
 <p>The date is the heading, the chapter mark shows the weekday's initial,
 and the times of day go into the left margin.
-<h2 class="heading-2">When something goes wrong</h2><span class="vspace"></span>
+<h2 class="heading-2" id="when-something-goes-wrong">When something goes wrong</h2><span class="vspace"></span>
 </p>
 <p>mato never stops at a markup mistake. A mark without its partner before
 the end of the paragraph stays plain text, and mato says so on
@@ -659,7 +661,7 @@ scripts and editors.
 make the text between them italic. Put such words in <code>code</code>.</li><li>A footnote with an unbalanced parenthesis inside ends too early or
 never.</li><li><code>&gt;(m)</code> instead of <code>&gt;&gt;(m)</code> makes a margin note instead of a chapter
 mark.</li></ul>
-<h2 class="heading-2">Where to go next</h2><span class="vspace"></span>
+<h2 class="heading-2" id="where-to-go-next">Where to go next</h2><span class="vspace"></span>
 </p>
 <p>The showcase has one page for every feature, the syntax reference lists
 each mark with its exact rules, and the style sheet reference does the
