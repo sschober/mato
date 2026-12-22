@@ -25,7 +25,8 @@
 //! full page sits on the bottom margin.
 use std::path::{Path, PathBuf};
 
-use crate::render::grout::{Face, PageStyle, PT};
+use crate::font::Font;
+use crate::typeset::{Face, PageStyle, PT};
 
 /// basic units per inch
 const INCH: f64 = 72_000.0;
@@ -431,7 +432,7 @@ fn family(list: &str) -> Option<String> {
             known.map_or_else(|| n.chars().filter(|c| !c.is_whitespace()).collect(), |(_, m)| m.to_string())
         })
         .collect();
-    let installed = |f: &&String| crate::data::dirs().iter().any(|d| d.join("devpdf").join(format!("{f}R")).is_file());
+    let installed = |f: &&String| Font::locate(&format!("{f}R")).is_ok();
     if names.len() > 1 {
         if let Some(f) = names.iter().find(installed) {
             return Some(f.clone());
@@ -449,7 +450,6 @@ fn css_family(name: &str) -> String {
 /// one face by its file's name
 fn face_name(family: &str, face: Face) -> String {
     let suffix = match face {
-        Face::R if family == "GrenzeGothisch" => "",
         Face::R => "R",
         Face::I => "I",
         Face::B => "B",
@@ -984,7 +984,7 @@ pub fn write(s: &Setup) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::grout::preamble;
+    use crate::typeset::preamble;
 
     fn one(css: &str) -> Setup {
         read(&[Sheet::text("t.css", css)], None).unwrap()

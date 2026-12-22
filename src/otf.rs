@@ -1,28 +1,18 @@
-//! Metrics straight from an OpenType (CFF or TrueType) font, as the AFM
-//! file fontforge would write for it, so that `matofont` needs neither
-//! fontforge nor an AFM file. Only what afmtodit reads is written: the
-//! names, the italic angle, every glyph's width, name and bounding box, and
-//! the kerning pairs. The rules are fontforge's, found by comparing with
-//! its AFM files for fourteen fonts:
+//! A font file (OpenType with CFF or TrueType outlines) read for mato:
+//! the tables `crate::font::Font` holds, and the font to embed. The rules:
 //!
-//! - glyphs: those with a Unicode code point first, by code point (a glyph
-//!   with several, at its lowest), then the others by glyph id; `C` is the
-//!   code point up to 255, else -1
-//! - widths unscaled (the fonts have 1000 units to the em), bounding boxes
-//!   of the outline's extremes, the lower left rounded down, the upper
-//!   right up
+//! - measures in thousandths of an em; heights and depths are the
+//!   outline's extremes, rounded outwards
 //! - kerning: the pair positioning lookups of the `kern` feature, in lookup
 //!   order; within a lookup the first subtable that holds a pair decides
-//!   it, and only non-zero advances are written; the pairs of one first
-//!   glyph come in the reverse order they were found, the first glyphs in
-//!   the order of the glyphs above. Here mato departs from fontforge
-//!   (0.2.66): fontforge leaves out a class subtable's class 0, the glyphs
-//!   no class names, though fonts kern with it ("A" before every lower
-//!   case letter, the hyphen before capitals) and HarfBuzz applies it;
-//!   mato keeps it, its pairs after those of the named classes
+//!   it, and class 0 of a class subtable (the glyphs no class names)
+//!   counts too: fonts kern with it ("A" before every lower case letter,
+//!   the hyphen before capitals)
+//! - ligatures, contextual forms and old style figures: what the font's
+//!   own features do to text, found by shaping (`forms`)
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 
+use crate::font::{Font, Glyph, Ligature};
 use ttf_parser::{gpos, Face, GlyphId, OutlineBuilder, Tag};
 
 /// the tight bounding box of an outline, as fontTools' BoundsPen computes
@@ -337,100 +327,6 @@ pub fn faces(data: &[u8]) -> Vec<(u32, Option<String>)> {
         .collect()
 }
 
-/// the AFM text fontforge would write for the font in `data` (index
-/// `index` of a collection), as far as afmtodit reads it; with `subset`
-/// only some of the glyphs (see `kept_glyphs`)
-pub fn afm(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<String, String> {
-    let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
-    let (font_name, full, family, version) = font_names(&face);
-    let italic = face.italic_angle() as f64;
-
-    let n = face.number_of_glyphs();
-    let names = glyph_names(&face, n);
-
-    // the lowest code point of each glyph
-    let mut uni: HashMap<u16, u32> = HashMap::new();
-    if let Some(cmap) = face.tables().cmap {
-        for st in cmap.subtables {
-            if !st.is_unicode() {
-                continue;
-            }
-            st.codepoints(|cp| {
-                if let Some(g) = st.glyph_index(cp) {
-                    let e = uni.entry(g.0).or_insert(cp);
-                    if cp < *e {
-                        *e = cp;
-                    }
-                }
-            });
-        }
-    }
-    let mut encoded: Vec<(u32, u16)> = uni.iter().map(|(g, cp)| (*cp, *g)).collect();
-    encoded.sort();
-    let mut order: Vec<(i64, u16)> = encoded.iter().map(|(cp, g)| (if *cp <= 255 { *cp as i64 } else { -1 }, *g)).collect();
-    order.extend((0..n).filter(|g| !uni.contains_key(g)).map(|g| (-1, g)));
-    let keep = kept_glyphs(&face, subset);
-    if let Some(k) = &keep {
-        order.retain(|(_, g)| k.contains(g));
-    }
-
-    let mut o = String::new();
-    o.push_str("StartFontMetrics 2.0\n");
-    if let Some(v) = &font_name {
-        o.push_str(&format!("FontName {v}\n"));
-    }
-    if let Some(v) = &full {
-        o.push_str(&format!("FullName {v}\n"));
-    }
-    if let Some(v) = &family {
-        o.push_str(&format!("FamilyName {v}\n"));
-    }
-    o.push_str(&format!("ItalicAngle {}\n", crate::afm::g(italic)));
-    if let Some(v) = &version {
-        o.push_str(&format!("Version {v}\n"));
-    }
-    // AFM measures in thousandths of an em; a font with another number of
-    // units to the em (Inter: 2048) is scaled to that
-    let upm = face.units_per_em();
-    let k = if upm == 1000 || upm == 0 { 1.0 } else { 1000.0 / f64::from(upm) };
-    o.push_str(&format!("StartCharMetrics {}\n", order.len()));
-    for (code, g) in &order {
-        let w = face.glyph_hor_advance(GlyphId(*g)).unwrap_or(0);
-        let w = if k == 1.0 { i64::from(w) } else { (f64::from(w) * k).round() as i64 };
-        let mut b = Bounds { cur: (0.0, 0.0), b: None };
-        face.outline_glyph(GlyphId(*g), &mut b);
-        let (x0, y0, x1, y1) = b.b.map_or((0, 0, 0, 0), |(a, b, c, d)| {
-            ((a * k).floor() as i64, (b * k).floor() as i64, (c * k).ceil() as i64, (d * k).ceil() as i64)
-        });
-        o.push_str(&format!("C {code} ; WX {w} ; N {} ; B {x0} {y0} {x1} {y1} ;\n", names[*g as usize]));
-    }
-    o.push_str("EndCharMetrics\n");
-
-    let mut kerns = kern_pairs(&face, n);
-    if let Some(k) = &keep {
-        kerns.retain(|(a, b, _)| k.contains(a) && k.contains(b));
-    }
-    if !kerns.is_empty() {
-        let mut by_first: HashMap<u16, Vec<(u16, i16)>> = HashMap::new();
-        for (a, b, v) in kerns {
-            by_first.entry(a).or_default().push((b, v));
-        }
-        let count: usize = by_first.values().map(Vec::len).sum();
-        o.push_str(&format!("StartKernData\nStartKernPairs {count}\n"));
-        for (_, a) in &order {
-            if let Some(list) = by_first.get(a) {
-                for (b, v) in list.iter().rev() {
-                    let v = if k == 1.0 { i64::from(*v) } else { (f64::from(*v) * k).round() as i64 };
-                    o.push_str(&format!("KPX {} {} {v}\n", names[*a as usize], names[*b as usize]));
-                }
-            }
-        }
-        o.push_str("EndKernPairs\nEndKernData\n");
-    }
-    o.push_str("EndFontMetrics\n");
-    Ok(o)
-}
-
 /// every glyph's name. ttf-parser looks a `post` format 2 name up by
 /// counting through the name list, which for Iosevka's 48,797 glyphs takes
 /// some twenty seconds; here the list is read once.
@@ -536,13 +432,13 @@ fn kern_pairs(face: &Face, n: u16) -> Vec<(u16, u16, i16)> {
 #[derive(Debug, Default, PartialEq)]
 pub struct Forms {
     /// letters that become one glyph: ("fi", "fi"), ("Th", "T_h.liga")
-    pub ligatures: Vec<(String, String)>,
+    pub ligatures: Vec<(String, u16)>,
     /// a letter that takes another form before another letter, the next
     /// one unchanged: ('f', 't', "f.t")
-    pub before: Vec<(char, char, String)>,
+    pub before: Vec<(char, char, u16)>,
     /// the figures under `onum` and `pnum`, '0'..'9'; empty when the font
     /// has no `onum` feature
-    pub oldstyle: Vec<(char, String)>,
+    pub oldstyle: Vec<(char, u16)>,
 }
 
 /// the letters whose pairs are tried: Basic Latin and Latin-1
@@ -555,9 +451,6 @@ fn probe_letters() -> impl Iterator<Item = char> {
 pub fn forms(data: &[u8], index: u32) -> Result<Forms, String> {
     use std::str::FromStr;
     let face = rustybuzz::Face::from_slice(data, index).ok_or("not a font")?;
-    let n = face.number_of_glyphs();
-    let names = glyph_names(&face, n);
-    let name = |g: u32| names.get(g as usize).cloned().unwrap_or_default();
     let shape = |text: &str, features: &[rustybuzz::Feature]| -> Vec<u32> {
         let mut buf = rustybuzz::UnicodeBuffer::new();
         buf.push_str(text);
@@ -571,15 +464,15 @@ pub fn forms(data: &[u8], index: u32) -> Result<Forms, String> {
         for &(b, gb) in &letters {
             let out = shape(&format!("{a}{b}"), &[]);
             match out[..] {
-                [g] => f.ligatures.push((format!("{a}{b}"), name(g))),
-                [g0, g1] if g0 != ga && g1 == gb => f.before.push((a, b, name(g0))),
+                [g] => f.ligatures.push((format!("{a}{b}"), g as u16)),
+                [g0, g1] if g0 != ga && g1 == gb => f.before.push((a, b, g0 as u16)),
                 _ => {}
             }
         }
     }
     for t in ["ffi", "ffl"] {
         if let [g] = shape(t, &[])[..] {
-            f.ligatures.push((t.to_string(), name(g)));
+            f.ligatures.push((t.to_string(), g as u16));
         }
     }
     let has_onum = face.tables().gsub.is_some_and(|g| g.features.into_iter().any(|x| x.tag == Tag::from_bytes(b"onum")));
@@ -587,11 +480,184 @@ pub fn forms(data: &[u8], index: u32) -> Result<Forms, String> {
         let feats: Vec<rustybuzz::Feature> = ["onum", "pnum"].iter().filter_map(|s| rustybuzz::Feature::from_str(s).ok()).collect();
         for d in '0'..='9' {
             if let [g] = shape(&d.to_string(), &feats)[..] {
-                f.oldstyle.push((d, name(g)));
+                f.oldstyle.push((d, g as u16));
             }
         }
     }
     Ok(f)
+}
+
+/// a character without a meaning of its own
+fn is_private(c: char) -> bool {
+    matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..)
+}
+
+/// the letters a presentation form or ligature stands for
+fn letters_of(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{FB00}' => "ff",
+        '\u{FB01}' => "fi",
+        '\u{FB02}' => "fl",
+        '\u{FB03}' => "ffi",
+        '\u{FB04}' => "ffl",
+        '\u{FB05}' | '\u{FB06}' => "st",
+        _ => return None,
+    })
+}
+
+/// the names of the figures and signs that may have old style forms
+const OLDSTYLE: [(char, &str); 23] = [
+    ('0', "zero"), ('1', "one"), ('2', "two"), ('3', "three"), ('4', "four"), ('5', "five"), ('6', "six"), ('7', "seven"),
+    ('8', "eight"), ('9', "nine"), ('\u{A2}', "cent"), ('$', "dollar"), ('\u{20AC}', "Euro"), ('\u{20A3}', "franc"),
+    ('\u{20A4}', "lira"), ('\u{A3}', "sterling"), ('\u{A5}', "yen"), ('\u{20A1}', "colonmonetary"), ('\u{192}', "florin"),
+    ('#', "numbersign"), ('%', "percent"), ('\u{2030}', "perthousand"), ('\u{212E}', "estimated"),
+];
+
+/// a face as mato uses it (see `crate::font`) and the font file to embed:
+/// a CFF font as it is, a TrueType font cut down with `subsetter` to the
+/// glyphs kept (Iosevka's faces are 12 MB each). The PDF writer cuts it
+/// down again to the glyphs a document uses.
+pub fn face(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<(Font, Vec<u8>), String> {
+    let face = Face::parse(data, index).map_err(|e| format!("not a font: {e}"))?;
+    let n = face.number_of_glyphs();
+    let all_names = glyph_names(&face, n);
+    let mut keep: Vec<u16> = match kept_glyphs(&face, subset) {
+        Some(set) => set.into_iter().collect(),
+        None => (0..n).collect(),
+    };
+    keep.sort_unstable();
+    let at = |g: u16| keep.binary_search(&g).ok();
+    let cff = face.raw_face().table(Tag::from_bytes(b"CFF ")).is_some();
+    let remapper = subsetter::GlyphRemapper::new_from_glyphs_sorted(&keep);
+    let (file, index_out) = if cff {
+        (data.to_vec(), index)
+    } else {
+        (subsetter::subset(data, index, &remapper).map_err(|e| format!("cannot subset the font: {e:?}"))?, 0)
+    };
+    // thousandths of an em, for a font with any number of units to the em
+    let upm = f64::from(face.units_per_em());
+    let s = |v: f64| if upm == 1000.0 { v } else { v * 1000.0 / upm };
+    let r = |v: i16| s(f64::from(v)).round() as i32;
+    let bb = face.global_bounding_box();
+    let italic = face.italic_angle();
+    let mut f = Font {
+        ps_name: font_names(&face).0.unwrap_or_else(|| "Font".into()).replace(char::is_whitespace, ""),
+        cff,
+        index: index_out,
+        bbox: [r(bb.x_min), r(bb.y_min), r(bb.x_max), r(bb.y_max)],
+        italic_angle: italic.round() as i32,
+        ascent: r(face.ascender()),
+        descent: r(face.descender()),
+        cap_height: r(face.capital_height().unwrap_or(face.ascender() * 7 / 10)),
+        // fixed pitch, nonsymbolic, italic
+        flags: u32::from(face.is_monospaced()) | 32 | if italic != 0.0 { 64 } else { 0 },
+        ..Font::default()
+    };
+
+    // the characters, and of each glyph's the lowest, private ones and
+    // modifier letters (U+02BC for the apostrophe) last
+    let rank = |c: char| (matches!(c, '\u{2B0}'..='\u{2FF}') || is_private(c), c);
+    let mut lowest: HashMap<usize, char> = HashMap::new();
+    for st in face.tables().cmap.into_iter().flat_map(|c| c.subtables).filter(|st| st.is_unicode()) {
+        st.codepoints(|cp| {
+            if let (Some(c), Some(g)) = (char::from_u32(cp), st.glyph_index(cp).and_then(|g| at(g.0))) {
+                f.by_char.push((c, g as u16));
+                let e = lowest.entry(g).or_insert(c);
+                if rank(c) < rank(*e) {
+                    *e = c;
+                }
+            }
+        });
+    }
+    f.by_char.sort_by_key(|x| x.0);
+    f.by_char.dedup_by_key(|x| x.0);
+
+    for (i, &g) in keep.iter().enumerate() {
+        let mut b = Bounds { cur: (0.0, 0.0), b: None };
+        face.outline_glyph(GlyphId(g), &mut b);
+        let (below, above) = b.b.map_or((0.0, 0.0), |(_, y0, _, y1)| (s(y0).floor(), s(y1).ceil()));
+        f.glyphs.push(Glyph {
+            id: if cff { g } else { remapper.get(g).unwrap_or(0) },
+            width: s(f64::from(face.glyph_hor_advance(GlyphId(g)).unwrap_or(0))).round() as i16,
+            height: above.max(0.0) as i16,
+            depth: (-below).max(0.0) as i16,
+        });
+        f.names.push(&all_names[usize::from(g)]);
+        f.by_name.push(i as u16);
+    }
+    f.by_name.sort_by(|&a, &b| f.names.get(usize::from(a)).cmp(f.names.get(usize::from(b))));
+    f.space_width = f.glyph(' ').map_or(250, |g| i32::from(f.glyphs[g].width));
+
+    // what the font's features do (none in an old font without GSUB)
+    let forms = forms(data, index).unwrap_or_default();
+    let kept = |g: u16| at(g);
+    for (text, g) in &forms.ligatures {
+        let Some(g) = kept(*g) else { continue };
+        let common = ('\u{FB00}'..='\u{FB04}').any(|c| letters_of(c) == Some(text.as_str()) && [text.clone(), format!("uni{:04X}", c as u32)].contains(&f.names.get(g).to_string()));
+        f.ligatures.push(Ligature { letters: text.chars().collect(), glyph: g, common });
+    }
+    if forms == Forms::default() {
+        // no features to ask: the ligatures it has a character for
+        for c in '\u{FB00}'..='\u{FB04}' {
+            if let (Some(g), Some(t)) = (f.glyph(c), letters_of(c)) {
+                f.ligatures.push(Ligature { letters: t.chars().collect(), glyph: g, common: true });
+            }
+        }
+    }
+    f.ligatures.sort_by_key(|l| std::cmp::Reverse(l.letters.len()));
+    f.before = forms.before.iter().filter_map(|&(a, b, g)| Some(((a, b), kept(g)?))).collect();
+    f.before.sort_unstable();
+    f.oldstyle = forms.oldstyle.iter().filter_map(|&(c, g)| Some((c, kept(g)?))).collect();
+    for (c, name) in OLDSTYLE {
+        if f.oldstyle(c).is_none() {
+            if let Some(g) = [".oldstyle", ".tosf"].iter().find_map(|x| f.named(&format!("{name}{x}"))) {
+                f.oldstyle.push((c, g));
+            }
+        }
+    }
+
+    // the text of each glyph
+    for i in 0..keep.len() {
+        let t = glyph_text(&f, &lowest, i);
+        f.texts.push(&t);
+    }
+
+    let pairs = kern_pairs(&face, n)
+        .into_iter()
+        .filter_map(|(a, b, v)| Some((at(a)? as u16, at(b)? as u16, r(v) as i16)))
+        .collect();
+    f.set_kerns(pairs);
+    Ok((f, file))
+}
+
+/// the text glyph `i` stands for: its character, a ligature's letters
+/// (`f_f_i`, `fi`), a variant's base glyph (`a.sc`); empty when unknown
+fn glyph_text(f: &Font, lowest: &HashMap<usize, char>, i: usize) -> String {
+    let of = |c: char| letters_of(c).map_or_else(|| c.to_string(), str::to_string);
+    let own = lowest.get(&i).copied();
+    if let Some(c) = own.filter(|&c| !is_private(c)) {
+        return of(c);
+    }
+    if let Some(l) = f.ligatures.iter().find(|l| l.glyph == i) {
+        return l.letters.iter().collect();
+    }
+    let name = f.names.get(i);
+    let base = name.find('.').filter(|&d| d > 0).map_or(name, |d| &name[..d]);
+    let hex = |h: &str| -> Option<String> {
+        (h.len() >= 4 && h.is_ascii()).then_some(())?;
+        // uni00660069: several characters of four digits
+        let step = if h.len() % 4 == 0 { 4 } else { h.len() };
+        (0..h.len()).step_by(step).map(|k| u32::from_str_radix(&h[k..k + step], 16).ok().and_then(char::from_u32)).collect()
+    };
+    let part = |p: &str| -> Option<String> {
+        if ["ff", "fi", "fl", "ffi", "ffl", "st"].contains(&p) {
+            return Some(p.to_string());
+        }
+        let known = f.named(p).and_then(|g| lowest.get(&g)).map(|&c| of(c));
+        known.or_else(|| hex(p.strip_prefix("uni")?)).or_else(|| hex(p.strip_prefix('u')?))
+    };
+    let text: Option<String> = base.split('_').filter(|p| !p.is_empty()).map(part).collect();
+    text.filter(|t| !t.is_empty()).or_else(|| own.map(String::from)).unwrap_or_default()
 }
 
 /// whether `data` starts like an OpenType or TrueType font (or collection)
@@ -650,57 +716,4 @@ mod tests {
         assert!(is_font(b"ttcf...."));
         assert!(!is_font(b"StartFontMetrics 2.0"));
     }
-}
-
-/// the font file the PDF writer embeds, for a face: a TrueType font cut
-/// down with `subsetter` to the glyphs a font description keeps
-/// (`kept_glyphs`), in their order, a CFF font whole; and a map (`X.gid`)
-/// of the PDF descriptor's values and each glyph's name to its number in
-/// that file. The PDF writer cuts it down
-/// again to the glyphs a document uses and embeds it as a CID font.
-pub fn opentype(data: &[u8], index: u32, subset: Option<&Subset>) -> Result<(Vec<u8>, String), String> {
-    let face = Face::parse(data, index).map_err(|e| format!("cannot parse the font: {e}"))?;
-    let n = face.number_of_glyphs();
-    let mut keep: Vec<u16> = match kept_glyphs(&face, subset) {
-        Some(set) => set.into_iter().collect(),
-        None => (0..n).collect(),
-    };
-    keep.push(0);
-    keep.sort_unstable();
-    keep.dedup();
-    let cff = face.raw_face().table(Tag::from_bytes(b"CFF ")).is_some();
-    // a CFF font as it is: the fonts are small (Alegreya's four faces
-    // 1.9 MB), and the PDF writer then cuts it down once; Iosevka's
-    // TrueType faces are 12 MB each and are cut down here first
-    let remapper = subsetter::GlyphRemapper::new_from_glyphs_sorted(&keep);
-    let (font, index_out) = if cff {
-        (data.to_vec(), index)
-    } else {
-        (subsetter::subset(data, index, &remapper).map_err(|e| format!("cannot subset the font: {e:?}"))?, 0)
-    };
-    let gid = |g: u16| if cff { Some(g) } else { remapper.get(g) };
-    let names = glyph_names(&face, n);
-    let k = 1000.0 / f64::from(face.units_per_em());
-    let s = |v: i16| (f64::from(v) * k).round() as i64;
-    let bb = face.global_bounding_box();
-    let italic = face.italic_angle();
-    // PDF font flags: fixed pitch, nonsymbolic, italic
-    let flags = u32::from(face.is_monospaced()) | 32 | if italic != 0.0 { 64 } else { 0 };
-    let mut map = String::new();
-    let _ = writeln!(map, "fontname {}", font_names(&face).0.unwrap_or_else(|| "Font".into()).replace(char::is_whitespace, ""));
-    let _ = writeln!(map, "outlines {}", if cff { "cff" } else { "truetype" });
-    let _ = writeln!(map, "index {index_out}");
-    let _ = writeln!(map, "bbox {} {} {} {}", s(bb.x_min), s(bb.y_min), s(bb.x_max), s(bb.y_max));
-    let _ = writeln!(map, "italicangle {}", italic.round() as i64);
-    let _ = writeln!(map, "ascent {}", s(face.ascender()));
-    let _ = writeln!(map, "descent {}", s(face.descender()));
-    let _ = writeln!(map, "capheight {}", s(face.capital_height().unwrap_or(face.ascender() * 7 / 10)));
-    let _ = writeln!(map, "flags {flags}");
-    map.push_str("glyphs\n");
-    for &g in &keep {
-        if let (Some(new), Some(name)) = (gid(g), names.get(usize::from(g))) {
-            let _ = writeln!(map, "{name} {new}");
-        }
-    }
-    Ok((font, map))
 }

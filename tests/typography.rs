@@ -7,8 +7,8 @@
 //! should lower the limits.
 
 use mato::config::Config;
-use mato::render::grout::{self, TypoStats};
-use mato::{create_default_chain, transform, Render};
+use mato::typeset::{self, TypoStats};
+use mato::{create_default_chain, prepare};
 use std::path::{Path, PathBuf};
 
 fn dirs() -> Vec<PathBuf> {
@@ -35,11 +35,10 @@ fn stats_of(md: &Path) -> TypoStats {
     let setup = mato::topdf::Job { input: config.source_file.clone(), ..Default::default() }.setup().unwrap();
     config.lang = setup.lang;
     let mut chain = create_default_chain(&config, true);
-    let renderer = grout::new(setup.style).unwrap();
-    let stats = renderer.stats.clone();
-    let mut render: Box<dyn Render + '_> = Box::new(renderer);
-    transform(&mut render, &mut chain, &config, &std::fs::read_to_string(md).unwrap());
-    let s = stats.borrow().clone();
+    let mut t = typeset::new(setup.style).unwrap();
+    let tree = prepare(&mut chain, &config, &std::fs::read_to_string(md).unwrap());
+    t.typeset(&tree);
+    let s = t.stats.borrow().clone();
     s
 }
 

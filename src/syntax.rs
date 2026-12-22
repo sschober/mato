@@ -73,8 +73,7 @@ pub enum Tree {
     Image(Box<Tree>, Box<Tree>, Box<Tree>),
     /// new line
     LineBreak(),
-    /// groff knows .SP instructions, which are important to insert
-    /// after headings to introduce some vertical space after the heading
+    /// some vertical space, inserted after headings
     VSpace(),
     // this is a neutral element, yielding no ouput
     Empty(),
@@ -82,8 +81,7 @@ pub enum Tree {
     EmDash,
     /// typographic en dash (--)
     EnDash,
-    /// a `//` line: raw target-language input (groff requests), passed on
-    /// untouched; renderers without troff drop it
+    /// a `//` line: a command to the typesetter (`//pagebreak`)
     PassThrough(String),
 }
 

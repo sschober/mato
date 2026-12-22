@@ -1,18 +1,15 @@
 //! HTML rendering backend.
 //!
 //! Semantic HTML for prose (paragraphs, headings, bold/italic/code, lists,
-//! links, footnotes, images), styled to broadly match the groff/PDF
-//! backend's typography (same font choices, same justif.js Knuth-Plass +
-//! hanging-punctuation library the PDF side's own K-P engine is modeled
-//! after) -- including drop caps, the chapter-mark watermark letter, and
-//! margin-note styling as CSS approximations of their troff-positioned
-//! counterparts (see the DropCap/ChapterMark/RightSidenote match arms and
-//! default.css) -- exact positioning isn't reproduced (HTML has no real
-//! print-margin concept to place a note *in*), but the visual character is.
+//! links, footnotes, images), styled by the same style sheet as the PDF
+//! where that has rules for the screen, else by default.css, with justif.js
+//! for Knuth-Plass line breaking and hanging punctuation. Drop caps, the
+//! chapter mark's watermark letter and margin notes are approximated in
+//! CSS: HTML has no page margin to place a note in.
 use std::fmt::Write as _;
 
 use crate::config::Config;
-use crate::{css, die, locate, syntax::DocType, Render, Tree};
+use crate::{css, escapes, locate, syntax::DocType, Render, Tree};
 
 const DEFAULT_CSS: &str = include_str!("default.css");
 
@@ -100,105 +97,72 @@ fn escape_html(s: &str) -> String {
     out
 }
 
-/// Renders a Literal/PreformattedLiteral's raw text as safe HTML: escapes
-/// the plain text, and separately reverses the canonicalize process step's
-/// (process/canonicalize.rs) groff-specific old-style-figure escaping
-/// (`\[one.oldstyle]` etc., baked into Literal text at the tree level,
-/// before any renderer sees it) back to plain digits, wrapped in a span
-/// that asks the font for the same old-style-figures OpenType feature via
-/// CSS instead (Alegreya, the diary's body font, supports it) -- same
-/// typographic intent, HTML's own mechanism for it rather than groff's.
-/// The chain prepares code for groff before any renderer runs: `\\` for a
-/// backslash, `\&` in front of a period at a line start, `\[ha]` for `^`
-/// (and the parser `\[ga]` for a backtick). HTML wants the characters back.
-fn unescape_groff(s: &str) -> std::borrow::Cow<'_, str> {
-    if !s.contains('\\') {
-        return std::borrow::Cow::Borrowed(s);
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('\\') {
-        out.push_str(&rest[..i]);
-        let tail = &rest[i..];
-        let (text, len) = if tail.starts_with("\\\\") {
-            ("\\", 2)
-        } else if tail.starts_with("\\&") {
-            ("", 2)
-        } else if tail.starts_with("\\[ha]") {
-            ("^", 5)
-        } else if tail.starts_with("\\[ga]") {
-            ("`", 5)
-        } else {
-            ("\\", 1)
-        };
-        out.push_str(text);
-        rest = &tail[len..];
-    }
-    out.push_str(rest);
-    std::borrow::Cow::Owned(out)
-}
-
+/// running text as HTML, with mato's escapes resolved: `\(en` and
+/// `\[u2192]` become their characters, the old style figures the
+/// canonicalizer marks (`\[one.oldstyle]`) digits in a span that asks the
+/// font for them, small caps (`\[a.sc]`) plain letters: the span around
+/// them does the rest
 fn render_literal_text(s: &str) -> String {
-    const DIGITS: &[(&str, char)] = &[
-        ("zero", '0'), ("one", '1'), ("two", '2'), ("three", '3'), ("four", '4'),
-        ("five", '5'), ("six", '6'), ("seven", '7'), ("eight", '8'), ("nine", '9'),
-    ];
-    if !s.contains(".oldstyle]") && !s.contains(".sc]") {
-        return escape_html(s);
-    }
     let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    let mut in_run = false;
-    while let Some(start) = rest.find("\\[") {
-        if start > 0 {
-            if in_run {
-                out.push_str("</span>");
-                in_run = false;
+    let mut in_figures = false;
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        let (c, figure) = if c != '\\' {
+            (Some(c), false)
+        } else {
+            let before = it.clone();
+            let name: Option<String> = match it.next() {
+                Some('[') => Some(it.by_ref().take_while(|&c| c != ']').collect()),
+                Some('(') => Some(it.by_ref().take(2).collect()),
+                _ => None,
+            };
+            let small_cap = |n: &str| n.strip_suffix(".sc").filter(|b| b.chars().count() == 1).and_then(|b| b.chars().next());
+            match name.as_deref() {
+                Some(n) if escapes::oldstyle(n).is_some() => (escapes::oldstyle(n), true),
+                Some(n) if small_cap(n).is_some() || escapes::char_of(n).is_some() => (small_cap(n).or_else(|| escapes::char_of(n)), false),
+                _ => {
+                    // the others mean what they do on paper
+                    it = before;
+                    match it.next() {
+                        Some('~' | ' ') => (Some('\u{a0}'), false),
+                        Some('%') => (Some('\u{ad}'), false),
+                        Some('-') => (Some('\u{2212}'), false),
+                        Some('&' | ':') => (None, false),
+                        Some('e' | '\\') | None => (Some('\\'), false),
+                        Some(c) => {
+                            out.push_str(if in_figures { "</span>\\" } else { "\\" });
+                            in_figures = false;
+                            (Some(c), false)
+                        }
+                    }
+                }
             }
-            out.push_str(&escape_html(&rest[..start]));
-        }
-        let Some(end) = rest[start..].find(']').map(|i| start + i) else {
-            if in_run {
-                out.push_str("</span>");
-                in_run = false;
-            }
-            out.push_str(&escape_html(&rest[start..]));
-            rest = "";
-            break;
         };
-        let name = &rest[start + 2..end];
-        let digit = name
-            .strip_suffix(".oldstyle")
-            .and_then(|suffix| DIGITS.iter().find(|(n, _)| *n == suffix))
-            .map(|(_, d)| *d);
-        match digit {
-            Some(d) => {
-                if !in_run {
-                    out.push_str("<span class=\"oldstyle-nums\">");
-                    in_run = true;
-                }
-                out.push(d);
-            }
-            None => {
-                if in_run {
-                    out.push_str("</span>");
-                    in_run = false;
-                }
-                // `\[a.sc]` (small caps, also from canonicalize): the plain
-                // letter; the surrounding span.smallcaps does the rest
-                let mut sc = name.strip_suffix(".sc").map(str::chars);
-                match sc.as_mut().map(|c| (c.next(), c.next())) {
-                    Some((Some(c), None)) => out.push_str(&escape_html(&c.to_string())),
-                    _ => out.push_str(&escape_html(&rest[start..=end])),
-                }
-            }
+        if figure != in_figures {
+            out.push_str(if figure { "<span class=\"oldstyle-nums\">" } else { "</span>" });
+            in_figures = figure;
         }
-        rest = &rest[end + 1..];
+        out.extend(c.map(|c| escape_html(c.encode_utf8(&mut [0; 4]))));
     }
-    if in_run {
+    if in_figures {
         out.push_str("</span>");
     }
-    out.push_str(&escape_html(rest));
+    out
+}
+
+/// the text of rendered HTML, for an attribute
+fn without_tags(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            '"' if !in_tag => out.push_str("&quot;"),
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
     out
 }
 
@@ -226,10 +190,8 @@ impl Renderer<'_> {
             // forcing breaks at the source's wrap column instead of letting
             // it choose breakpoints for the actual rendered width.
             Tree::LineBreak() => "\n".to_string(),
-            // the parser's straight backtick (unclosed, or inside a code block)
-            Tree::Literal(s) if s == "\\[ga]" => "`".to_string(),
             Tree::Literal(s) => render_literal_text(&s),
-            Tree::PreformattedLiteral(s) => escape_html(&unescape_groff(&s)),
+            Tree::PreformattedLiteral(s) => escape_html(&s),
             Tree::EscapeLit(s) => escape_html(&s),
             Tree::Bold(b) => format!("<strong>{}</strong>", self.render_inner(*b)),
             Tree::Italic(b) => format!("<em>{}</em>", self.render_inner(*b)),
@@ -417,7 +379,7 @@ impl Renderer<'_> {
                     format!(
                         "<figure><img src=\"{}\" alt=\"{}\"><figcaption>{}</figcaption></figure>",
                         escape_attr(&path_str),
-                        escape_attr(&caption_html),
+                        without_tags(&caption_html),
                         caption_html
                     )
                 }
@@ -433,7 +395,7 @@ impl Renderer<'_> {
             Tree::Empty() => String::new(),
             Tree::EmDash => "&mdash;".to_string(),
             Tree::EnDash => "&ndash;".to_string(),
-            // groff requests mean nothing in HTML
+            // a page has no page breaks
             Tree::PassThrough(_) => String::new(),
         }
     }
@@ -686,7 +648,10 @@ impl Renderer<'_> {
             ["style.css", "preamble.css"]
                 .iter()
                 .find_map(|n| locate(&self.config.source_file, n))
-                .map(|p| css::Sheet::file(&p).and_then(|s| css::inline_imports(&s)).unwrap_or_else(|e| die!("{e}")))
+                .map(|p| css::Sheet::file(&p).and_then(|s| css::inline_imports(&s)).unwrap_or_else(|e| {
+                    eprintln!("mato: {e}");
+                    String::new()
+                }))
                 .unwrap_or_default()
         };
 
@@ -748,7 +713,7 @@ fn leading_color(t: &Tree) -> Option<String> {
 mod tests {
     #[test]
     fn code_gets_its_characters_back() {
-        assert_eq!(super::unescape_groff("a\\\\b \\[ha](x)\n\\&.PP \\[ga]"), "a\\b ^(x)\n.PP `");
+        assert_eq!(super::render_literal_text("10 \\(en 12 \\[u2192] a\\~b < c"), "10 \u{2013} 12 \u{2192} a\u{a0}b &lt; c");
     }
     #[test]
     fn small_caps_escapes_become_letters() {

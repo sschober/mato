@@ -1,0 +1,648 @@
+//! writes a typeset document (`mato::typeset::Document`) as PDF/A: the
+//! fonts embedded with only the glyphs used, links, bookmarks and
+//! document info, the first pages of other PDFs as pictures.
+
+mod document;
+mod fixpoint;
+mod navigation;
+mod reader;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
+use std::fs;
+use std::rc::Rc;
+
+use crate::font::Font;
+use crate::typeset::{Document, Line, Link, Mark, PGlyph, Page, Pic, Rgb, Seg, Shape, PT};
+use fixpoint::FixPoint;
+use navigation::{fmt_milli, pdf_name, text_plain, text_string, Dest, Outline};
+
+/// a link's area reaches this much beyond its text on every side
+const LINK_PAD: i32 = 2 * PT;
+
+/// a font of the document
+struct FontState {
+    /// its number in the PDF
+    font: usize,
+    /// the font's glyph numbers to those of the subset, which are the
+    /// codes in the text; numbered as they are first used
+    remap: subsetter::GlyphRemapper,
+    /// by code: width (thousandths of an em) and text (UTF-16BE, hex)
+    widths: BTreeMap<u16, i16>,
+    text: BTreeMap<u16, String>,
+}
+
+struct Writer<'a> {
+    src: &'a Document,
+    out: document::Document,
+    /// the page being written, and its number in the document
+    page: usize,
+    /// by the document's font number
+    fonts: BTreeMap<usize, FontState>,
+    /// the fonts' numbers on the page
+    page_fonts: HashMap<usize, usize>,
+    /// what is selected on this page
+    font: Option<usize>,
+    size: i32,
+    /// the size last selected, on whatever page
+    last_size: i32,
+    /// per link (by address): the height and depth of its tallest and
+    /// deepest glyph, over all its lines
+    link_extents: HashMap<*const Link, (i32, i32)>,
+    links_started: HashSet<*const Link>,
+    dests: Vec<Dest>,
+    outlines: Vec<Outline>,
+    warnings: Vec<String>,
+}
+
+/// the document as PDF, and what went wrong with its pictures
+pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
+    let mut w = Writer {
+        src,
+        out: document::Document::default(),
+        page: 0,
+        fonts: BTreeMap::new(),
+        page_fonts: HashMap::new(),
+        font: None,
+        size: 0,
+        last_size: 11 * PT,
+        link_extents: link_extents(src),
+        links_started: HashSet::new(),
+        dests: Vec::new(),
+        outlines: Vec::new(),
+        warnings: Vec::new(),
+    };
+    for p in &src.pages {
+        w.write_page(p);
+    }
+    let h = w.fp(src.height);
+    w.set_y(h);
+    w.finish_fonts()?;
+    w.finish_navigation();
+    Ok((w.out.write(), w.warnings))
+}
+
+fn link_extents(d: &Document) -> HashMap<*const Link, (i32, i32)> {
+    let mut out = HashMap::new();
+    for m in d.pages.iter().flat_map(|p| &p.marks) {
+        let Mark::Line { line, .. } = m else { continue };
+        for (_, g) in &line.glyphs {
+            if let Some(l) = &g.link {
+                let gl = &d.fonts.get(g.font).glyphs[g.glyph];
+                let e = out.entry(Rc::as_ptr(l)).or_insert((0, 0));
+                e.0 = e.0.max(i32::from(gl.height) * g.size / 1000);
+                e.1 = e.1.max(i32::from(gl.depth) * g.size / 1000);
+            }
+        }
+    }
+    out
+}
+
+fn color((r, g, b): Rgb) -> document::Rgb {
+    let c = |v: u16| FixPoint::from(u64::from(v), 65535);
+    document::Rgb { r: c(r), g: c(g), b: c(b) }
+}
+
+/// a link's color: 0.0 0.3 0.9
+fn short_color((r, g, b): Rgb) -> String {
+    let f = |v: u16| {
+        let s = format!("{:.3}", f64::from(v) / 65535.0);
+        let s = s.trim_end_matches('0');
+        if s.ends_with('.') { format!("{s}0") } else { s.to_string() }
+    };
+    format!("{} {} {}", f(r), f(g), f(b))
+}
+
+/// a web address as a PDF string
+fn uri(url: &str) -> String {
+    let mut depth = 0i32;
+    let balanced = url.chars().all(|c| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        depth >= 0
+    }) && depth == 0;
+    let mut out = String::from("(");
+    for c in url.chars() {
+        if c == '\\' || (!balanced && matches!(c, '(' | ')')) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push(')');
+    out
+}
+
+fn hex(text: &str) -> String {
+    text.encode_utf16().map(|u| format!("{u:04X}")).collect()
+}
+
+/// a shape's operators, its origin at (x, y) in points
+fn shape_ops(sh: &Shape, x: f64, y: f64) -> String {
+    let p = |v: i32| f64::from(v) / f64::from(PT);
+    let mut o = String::from("q ");
+    if let Some(c) = sh.fill {
+        let _ = write!(o, "{} rg ", color(c));
+    }
+    if let Some(s) = &sh.stroke {
+        let _ = write!(o, "{} RG {:.3} w ", color(s.color), p(s.width));
+        if let Some((on, off)) = s.dash {
+            let _ = write!(o, "[{:.3} {:.3}] 0 d ", p(on), p(off));
+        }
+        if s.round {
+            o.push_str("1 j ");
+        }
+    }
+    for seg in &sh.path {
+        let points: (&[i32], &str) = match seg {
+            Seg::M(a, b) => (&[*a, *b], "m "),
+            Seg::L(a, b) => (&[*a, *b], "l "),
+            Seg::C(c) => (c, "c "),
+            Seg::Z => (&[], "h "),
+        };
+        for xy in points.0.chunks_exact(2) {
+            let _ = write!(o, "{:.3} {:.3} ", x + p(xy[0]), y - p(xy[1]));
+        }
+        o.push_str(points.1);
+    }
+    o.push_str(match (&sh.fill, &sh.stroke) {
+        (Some(_), Some(_)) => "B",
+        (Some(_), None) => "f",
+        (None, Some(_)) => "S",
+        (None, None) => "n",
+    });
+    o.push_str(" Q");
+    o
+}
+
+impl Writer<'_> {
+    fn fp(&self, v: i32) -> FixPoint {
+        FixPoint::from(v.max(0) as u64, PT as u64)
+    }
+
+    fn page(&mut self) -> &mut document::Page {
+        &mut self.out.pages[self.page]
+    }
+
+    fn text(&mut self) -> &mut document::Text {
+        &mut self.out.pages[self.page].text
+    }
+
+    /// moves to `y` from the top of the page
+    fn set_y(&mut self, y: FixPoint) {
+        let page = self.page();
+        if y.integer <= page.y {
+            let y = y.subtract_from(page.y);
+            page.text.set_f(y);
+            page.graphics.cur_y = y;
+        }
+    }
+
+    fn go(&mut self, x: i32, y: i32) {
+        let y = self.fp(y);
+        self.set_y(y);
+        self.go_x(x);
+    }
+
+    fn go_x(&mut self, x: i32) {
+        let x = self.fp(x);
+        let page = self.page();
+        page.text.set_e(x);
+        page.graphics.cur_x = x;
+    }
+
+    fn write_page(&mut self, p: &Page) {
+        let (w, h) = (self.fp(self.src.width).integer, self.fp(self.src.height).integer);
+        self.page = self.out.add_page(w, h);
+        self.page_fonts.clear();
+        (self.font, self.size) = (None, 0);
+        for m in &p.marks {
+            match m {
+                Mark::Line { y, x, line, color } => self.line(*y, *x, line, *color),
+                Mark::Rule { y, x, len, thickness } => {
+                    self.go(*x, *y);
+                    let (t, len) = (self.fp(*thickness), self.fp(*len));
+                    let g = &mut self.page().graphics;
+                    g.line_width(t);
+                    g.line_to(len, FixPoint::default());
+                }
+                Mark::Bookmark { y, name, title, level } => {
+                    let page = self.page();
+                    let h = page.y as i64 * 1000;
+                    let dest = Dest { name: name.clone(), page_obj: page.obj_num, y: (h - i64::from(*y)).clamp(0, h) };
+                    self.dests.push(dest);
+                    if !title.is_empty() {
+                        self.outlines.push(Outline { title: title.clone(), dest: name.clone(), level: i32::from(*level) });
+                    }
+                }
+                Mark::Image { y, x, w, h, path: Pic::File(path) } => {
+                    self.go(*x, *y);
+                    let (w, h) = (self.fp(*w), self.fp(*h));
+                    match reader::embed_first_page(&mut self.out, path) {
+                        Ok((obj, b)) => {
+                            let page = self.page();
+                            let idx = page.xobjects.len();
+                            page.xobjects.push(obj);
+                            let g = &mut page.graphics;
+                            g.place_xobject(idx, g.cur_x, g.cur_y.sub(h), w, h, b[2] - b[0], b[3] - b[1]);
+                        }
+                        Err(e) => self.warnings.push(format!("image {path}: not embedded ({e})")),
+                    }
+                }
+                Mark::Image { y, x, path: Pic::Drawing(d), .. } => {
+                    self.go(*x, *y);
+                    let g = &mut self.page().graphics;
+                    let (gx, gy) = (g.cur_x.as_f64(), g.cur_y.as_f64());
+                    for sh in &d.shapes {
+                        g.raw(shape_ops(sh, gx, gy));
+                    }
+                    for l in &d.labels {
+                        if let Some((deg, cx, cy)) = l.rotate {
+                            self.go(x + cx, y + cy);
+                            self.rotate(deg);
+                        }
+                        self.line(y + l.y, x + l.x, &l.line, l.color);
+                        if l.rotate.is_some() {
+                            self.rotate(0.0);
+                        }
+                    }
+                }
+            }
+        }
+        let h = self.page().y as f64;
+        let marks: Vec<String> = p.overlay.iter().map(|sh| shape_ops(sh, 0.0, h)).collect();
+        self.page().overlay = marks;
+    }
+
+    /// the text that follows turned by an angle (degrees, counterclockwise)
+    /// about the current point; 0 ends it
+    fn rotate(&mut self, deg: f64) {
+        let page = self.page();
+        let (x, y) = (page.graphics.cur_x, page.graphics.cur_y);
+        page.text.new_line();
+        page.text.rot = (deg != 0.0).then(|| {
+            let r = ((deg * 1000.0).round() / 1000.0).to_radians();
+            (r.cos(), r.sin(), x, y)
+        });
+        page.text.flush_pos();
+    }
+
+    /// selects a glyph's font and size
+    fn select(&mut self, g: &PGlyph) {
+        let new_font = self.font != Some(g.font);
+        if new_font {
+            let out = &mut self.out;
+            let font = self
+                .fonts
+                .entry(g.font)
+                .or_insert_with(|| FontState {
+                    font: out.add_cid_font(),
+                    remap: subsetter::GlyphRemapper::new(),
+                    widths: BTreeMap::new(),
+                    text: BTreeMap::new(),
+                })
+                .font;
+            let on_page = self.out.add_font_to_page(self.page, font);
+            self.page_fonts.insert(g.font, on_page);
+            self.font = Some(g.font);
+            let size = self.last_size;
+            self.text().select_font(on_page, size as u64, PT as u64);
+        }
+        if self.size != g.size {
+            (self.size, self.last_size) = (g.size, g.size);
+            let on_page = self.page_fonts[&g.font];
+            self.text().select_font(on_page, g.size as u64, PT as u64);
+        }
+    }
+
+    /// a glyph of the selected font as its two bytes, and its width
+    fn code(&mut self, g: &PGlyph) -> (Vec<u8>, u64) {
+        let fonts = self.src.fonts.clone();
+        let glyph = fonts.get(g.font).glyphs[g.glyph];
+        let st = self.fonts.get_mut(&g.font).expect("a selected font");
+        let code = st.remap.remap(glyph.id);
+        st.widths.entry(code).or_insert(glyph.width);
+        let text = fonts.text_of(g);
+        if !text.is_empty() {
+            st.text.entry(code).or_insert_with(|| hex(text));
+        }
+        (code.to_be_bytes().to_vec(), glyph.width.max(0) as u64)
+    }
+
+    /// glyphs next to each other as one string at the current position,
+    /// letter spaced by `track`
+    fn string(&mut self, run: &[&PGlyph], track: i32) {
+        let codes: Vec<(Vec<u8>, u64)> = run.iter().map(|g| self.code(g)).collect();
+        let size = self.size as u64;
+        let t = self.text();
+        if track != 0 {
+            return t.add_glyphs_tracked(&codes, size, i64::from(track));
+        }
+        // every string at a position of its own, not after the last in the
+        // font's widths
+        t.new_line();
+        t.flush_pos();
+        let mut len = FixPoint::default();
+        for (_, w) in &codes {
+            len = len.add(FixPoint::from(w * size, 1_000_000));
+        }
+        t.add_glyphs(&codes.concat_bytes(), len);
+    }
+
+    /// a single glyph; the next one has its own position
+    fn glyph(&mut self, g: &PGlyph) {
+        let (code, _) = self.code(g);
+        self.text().add_without_move(&code);
+    }
+
+    fn set_color(&mut self, c: Option<Rgb>) {
+        match c {
+            Some(c) => self.text().set_fill_color(color(c)),
+            None => self.text().set_fill_black(),
+        }
+    }
+
+    /// starts a link's area at the current baseline: its left edge
+    fn open_link(&mut self, l: &Rc<Link>, x: i32) -> i64 {
+        // (a link's first line reaches a little to the left of its text)
+        let x = if self.links_started.insert(Rc::as_ptr(l)) { x } else { x + LINK_PAD };
+        self.go_x(x);
+        self.text().e.milli() - i64::from(LINK_PAD)
+    }
+
+    /// the area of a link's part on this line, from `left` to `end`
+    fn close_link(&mut self, l: &Rc<Link>, left: i64, end: i32) {
+        self.go_x(end);
+        let (height, depth) = self.link_extents.get(&Rc::as_ptr(l)).copied().unwrap_or((0, 0));
+        let target = match &**l {
+            Link::Url(u) => format!("/A << /S /URI /URI {} >>", uri(u)),
+            Link::Anchor(a) => format!("/Dest /{}", pdf_name(a.as_bytes())),
+        };
+        let color = short_color(self.src.link_color);
+        let t = self.text();
+        let (right, y) = (t.e.milli() + i64::from(LINK_PAD), t.f.milli());
+        let annot = format!(
+            // /F 4: printed with the page, as PDF/A wants of every annotation
+            "/Type /Annot /Subtype /Link {target} /Border [0 0 0] /C [{color}] /F 4 /Rect [{} {} {} {}]",
+            fmt_milli(left),
+            fmt_milli(y - i64::from(depth + LINK_PAD)),
+            fmt_milli(right),
+            fmt_milli(y + i64::from(height + LINK_PAD))
+        );
+        let obj = self.out.add_raw(annot.into_bytes(), None);
+        self.page().annots.push(obj);
+    }
+
+    /// a line in `color` (None: black); glyphs with a color of their own
+    /// (links) switch to it and back
+    fn line(&mut self, y: i32, x: i32, line: &Line, color: Option<Rgb>) {
+        if color.is_some() {
+            self.set_color(color);
+        }
+        let mut cur = color;
+        let yf = self.fp(y);
+        self.set_y(yf);
+        let base = x + line.x0;
+        // font expansion: the text scaled horizontally; the glyphs'
+        // positions already include it
+        if line.expand != 0 {
+            let t = self.text();
+            t.new_line();
+            t.hscale = f64::from(100_000 + line.expand) / 100_000.0;
+        }
+        let scaled = |w: i32| -> i32 { w + (i64::from(w) * i64::from(line.expand) / 100_000) as i32 };
+        // rounding: positions summed over the line may be off by a unit
+        let slack = if line.expand != 0 { 2 } else { 0 };
+        // glyphs to be written as one string, where it ends, and their
+        // letter spacing, known from the second one
+        let mut run: Vec<&PGlyph> = Vec::new();
+        let mut run_end = i32::MIN;
+        let mut track: Option<i32> = None;
+        // in a letter spaced line every word is written letter spaced
+        let line_track = line.glyphs.iter().map(|(_, g)| g.track).find(|&t| t != 0);
+        macro_rules! flush {
+            () => {
+                if !run.is_empty() {
+                    let t = track.take().or(line_track).unwrap_or(0);
+                    self.string(&run, t);
+                    run.clear();
+                }
+            };
+        }
+        // a link's part on this line: its left edge, where it ends so far
+        let mut open: Option<(Rc<Link>, i64, i32)> = None;
+        for (gi, (gx, g)) in line.glyphs.iter().enumerate() {
+            // text the first n glyphs stand for
+            if let Some((n, t)) = line.actual.as_ref().filter(|a| a.0 > 0) {
+                if gi == 0 {
+                    self.text().raw_op(&format!("/Span <</ActualText <FEFF{}>>> BDC", hex(t)));
+                    // /ActualText on marked content: PDF 1.5
+                    self.out.require_version((1, 5));
+                }
+                if gi == *n {
+                    flush!();
+                    self.text().raw_op("EMC");
+                    run_end = i32::MIN;
+                }
+            }
+            let gx = base + gx;
+            let want = g.color.or(color);
+            if want != cur {
+                flush!();
+                self.set_color(want);
+                cur = want;
+            }
+            let same_link = match (&open, &g.link) {
+                (Some((l, ..)), Some(m)) => Rc::ptr_eq(l, m),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same_link {
+                flush!();
+                if let Some((l, left, end)) = open.take() {
+                    self.close_link(&l, left, end);
+                }
+                if let Some(l) = &g.link {
+                    open = Some((l.clone(), self.open_link(l, gx), gx));
+                }
+                run_end = i32::MIN;
+            }
+            if let Some((.., end)) = open.as_mut() {
+                *end = gx + g.w;
+            }
+            let change = self.font != Some(g.font) || g.size != self.size;
+            let continues = !run.is_empty() && (gx - (run_end + g.track)).abs() <= slack && track.is_none_or(|t| t == g.track);
+            if !run.is_empty() && (!continues || !g.simple || change) {
+                flush!();
+            } else if !run.is_empty() {
+                track = Some(g.track);
+            }
+            self.select(g);
+            if g.rise != 0 {
+                self.go(gx, y + g.rise);
+                if g.simple {
+                    self.string(&[g], 0);
+                } else {
+                    self.glyph(g);
+                }
+                self.set_y(yf);
+                run_end = i32::MIN;
+            } else if g.simple {
+                if run.is_empty() {
+                    self.go_x(gx);
+                }
+                run.push(g);
+                run_end = gx + scaled(g.w);
+            } else {
+                self.go_x(gx);
+                self.glyph(g);
+                run_end = i32::MIN;
+            }
+        }
+        flush!();
+        if line.actual.as_ref().is_some_and(|(n, _)| *n > 0 && *n >= line.glyphs.len()) {
+            self.text().raw_op("EMC");
+        }
+        if let Some((l, left, end)) = open {
+            self.close_link(&l, left, end);
+        }
+        let t = self.text();
+        t.new_line();
+        if line.expand != 0 {
+            t.hscale = 1.0;
+        }
+        if cur.is_some() {
+            self.set_color(None);
+        }
+    }
+
+    /// each font with the glyphs used
+    fn finish_fonts(&mut self) -> Result<(), String> {
+        let src = self.src;
+        let mut fonts: Vec<(usize, FontState)> = std::mem::take(&mut self.fonts).into_iter().collect();
+        fonts.sort_by_key(|(_, st)| st.font);
+        for (n, st) in fonts {
+            let p = embed(src.fonts.get(n), &st)?;
+            self.out.finish_cid_font(st.font, &p);
+        }
+        Ok(())
+    }
+
+    /// destinations, the bookmark tree and the document info
+    fn finish_navigation(&mut self) {
+        let doc = &mut self.out;
+        if !self.dests.is_empty() {
+            let mut d = String::new();
+            for dest in &self.dests {
+                let _ = writeln!(d, "/{} [{} 0 R /FitH {}]", pdf_name(dest.name.as_bytes()), dest.page_obj, fmt_milli(dest.y));
+            }
+            let obj = doc.add_raw(d.into_bytes(), None);
+            doc.add_catalog_entries(&format!("/Dests {obj} 0 R\n"));
+        }
+        if !self.outlines.is_empty() {
+            let tree = navigation::build_tree(&self.outlines);
+            let root = doc.next_obj_num();
+            let num = |i: usize| root + 1 + i;
+            let ends = |first: Option<usize>, last: Option<usize>| first.zip(last).map(|(f, l)| (num(f), num(l)));
+            if let Some((f, l)) = ends(tree.first, tree.last) {
+                doc.add_raw(format!("/Type /Outlines /First {f} 0 R /Last {l} 0 R /Count {}", tree.count).into_bytes(), None);
+            }
+            for (o, n) in self.outlines.iter().zip(&tree.nodes) {
+                let mut e = format!("/Title {} /Parent {} 0 R", text_string(&o.title), n.parent.map_or(root, num));
+                if let Some(p) = n.prev {
+                    let _ = write!(e, " /Prev {} 0 R", num(p));
+                }
+                if let Some(p) = n.next {
+                    let _ = write!(e, " /Next {} 0 R", num(p));
+                }
+                if let Some((f, l)) = ends(n.first, n.last) {
+                    let _ = write!(e, " /First {f} 0 R /Last {l} 0 R /Count {}", n.count);
+                }
+                if let Some(d) = self.dests.iter().find(|d| d.name == o.dest) {
+                    let _ = write!(e, " /Dest [{} 0 R /FitH {}]", d.page_obj, fmt_milli(d.y));
+                }
+                doc.add_raw(e.into_bytes(), None);
+            }
+            // show the bookmarks when the PDF opens
+            doc.add_catalog_entries(&format!("/Outlines {root} 0 R\n/PageMode /UseOutlines\n"));
+        }
+        // what made the file; no date, so that a document gives the same
+        // file every time
+        let producer = concat!("mato ", env!("CARGO_PKG_VERSION")).to_string();
+        let mut dict = String::new();
+        let mut plain = Vec::new();
+        for (key, value) in [("Title", &self.src.title), ("Author", &self.src.author), ("Producer", &Some(producer))] {
+            let Some(v) = value else { continue };
+            let _ = write!(dict, "{}/{key} {}", if dict.is_empty() { "" } else { "\n" }, text_string(v));
+            plain.push((key.to_string(), text_plain(v)));
+        }
+        doc.info_obj = Some(doc.add_raw(dict.into_bytes(), None));
+        doc.add_pdfa(&plain);
+    }
+}
+
+trait ConcatBytes {
+    fn concat_bytes(&self) -> Vec<u8>;
+}
+
+impl ConcatBytes for Vec<(Vec<u8>, u64)> {
+    fn concat_bytes(&self) -> Vec<u8> {
+        self.iter().flat_map(|(b, _)| b).copied().collect()
+    }
+}
+
+/// a font cut down to the glyphs used, with their widths and texts
+fn embed(f: &Font, st: &FontState) -> Result<document::CidFont, String> {
+    let file = fs::read(&f.file).map_err(|e| format!("{}: {e}", f.file.display()))?;
+    let sub = subsetter::subset(&file, f.index, &st.remap).map_err(|e| format!("subsetting {}: {e:?}", f.name))?;
+    let data = if f.cff {
+        let face = ttf_parser::RawFace::parse(&sub, 0).map_err(|e| format!("{}: {e}", f.name))?;
+        face.table(ttf_parser::Tag::from_bytes(b"CFF ")).ok_or("subset without CFF table")?.to_vec()
+    } else {
+        sub
+    };
+    // the subset's tag: six letters from the glyphs it has
+    let fnv = |h: u64, b: u8| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    let mut h = f.ps_name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, fnv);
+    for g in st.remap.remapped_gids() {
+        h = g.to_be_bytes().into_iter().fold(h, fnv);
+    }
+    let tag: String = (0..6).map(|i| char::from(b'A' + ((h >> (i * 5)) % 26) as u8)).collect();
+    let widths: Vec<String> = st.widths.iter().map(|(g, w)| format!("{g} [{w}]")).collect();
+    let mut entries = String::new();
+    let pairs: Vec<(&u16, &String)> = st.text.iter().collect();
+    // at most 100 entries to a block
+    for chunk in pairs.chunks(100) {
+        let _ = writeln!(entries, "{} beginbfchar", chunk.len());
+        for (g, t) in chunk {
+            let _ = writeln!(entries, "<{g:04X}> <{t}>");
+        }
+        entries.push_str("endbfchar\n");
+    }
+    let to_unicode = (!pairs.is_empty()).then(|| format!(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n{entries}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend"
+    ));
+    Ok(document::CidFont {
+        base_font: format!("{tag}+{}", f.ps_name),
+        cff: f.cff,
+        data,
+        bbox: f.bbox,
+        italic_angle: f.italic_angle,
+        // from the bounding box: the font's own ascender and descender are
+        // line spacing, and text extraction groups lines by these
+        ascent: if f.bbox[3] > 0 { f.bbox[3] } else { f.ascent },
+        descent: if f.bbox[1] < 0 { f.bbox[1] } else { f.descent },
+        cap_height: f.cap_height,
+        flags: f.flags,
+        widths: widths.join(" "),
+        to_unicode,
+    })
+}
+
+/// where `n` first occurs in `h` at or after `from`
+fn find_from(h: &[u8], from: usize, n: &[u8]) -> Option<usize> {
+    memchr::memmem::find(h.get(from..)?, n).map(|i| i + from)
+}
+
+/// where `n` first occurs in `h`
+fn find(h: &[u8], n: &[u8]) -> Option<usize> {
+    memchr::memmem::find(h, n)
+}

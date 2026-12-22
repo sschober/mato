@@ -5,8 +5,7 @@ name = "matoset"
 version = "0.2.72"
 edition = "2021"
 description = "mato: typesets Markdown into PDF itself, with its own line breaking, hyphenation and PDF writer (no TeX, no groff)"
-# MIT; data/afm/text.map and text.enc (read at run time) are GPL-3.0-or-later
-license = "MIT AND GPL-3.0-or-later"
+license = "MIT"
 repository = "https://github.com/sschober/mato"
 readme = "README.md"
 keywords = ["markdown", "pdf", "typesetting", "typography", "hyphenation"]

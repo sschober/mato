@@ -43,7 +43,7 @@ fn stamp(data: &Path) -> Option<(u64, u128)> {
 /// the cache file for a data file: its name and a hash of its full path
 /// (the same font may sit in several data directories), plus the kind
 fn cache_path(dir: &Path, data: &Path, kind: &str) -> PathBuf {
-    let mut h = crate::render::grout::font::Fnv::default();
+    let mut h = crate::font::Fnv::default();
     h.write(data.as_os_str().as_encoded_bytes());
     let name = data.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     dir.join(format!("{name}.{:016x}.{kind}", h.finish()))
@@ -51,7 +51,7 @@ fn cache_path(dir: &Path, data: &Path, kind: &str) -> PathBuf {
 
 /// the tables of `data`, from the cache when it is current, else built
 /// with `build` (which reads the data file) and written to the cache.
-/// `kind` names what is cached ("grout", "grout-nf", "gropdf", ...).
+/// `kind` names what is cached ("hyphen").
 pub fn cached<T>(data: &Path, kind: &str, build: impl FnOnce() -> Option<T>, encode: impl Fn(&T, &mut Writer), decode: impl Fn(&mut Reader) -> Option<T>) -> Option<T> {
     cached_in(dir(), data, kind, build, encode, decode)
 }

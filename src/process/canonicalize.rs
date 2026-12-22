@@ -1,6 +1,6 @@
 use crate::{m_trc, Process};
 
-use crate::syntax::{lit, meta_data_block, prelit};
+use crate::syntax::{lit, meta_data_block};
 use crate::Tree;
 
 /// The Canonicalizer processor removes unneeded AST
@@ -27,7 +27,7 @@ impl Canonicalizer {
     /// * condenses nested bold and italics style node into single bold-italic style nodes.
     ///   This also works, if the nesting is not direct, but 'far' like **bold and _italic_**
     /// * replaces numerals with old style figures
-    /// * replaces Tree::SmallCaps nodes with literal groff .sc characters
+    /// * replaces Tree::SmallCaps nodes with `.sc` characters
     fn walk(&mut self, exp: Tree, fmt: InFormat) -> Box<Tree> {
         Box::new(match exp {
             Tree::Document(dt, be) => Tree::Document(dt, self.walk(*be, fmt)),
@@ -72,7 +72,6 @@ impl Canonicalizer {
             Tree::CodeBlock(b1, b2) => Tree::CodeBlock(b1, self.walk(*b2, fmt)),
             Tree::MetaDataBlock(b_exp) => meta_data_block(*self.walk(*b_exp, fmt)),
             Tree::ChapterMark(b_exp) => Tree::ChapterMark(self.walk(*b_exp, fmt)),
-            Tree::PreformattedLiteral(s) => prelit(&prelit_escape_groff_symbols(s)),
             Tree::Footnote(be) => Tree::Footnote(self.walk(*be, fmt)),
             // the next rule replaces old style numerals in text body literals,
             // but not in literals in headings
@@ -132,21 +131,6 @@ fn replace_old_style_figures(s: String) -> String {
         }
     }
     result
-}
-
-/// a `.` or `'` at the start of a line would make troff read the line as
-/// a request, the first line of the block included
-fn prelit_escape_groff_symbols(s: String) -> String {
-    let s = s
-        .replace('\\', "\\\\")
-        .replace('^', "\\[ha]")
-        .replace("\n.", "\n\\&.")
-        .replace("\n'", "\n\\&'");
-    if s.starts_with('.') || s.starts_with('\'') {
-        format!("\\&{s}")
-    } else {
-        s
-    }
 }
 
 impl Process for Canonicalizer {
@@ -303,35 +287,9 @@ mod tests {
         assert_eq!(format!("{result:?}"), "SmallCaps(Literal(\"1 + 2\"))");
     }
 
-    // --- Preformatted literal escaping ---
-
     #[test]
-    fn prelit_backslash_is_doubled() {
-        let input = prelit("a\\b");
-        let result = canonicalize(input);
-        assert_eq!(format!("{result:?}"), "PreformattedLiteral(\"a\\\\\\\\b\")");
-    }
-
-    #[test]
-    fn prelit_caret_is_escaped() {
-        let input = prelit("a^b");
-        let result = canonicalize(input);
-        assert_eq!(format!("{result:?}"), "PreformattedLiteral(\"a\\\\[ha]b\")");
-    }
-
-    #[test]
-    fn prelit_control_chars_at_block_start_are_escaped() {
-        let result = canonicalize(prelit(".MN RIGHT\n'x"));
-        assert_eq!(format!("{result:?}"), "PreformattedLiteral(\"\\\\&.MN RIGHT\\n\\\\&'x\")");
-    }
-
-    #[test]
-    fn prelit_dot_at_line_start_is_escaped() {
-        let input = prelit("a\n.foo");
-        let result = canonicalize(input);
-        assert_eq!(
-            format!("{result:?}"),
-            "PreformattedLiteral(\"a\\n\\\\&.foo\")"
-        );
+    fn code_stays_as_written() {
+        let result = canonicalize(prelit("a\\b^c\n.foo"));
+        assert_eq!(format!("{result:?}"), "PreformattedLiteral(\"a\\\\b^c\\n.foo\")");
     }
 }

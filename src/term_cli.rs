@@ -75,10 +75,10 @@ impl TermCli {
         }
     }
 
-    /// starts the preview: `matogrout` watching `source_file` and setting
+    /// starts the preview: `mato -w` watching `source_file` and setting
     /// it into `target_file` after every write
-    pub fn exec_matogrout(&self, source_file: &str, target_file: &str, t_handle: usize) -> usize {
-        let cmd = format!("matogrout -w {source_file} -o {target_file}");
+    pub fn exec_preview(&self, source_file: &str, target_file: &str, t_handle: usize) -> usize {
+        let cmd = format!("mato -w {source_file} -o {target_file}");
         match self {
             Self::WezTerm => {
                 let editor_pane = WTPane {

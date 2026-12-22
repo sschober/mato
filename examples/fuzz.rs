@@ -1,13 +1,12 @@
 //! A small fuzzer without nightly Rust: it mutates real documents and
-//! sends them through what `matogrout -o` does (parser, lint, processing,
-//! grout, `mato::gropdf`), and now and then mutates the grout itself for
-//! the PDF writer alone.
+//! sends them through what `mato FILE.md` does (parser, lint, processing,
+//! typesetter, PDF writer) and through the HTML and Markdown renderers.
 //!
 //!   cargo run --release --example fuzz -- SECONDS SEED FILE.md...
 //!
-//! Every case is written to `fuzz-case.md` (or `fuzz-case.grout`) in the
-//! current directory before it runs (what it finds goes to `fuzz.log`,
-//! stderr has the parser's warnings), so that a stack overflow, which ends
+//! Every case is written to `fuzz-case.md` in the current directory before
+//! it runs (what it finds goes to `fuzz.log`, stderr has the parser's
+//! warnings), so that a stack overflow, which ends
 //! the process, leaves its input behind; `tests/fuzz.sh` runs several of
 //! these and keeps what they find. A panic is kept in `crashes/`, so is a
 //! case that takes longer than ten seconds (and ends the run): a hundred
@@ -15,12 +14,15 @@
 //! well under a second, unless something has become quadratic again.
 
 use mato::config::Config;
-use mato::render::grout;
-use mato::{create_default_chain, transform, Render};
+use mato::render::{html, markdown};
+use mato::{create_default_chain, create_html_chain, pdf, prepare, transform, typeset, Render};
 use std::panic;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// the case being run
+const CASE: &str = "fuzz-case.md";
 
 struct Rng(u64);
 
@@ -100,92 +102,24 @@ fn mutate(rng: &mut Rng, doc: &[u8], corpus: &[Vec<u8>]) -> Vec<u8> {
     d
 }
 
-fn mutate_grout(rng: &mut Rng, g: &str) -> String {
-    let mut lines: Vec<String> = g.lines().map(str::to_string).collect();
-    for _ in 0..1 + rng.below(6) {
-        if lines.is_empty() {
-            break;
-        }
-        let i = rng.below(lines.len());
-        match rng.below(7) {
-            0 => {
-                lines.remove(i);
-            }
-            1 => {
-                let l = lines[i].clone();
-                lines.insert(rng.below(lines.len()), l);
-            }
-            2 => {
-                // a number, other
-                let l = &lines[i];
-                if let Some(p) = l.find(|c: char| c.is_ascii_digit()) {
-                    let n = ["0", "-1", "-5000", "99999999999999999999", "1z", "z", ""][rng.below(7)];
-                    let end = l[p..].find(|c: char| !c.is_ascii_digit()).map_or(l.len(), |e| p + e);
-                    lines[i] = format!("{}{n}{}", &l[..p], &l[end..]);
-                }
-            }
-            3 => {
-                let l = &lines[i];
-                let cut = rng.below(l.len() + 1);
-                let cut = (0..=cut).rev().find(|&c| l.is_char_boundary(c)).unwrap_or(0);
-                lines[i] = l[..cut].to_string();
-            }
-            4 => {
-                let c = b"pfxCDmstuwnVhvHz+"[rng.below(17)] as char;
-                let rest = lines[i].get(1..).unwrap_or("").to_string();
-                lines[i] = format!("{c}{rest}");
-            }
-            5 => {
-                let extra = [
-                    "x X pdf: markstart 1 2 3 /Subtype /Link",
-                    "x X pdf: markend",
-                    "x X pdf: actualtext 0047",
-                    "x X pdf: actualtextend",
-                    "x X ps:exec [/Dest /a /Title (x) /Level -3 /OUT pdfmark",
-                    "x X ps:exec [/Dest /a /View [/FitH -99999999 u] /DEST pdfmark",
-                    "x X pdf: pdfpic nonexistent.pdf -L 1000z 1000z",
-                    "x font 99 nonesuch",
-                    "Cu1F600",
-                    "Dt -1",
-                    "Fr 1 2",
-                    "x res 0 1 1",
-                    "x res 1 1 1",
-                ];
-                lines.insert(i, extra[rng.below(extra.len())].to_string());
-            }
-            _ => lines.truncate(i),
-        }
-    }
-    lines.join("\n") + "\n"
-}
-
-fn typeset(md: &str) -> String {
+fn to_pdf(md: &str) {
     let mut config = Config::default();
     config.lang = "den".into();
-    let mut chain = create_default_chain(&config, true);
-    let renderer = grout::new(grout::PageStyle::diary()).expect("grout");
-    let mut render: Box<dyn Render + '_> = Box::new(renderer);
-    transform(&mut render, &mut chain, &config, md)
+    let tree = prepare(&mut create_default_chain(&config, true), &config, md);
+    let doc = typeset::new(typeset::PageStyle::diary()).expect("fonts").typeset(&tree);
+    tree.dispose();
+    let _ = pdf::write(&doc);
 }
 
-/// the other renderers: man, mdoc and matofmt's markdown, for panics.
-/// (Whether matofmt's output formats to itself is not asked here: on
+/// the other renderers: HTML and `mato fmt`'s markdown, for panics.
+/// (Whether `mato fmt`'s output formats to itself is not asked here: on
 /// broken markup it does not always yet, see the handover.)
 fn other_renderers(md: &str) {
-    use mato::render::{groff, markdown};
-    let config = Config::default();
-    let mut chain = create_default_chain(&config, false);
-    let mut r: Box<dyn Render + '_> = Box::new(groff::man::new());
-    let _ = transform(&mut r, &mut chain, &config, md);
-    let mut r: Box<dyn Render + '_> = Box::new(groff::mandoc::new());
-    let _ = transform(&mut r, &mut chain, &config, md);
+    let mut config = Config::default();
+    config.skip_preamble = true;
+    let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
+    let _ = transform(&mut r, &mut create_html_chain(true), &config, md);
     let _ = markdown::Renderer::new().render(mato::parser::Parser::parse(md));
-}
-
-fn to_pdf(g: &str) {
-    let log = mato::gropdf::Log::recording();
-    let opts = mato::gropdf::Options { font_dirs: mato::data::dirs(), log };
-    let _ = mato::gropdf::grout_to_pdf(g.as_bytes(), &opts);
 }
 
 /// to `fuzz.log`: stderr is full of the parser's warnings
@@ -196,10 +130,10 @@ fn note(s: &str) {
     }
 }
 
-fn keep(kind: &str, ext: &str, data: &[u8], why: &str) {
+fn keep(kind: &str, data: &[u8], why: &str) {
     let _ = std::fs::create_dir_all("crashes");
     let h = data.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-    let name = format!("crashes/{kind}-{h:016x}.{ext}");
+    let name = format!("crashes/{kind}-{h:016x}.md");
     let _ = std::fs::write(&name, data);
     let _ = std::fs::write(format!("{name}.why"), why);
     note(&format!("{kind}: {name}: {}", why.lines().next().unwrap_or("")));
@@ -227,12 +161,8 @@ fn main() {
             std::thread::sleep(Duration::from_secs(1));
             let s = started.load(Ordering::Relaxed);
             if s > 0 && t0.elapsed().as_secs() > s + 10 {
-                for f in ["fuzz-case.md", "fuzz-case.grout"] {
-                    if let Ok(d) = std::fs::read(f) {
-                        if !d.is_empty() {
-                            keep("hang", &f[10..], &d, "longer than 10 s");
-                        }
-                    }
+                if let Ok(d) = std::fs::read(CASE) {
+                    keep("hang", &d, "longer than 10 s");
                 }
                 std::process::exit(3);
             }
@@ -243,35 +173,16 @@ fn main() {
     let counted: u64 = std::fs::read_to_string("fuzz.count").ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
     while t0.elapsed().as_secs() < secs {
         let doc = &corpus[rng.below(corpus.len())];
-        let grout_only = rng.below(4) == 0;
-        let input: Vec<u8> = mutate(&mut rng, doc, &corpus);
-        let md = String::from_utf8_lossy(&input).into_owned();
-        // the grout case: the document's grout, mutated
-        let (file, other) = if grout_only { ("fuzz-case.grout", "fuzz-case.md") } else { ("fuzz-case.md", "fuzz-case.grout") };
-        let _ = std::fs::write(other, b"");
-        let mut grout_case = String::new();
-        if grout_only {
-            let base = String::from_utf8_lossy(doc).into_owned();
-            let g = std::thread::Builder::new().stack_size(8 << 20).spawn(move || panic::catch_unwind(|| typeset(&base)));
-            let Ok(Ok(Ok(g))) = g.map(|h| h.join()) else { continue };
-            grout_case = mutate_grout(&mut rng, &g);
-            std::fs::write(file, &grout_case).expect("write case");
-        } else {
-            std::fs::write(file, &md).expect("write case");
-        }
+        let md = String::from_utf8_lossy(&mutate(&mut rng, doc, &corpus)).into_owned();
+        std::fs::write(CASE, &md).expect("write case");
         started.store(t0.elapsed().as_secs().max(1), Ordering::Relaxed);
         // as the programs run: on a thread with the 8 MB of a main thread
         let handle = std::thread::Builder::new()
             .stack_size(8 << 20)
             .spawn(move || {
                 panic::catch_unwind(|| {
-                    if grout_only {
-                        to_pdf(&grout_case);
-                    } else {
-                        let g = typeset(&md);
-                        to_pdf(&g);
-                        other_renderers(&md);
-                    }
+                    to_pdf(&md);
+                    other_renderers(&md);
                 })
             })
             .expect("thread");
@@ -283,11 +194,10 @@ fn main() {
         if !matches!(res, Ok(Ok(()))) {
             found += 1;
             let why = last_panic.lock().unwrap().clone();
-            let data = std::fs::read(file).unwrap_or_default();
-            keep("panic", &file[10..], &data, &why);
+            let data = std::fs::read(CASE).unwrap_or_default();
+            keep("panic", &data, &why);
         }
     }
-    let _ = std::fs::write("fuzz-case.md", b"");
-    let _ = std::fs::write("fuzz-case.grout", b"");
+    let _ = std::fs::write(CASE, b"");
     note(&format!("{cases} cases, {found} panics"));
 }

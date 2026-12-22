@@ -1,4 +1,6 @@
-//! markdown transformer toolkit
+//! mato typesets Markdown into PDF: the parser makes a syntax tree
+//! (`parser`, `syntax`), the typesetter sets it into pages (`typeset`),
+//! `pdf` writes them. `topdf` is all of it in one call.
 
 use config::Config;
 use core::fmt::Debug;
@@ -15,28 +17,29 @@ use syntax::Tree;
 
 use crate::process::{canonicalize, chain, code_block, image_converter};
 
-pub mod afm;
 pub mod bincache;
 pub mod config;
 pub mod css;
 pub mod data;
 pub mod diagram;
+pub mod escapes;
+pub mod font;
 pub mod fontinstall;
-pub mod gropdf;
 pub mod lint;
 pub mod log;
 pub mod opts;
 pub mod otf;
 pub mod parser;
+pub mod pdf;
 pub mod process;
 
 pub mod render;
 pub mod styles;
 pub mod syntax;
-pub mod type1;
 pub mod alacritty_cli;
 pub mod term_cli;
 pub mod topdf;
+pub mod typeset;
 pub mod watch;
 pub mod wezterm_cli;
 
@@ -81,7 +84,6 @@ pub fn read_input(source_file: &str) -> String {
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
     m_trc!("constructing chain...");
-    // diagrams first: canonicalize escapes the text of code blocks for groff
     let chain = chain::new(code_block::new(), canonicalize::new(replace_numerals))
         .append(image_converter::new(config));
     m_trc!("done");
@@ -91,7 +93,7 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
 
 /// the chain for HTML: like the default chain, but without the image
 /// converter, which turns paths into ones relative to the working
-/// directory and SVG into PDF for groff. A browser wants the path as
+/// directory and SVG into PDF. A browser wants the path as
 /// written, relative to the page next to the source.
 pub fn create_html_chain(replace_numerals: bool) -> Chain<'static> {
     chain::new(code_block::new(), canonicalize::new(replace_numerals))
@@ -111,17 +113,6 @@ pub fn locate(source_file: &str, name: &str) -> Option<PathBuf> {
     let found = [Some(parent_dir(source_file).join(name)), own].into_iter().flatten().find(|p| p.is_file());
     m_dbg!("{name}: {found:?}");
     found
-}
-
-/// the text of `locate`'s file, else `default_preamble`
-pub fn locate_and_load_preamble(config: &Config, name: &str, default_preamble: &str) -> String {
-    if config.skip_preamble {
-        return String::new();
-    }
-    match locate(&config.source_file, name) {
-        Some(p) => fs::read_to_string(&p).unwrap_or_else(|e| die!("cannot read '{}': {e}", p.display())),
-        None => default_preamble.to_owned(),
-    }
 }
 
 pub fn parent_dir(file_name: &str) -> &Path {
@@ -185,13 +176,14 @@ fn exec(cmd: Vec<&str>) -> String {
     s.strip_suffix('\n').unwrap_or(&s).to_string()
 }
 
-/// top-level helper method to transform a given input string into a target language specified by the passed in renderer
-pub fn transform<P: Process>(
-    r: &mut Box<dyn Render + '_>,
-    p: &mut P,
-    config: &Config,
-    input: &str,
-) -> String {
+/// the text rendered as HTML or Markdown
+pub fn transform<P: Process>(r: &mut Box<dyn Render + '_>, p: &mut P, config: &Config, input: &str) -> String {
+    r.render(prepare(p, config, input))
+}
+
+/// the syntax tree of a text, gone through the chain; what is odd about
+/// its markup is reported on stderr
+pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     m_trc!("parsing...");
     let (mut tree, mut diagnostics) = Parser::parse_with_diagnostics(input);
     diagnostics.extend(lint::check_tree(&tree, input));
@@ -202,7 +194,7 @@ pub fn transform<P: Process>(
         eprintln!("{name}:{}:{}: warning: {}", d.line, d.col, d.message);
     }
     m_trc!("parsed: {:?}", tree);
-    tree = process(p, tree);
+    tree = p.process(tree);
     m_trc!("{:?}", config);
     if config.dump_dot_file {
         let path_target_file = replace_file_extension(&config.source_file, "dot");
@@ -212,7 +204,7 @@ pub fn transform<P: Process>(
     } else {
         m_trc!("processed:\n{:?}", tree);
     }
-    render(r, tree, p)
+    tree
 }
 
 /// A processor processes the AST in some way
@@ -220,24 +212,10 @@ pub trait Process: Debug {
     fn process(&mut self, exp: Tree) -> Tree;
 }
 
-/// helper function for static dispatch
-///
-/// calls the passed in processor on the given exp
-fn process<P: Process>(p: &mut P, exp: Tree) -> Tree {
-    p.process(exp)
-}
-
 /// A renderer renders an Exp into a String
 pub trait Render {
     /// render the passed-in expression into a string
     fn render(&mut self, tree: Tree) -> String;
-}
-
-/// helper function for static dispatch
-///
-/// calls the passed in renderer on the result created by the parser
-fn render<P: Process>(r: &mut Box<dyn Render + '_>, exp: Tree, _p: &mut P) -> String {
-    r.render(exp)
 }
 
 #[cfg(test)]
@@ -251,21 +229,20 @@ mod tests {
     /// thread with 512 MB of stack for this.
     #[test]
     fn long_runs_on_a_small_stack() {
-        use crate::render::{groff::mom, grout, html, markdown};
+        use crate::render::{html, markdown};
         let mut config = Config::default();
         config.skip_preamble = true;
         for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000)] {
             let _ = lint::lint(&run);
-            let mut r: Box<dyn Render + '_> = Box::new(mom::new(&config));
-            transform(&mut r, &mut create_default_chain(&config, true), &config, &run);
             let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
             transform(&mut r, &mut create_html_chain(true), &config, &run);
             let mut r: Box<dyn Render + '_> = Box::new(markdown::Renderer::new());
             transform(&mut r, &mut process::identity::Identity {}, &config, &run);
-            // grout needs the installed fonts
-            if let Ok(g) = grout::new(grout::PageStyle::diary()) {
-                let mut r: Box<dyn Render + '_> = Box::new(g);
-                transform(&mut r, &mut create_default_chain(&config, true), &config, &run);
+            // the typesetter needs the installed fonts
+            if let Ok(mut t) = typeset::new(typeset::PageStyle::diary()) {
+                let tree = prepare(&mut create_default_chain(&config, true), &config, &run);
+                t.typeset(&tree);
+                tree.dispose();
             }
         }
     }
@@ -314,10 +291,10 @@ mod tests {
 
     #[test]
     fn replace_extension_on_path_with_dirs() {
-        let result = replace_file_extension("/home/user/docs/file.md", "groff");
+        let result = replace_file_extension("/home/user/docs/file.md", "html");
         assert_eq!(
             result,
-            std::path::PathBuf::from("/home/user/docs/file.groff")
+            std::path::PathBuf::from("/home/user/docs/file.html")
         );
     }
 
@@ -328,48 +305,6 @@ mod tests {
         assert_eq!(parent_dir("/home/user/file.md"), std::path::Path::new("/home/user"));
     }
 
-    // --- locate_and_load_preamble ---
-
-    #[test]
-    fn skip_preamble_returns_empty_string() {
-        let mut config = Config::default();
-        config.source_file = "/some/file.md".to_string();
-        config.skip_preamble = true;
-        let result = locate_and_load_preamble(&config, "preamble.mom", "DEFAULT");
-        assert_eq!(result, "");
-    }
-
-    #[test]
-    fn falls_back_to_default_preamble_when_no_file_found() {
-        let mut config = Config::default();
-        // Point to a directory that definitely has no preamble.mom
-        config.source_file = "/nonexistent/path/file.md".to_string();
-        config.skip_preamble = false;
-        // Point XDG_CONFIG_HOME to a nonexistent path so neither it nor the
-        // $HOME/.config fallback can accidentally pick up a real preamble.
-        std::env::set_var("XDG_CONFIG_HOME", "/nonexistent/xdg_config_home");
-        let result = locate_and_load_preamble(&config, "preamble.mom", "MY_DEFAULT");
-        assert_eq!(result, "MY_DEFAULT");
-    }
-
-    #[test]
-    fn loads_sibling_preamble_when_present() {
-        let dir = std::env::temp_dir().join("mato_test_preamble");
-        std::fs::create_dir_all(&dir).unwrap();
-        let source = dir.join("doc.md");
-        let preamble = dir.join("preamble.mom");
-        std::fs::write(&source, "# Hello").unwrap();
-        std::fs::write(&preamble, "SIBLING_PREAMBLE").unwrap();
-
-        let mut config = Config::default();
-        config.source_file = source.to_str().unwrap().to_string();
-        config.skip_preamble = false;
-
-        let result = locate_and_load_preamble(&config, "preamble.mom", "DEFAULT");
-        // Clean up
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, "SIBLING_PREAMBLE");
-    }
 }
 
 /// Searches the directories in `PATH` for an executable named `name`.

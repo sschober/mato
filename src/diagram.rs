@@ -1,12 +1,11 @@
 //! Diagrams: a code block of type `pikchr` (or `pic`, the language Pikchr
 //! descends from) is drawn with pikchr-rs, a pure Rust Pikchr, as SVG.
-//! HTML takes the SVG as it is. grout takes it apart (`drawing`) and
-//! draws the shapes itself, the labels as text in the document's fonts;
-//! the mom renderer embeds it as a PDF made by `svg_to_pdf`, like an SVG
-//! image. Both at Pikchr's own scale (144 units to the inch, so a point
+//! HTML takes the SVG as it is; the typesetter takes it apart (`drawing`)
+//! and draws the shapes itself, the labels as text in the document's
+//! fonts. Both at Pikchr's own scale (144 units to the inch, so a point
 //! is two units).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use svg2pdf::usvg;
@@ -19,14 +18,13 @@ pub fn is_diagram(kind: &Tree) -> bool {
     matches!(kind, Tree::Literal(k) if matches!(k.trim(), "pikchr" | "pic"))
 }
 
-/// the text of a code block as written (the parser writes a backtick
-/// inside it as `\[ga]`)
+/// the text of a code block
 #[must_use]
 pub fn code_source(t: &Tree) -> String {
     match t {
         Tree::Cat(..) => t.cat_parts().into_iter().map(code_source).collect(),
         Tree::PreformattedLiteral(s) => s.clone(),
-        Tree::Literal(s) => s.replace("\\[ga]", "`"),
+        Tree::Literal(s) => s.clone(),
         _ => String::new(),
     }
 }
@@ -62,7 +60,7 @@ pub fn size_pt(svg: &str) -> (f64, f64) {
         .map(|v| v.split_whitespace().filter_map(|n| n.parse::<f64>().ok()).collect::<Vec<_>>())
         .unwrap_or_default();
     match vb.as_slice() {
-        // to 0.01pt, as the groff output writes it
+        // to 0.01pt
         [_, _, w, h] => ((w * 50.0).round() / 100.0, (h * 50.0).round() / 100.0),
         _ => (100.0, 100.0),
     }
@@ -81,33 +79,6 @@ pub fn for_html(svg: &str) -> String {
     // points to CSS pixels
     let px = (w * 4.0 / 3.0).round();
     svg.replacen("<svg ", &format!("<svg class=\"diagram\" width=\"{px}\" style=\"max-width:100%;height:auto\" "), 1)
-}
-
-/// a PDF of the SVG for the mom renderer, made once and kept in the
-/// cache directory
-/// (`$XDG_CACHE_HOME/mato/diagrams`, else `~/.cache/mato/diagrams`)
-pub fn pdf(svg: &str) -> Result<PathBuf, String> {
-    // FNV-1a: a name that stays the same across Rust versions
-    let hash = svg.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
-        .ok_or("no cache directory (HOME unset)")?
-        .join("mato")
-        .join("diagrams");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let name = format!("{hash:016x}");
-    let out = dir.join(format!("{name}.pdf"));
-    if out.exists() {
-        return Ok(out);
-    }
-    let pdf = svg_to_pdf(svg, None)?;
-    // written whole under another name first, so a run that stops halfway
-    // leaves no broken PDF in the cache
-    let tmp = dir.join(format!("{name}.pdf.{}", std::process::id()));
-    std::fs::write(&tmp, pdf).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
-    Ok(out)
 }
 
 /// the system's fonts, found once: SVG text names its font by family, as
@@ -467,7 +438,7 @@ mod tests {
 
     #[test]
     fn backticks_come_back() {
-        let t = Tree::Cat(Box::new(Tree::PreformattedLiteral("a".into())), Box::new(Tree::Literal("\\[ga]".into())));
+        let t = Tree::Cat(Box::new(Tree::PreformattedLiteral("a".into())), Box::new(Tree::PreformattedLiteral("`".into())));
         assert_eq!(code_source(&t), "a`");
     }
 }

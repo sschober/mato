@@ -1,7 +1,5 @@
-//! mato's own data directory: the fonts (groff font descriptions plus
-//! their Type1 files, under `devpdf/`) and the hyphenation patterns
-//! (under `hyphen/`) that grout and its PDF writer need, so neither has to
-//! look into a groff installation. `matofont install` fills it.
+//! mato's own data directory: the fonts (see `mato::font`, under `fonts/`) and the hyphenation patterns
+//! (under `hyphen/`) that mato needs. `mato fonts install` fills it.
 //!
 //! Searched in this order, every directory that exists:
 //! 1. `$MATO_DATA_DIR` (colon-separated, for tests and odd setups)
@@ -39,22 +37,9 @@ pub fn hyphen_dirs() -> Vec<PathBuf> {
     dirs().into_iter().map(|d| d.join("hyphen")).collect()
 }
 
-/// `-F dir` for every data directory: font search options for
-/// `matogropdf` (and groff, which passes them on to troff and gropdf)
-pub fn font_args() -> Vec<String> {
-    dirs().into_iter().flat_map(|d| ["-F".to_string(), d.display().to_string()]).collect()
-}
-
-/// options that point groff at mato's data: its fonts (`-F`) and its
-/// hyphenation patterns (`-M`, where `.hpf hyphen.den` is looked up);
-/// groff still searches its own directories after these
-pub fn groff_args() -> Vec<String> {
-    let mut args = font_args();
-    for d in hyphen_dirs() {
-        args.push("-M".to_string());
-        args.push(d.display().to_string());
-    }
-    args
+/// the directories holding fonts
+pub fn font_dirs() -> Vec<PathBuf> {
+    dirs().into_iter().map(|d| d.join("fonts")).collect()
 }
 
 /// a hint for error messages: where mato looked, and how to fill it

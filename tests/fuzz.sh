@@ -31,10 +31,8 @@ worker() {
         rc=$?
         # killed by a signal (a stack overflow aborts): keep the case
         if [ $rc -ge 128 ]; then
-            for f in fuzz-case.md fuzz-case.grout; do
-                [ -s "$f" ] && cp "$f" "$dir/crashes/abort-$(md5sum < "$f" | cut -c1-16).${f#fuzz-case.}" \
-                    && echo "abort ($rc): $f" >> "$w/fuzz.log"
-            done
+            [ -s fuzz-case.md ] && cp fuzz-case.md "$dir/crashes/abort-$(md5sum < fuzz-case.md | cut -c1-16).md" \
+                && echo "abort ($rc): fuzz-case.md" >> "$w/fuzz.log"
         fi
         [ -d crashes ] && cp -n crashes/* "$dir/crashes/" 2>/dev/null
     done

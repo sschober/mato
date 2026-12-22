@@ -1,12 +1,12 @@
-//! The bench: grout measured against troff-kp, without troff.
+//! The bench: mato's typesetter measured against troff (with troff-kp's
+//! Knuth-Plass paragraphs and the mom macros), which it grew up beside.
 //!
-//! A fixture directory holds documents (`NAME.md`), their `style.css`,
-//! optionally `lang` (the hyphenation language, default `den`) and, per
-//! document, `NAME.ref.lines`: troff-kp's output lines, frozen once by
-//! `tests/bench/freeze.sh`. The test sets every document with grout,
-//! replays both into lines (`mato::render::grout::replay`) and compares
-//! them: the text of every line must be the same, positions may differ by
-//! up to `TOLERANCE` units (a hundredth of a point).
+//! A fixture directory holds documents (`NAME.md`), their `style.css` and,
+//! per document, `NAME.ref.lines`: the lines troff set, recorded once
+//! while mato still had a troff back-end (up to 0.2.72). The test sets
+//! every document and compares: the text of every line must be the same,
+//! positions may differ by up to `TOLERANCE` units (a hundredth of a
+//! point).
 //!
 //! `allow` in a directory lists the known, intended deviations, one per
 //! line: `NAME * reason` for a whole document, `NAME p1 V541179 reason`
@@ -19,13 +19,13 @@
 //! `$MATO_BENCH_PRIVATE` (default `~/src/writing/bench`) when there is one,
 //! for the diary.
 //!
-//! grout runs with `MATO_NO_FORMS=1`: troff knows neither the font's own
+//! The typesetter runs with `MATO_NO_FORMS=1`: troff knows neither the font's own
 //! ligatures and contextual forms nor kerning after a hyphen it may break
 //! after.
 
 use mato::config::Config;
-use mato::render::grout::{self, replay};
-use mato::{create_default_chain, transform, Render};
+use mato::typeset::{self, lines};
+use mato::{create_default_chain, prepare};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -52,11 +52,10 @@ fn fixture_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// set a document as matogrout does, with the directory's preamble
-fn typeset(md: &Path, lang: &str) -> String {
+/// the lines of a document set with the directory's style sheet
+fn set(md: &Path) -> Vec<lines::Line> {
     let mut config = Config::default();
     config.source_file = md.to_string_lossy().into_owned();
-    config.lang = lang.into();
     let setup = mato::topdf::Job { input: config.source_file.clone(), ..Default::default() }.setup().unwrap();
     config.lang = setup.lang;
     let mut chain = create_default_chain(&config, true);
@@ -65,9 +64,9 @@ fn typeset(md: &Path, lang: &str) -> String {
     style.troff_breaking = true;
     // the frozen troff output has mom's default (English) quotes
     style.german_quotes = false;
-    let renderer = grout::new(style).unwrap();
-    let mut render: Box<dyn Render + '_> = Box::new(renderer);
-    transform(&mut render, &mut chain, &config, &std::fs::read_to_string(md).unwrap())
+    let mut t = typeset::new(style).unwrap();
+    let tree = prepare(&mut chain, &config, &std::fs::read_to_string(md).unwrap());
+    lines::lines(&t.typeset(&tree))
 }
 
 /// the allow list: per document, None for all of it, else the lines
@@ -97,7 +96,6 @@ fn bench() {
     let mut notes = Vec::new();
     let mut total = 0;
     for dir in fixture_dirs() {
-        let lang = std::fs::read_to_string(dir.join("lang")).map_or("den".into(), |s| s.trim().to_string());
         let allow = allowed(&dir);
         let mut mds: Vec<PathBuf> = std::fs::read_dir(&dir)
             .unwrap()
@@ -108,14 +106,14 @@ fn bench() {
         for md in mds {
             let name = md.file_stem().unwrap().to_string_lossy().into_owned();
             let Ok(reference) = std::fs::read_to_string(dir.join(format!("{name}.ref.lines"))) else {
-                failures.push(format!("{}: no {name}.ref.lines (tests/bench/freeze.sh)", dir.display()));
+                failures.push(format!("{}: no {name}.ref.lines", dir.display()));
                 continue;
             };
             total += 1;
-            let new = replay::lines(&typeset(&md, &lang));
-            let diffs: Vec<replay::Diff> = replay::compare(&replay::parse(&reference), &new)
+            let new = set(&md);
+            let diffs: Vec<lines::Diff> = lines::compare(&lines::parse(&reference), &new)
                 .into_iter()
-                .filter(|d| !matches!(d, replay::Diff::Pos { dev, .. } if *dev <= TOLERANCE))
+                .filter(|d| !matches!(d, lines::Diff::Pos { dev, .. } if *dev <= TOLERANCE))
                 .collect();
             let label = format!("{}/{name}", dir.file_name().unwrap().to_string_lossy());
             match allow.get(&name) {
@@ -155,9 +153,9 @@ fn bench() {
 }
 
 #[test]
-fn grout_matches_frozen_troff_output() {
+fn matches_what_troff_set() {
     // only what troff does: not the font's own ligatures and contextual
-    // forms, no kern after a hyphen (see grout::font::no_forms)
+    // forms, no kern after a hyphen (see mato::font::no_forms)
     std::env::set_var("MATO_NO_FORMS", "1");
     // the parser recurses deeply; debug builds need more than a test thread's 2 MB
     if let Err(e) = std::thread::Builder::new().stack_size(64 << 20).spawn(bench).unwrap().join() {

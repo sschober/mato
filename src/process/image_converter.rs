@@ -71,20 +71,20 @@ impl ImageConverter<'_> {
 
         if needs_conversion {
             m_dbg!("converting svg to pdf: {}", path);
-            let pdf_str = pdf_path.to_str()
-                .unwrap_or_else(|| panic!("PDF path contains invalid UTF-8: {}", pdf_path.display()));
-            let svg = std::fs::read_to_string(svg_path)
-                .unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
-            let pdf = crate::diagram::svg_to_pdf(&svg, svg_path.parent())
-                .unwrap_or_else(|e| panic!("{path}: {e}"));
-            std::fs::write(pdf_str, pdf).unwrap_or_else(|e| panic!("cannot write {pdf_str}: {e}"));
+            let made = std::fs::read_to_string(svg_path)
+                .map_err(|e| e.to_string())
+                .and_then(|svg| crate::diagram::svg_to_pdf(&svg, svg_path.parent()))
+                .and_then(|pdf| std::fs::write(&pdf_path, pdf).map_err(|e| format!("cannot write {}: {e}", pdf_path.display())));
+            if let Err(e) = made {
+                // its space stays empty
+                eprintln!("mato: image {path}: {e}");
+                return path.to_string();
+            }
         } else {
             m_dbg!("svg pdf cache hit: {}", pdf_path.display());
         }
 
-        pdf_path.to_str()
-            .unwrap_or_else(|| panic!("PDF path contains invalid UTF-8: {}", pdf_path.display()))
-            .to_string()
+        pdf_path.to_string_lossy().into_owned()
     }
 }
 impl Process for ImageConverter<'_> {

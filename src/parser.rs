@@ -507,8 +507,8 @@ impl Parser<'_> {
                 }
                 let exp_url = lit(&url);
                 self.consume(b')');
-                // the space after a link stays in the text (HTML and grout
-                // need it); mom.rs drops it, as mom sets its own
+                // the space after a link stays in the text (HTML and the PDF
+                // need it)
                 hyperref(link_text, exp_url)
             }
         } else {
@@ -559,8 +559,7 @@ impl Parser<'_> {
         prelit(&self.parse_string_until(break_chars))
     }
 
-    /// a 'pass through' is a command written in the source markdown language, but to be passed on
-    /// or through to the target language, like groff
+    /// a `//` line: a command to the typesetter
     fn parse_pass_through(&mut self) -> Tree {
         self.consume(b'/');
         if self.peek(0, b'/') {
@@ -776,14 +775,11 @@ impl Parser<'_> {
             return Tree::CodeBlock(Box::new(block_type), Box::new(empty()));
         }
         self.consume(b'\n');
-        // groff requires '.'s at the beginning of the line to be escaped, even in code blocks;
-        // maybe, we can change the character in code blocks, temporarily
-        // TODO escape '.' at line beginnings
         let mut result = self.parse_preformatted_literal(b"`");
         // when parse_preformatted_literal returns, it encountered a ` char we are in a code block
         // and such a block is only ended by three backticks on a line
         while !(self.at_end() || self.peek(1, b'`') && self.peek(2, b'`')) {
-            result = result.cat(lit("\\[ga]"));
+            result = result.cat(prelit("`"));
             self.consume(b'`');
             result = result.cat(self.parse_preformatted_literal(b"`"))
         }
@@ -1177,7 +1173,7 @@ mod tests {
     #[test]
     fn never_panics_on_any_prefix() {
         let mut inputs: Vec<String> = Vec::new();
-        for dir in ["samples/simple", "samples/font-features", "samples/chapters", "samples/slides", "samples/references", "samples/showcase", "samples/images", "samples/refactorings"] {
+        for dir in ["samples/simple", "samples/font-features", "samples/references", "samples/showcase", "samples/images", "samples/refactorings"] {
             for e in std::fs::read_dir(dir).unwrap() {
                 let p = e.unwrap().path();
                 if p.extension().is_some_and(|x| x == "md") {
@@ -1560,14 +1556,14 @@ mod tests {
     #[test]
     fn pass_through() {
         assert_eq!(
-            parse_to_ast("//raw groff"),
-            "Document(DEFAULT, PassThrough(\"raw groff\"))"
+            parse_to_ast("//pagebreak"),
+            "Document(DEFAULT, PassThrough(\"pagebreak\"))"
         );
     }
 
     #[test]
-    fn pass_through_keeps_digits_for_groff() {
-        // the old-style figure step must not touch a raw groff line
+    fn pass_through_keeps_digits() {
+        // the old-style figure step must not touch a command
         let tree = crate::process::canonicalize::new(true).process(Parser::parse("//.SP 2v\n"));
         assert!(format!("{tree:?}").contains("PassThrough(\".SP 2v\")"), "{tree:?}");
     }

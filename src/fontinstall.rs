@@ -1,22 +1,21 @@
-//! `matofont install`: fills mato's data directory (see `mato::data`) with
-//! the hyphenation patterns and the fonts of grout's layouts, made from the
-//! OpenType and TrueType files installed on the machine: for each face a
-//! groff font description (`otf` + `afm`, as fontforge and afmtodit would
-//! write it) and the Type 1 font the PDF writer embeds (`type1`). No groff,
-//! fontforge or fontconfig is needed. It replaces `mato-install-fonts.sh`.
+//! `mato fonts install`: fills mato's data directory (see `mato::data`)
+//! with the hyphenation patterns and the fonts of mato's styles, made from
+//! the OpenType and TrueType files installed on the machine, or downloaded:
+//! for each face the tables mato reads and the font it embeds (see
+//! `mato::font`).
 //!
 //! The fonts are a table (`FAMILIES`): where to look, which file is which
-//! face, the afmtodit options and which glyphs to keep. A family's faces are
-//! taken from the first search directory that holds any of them.
+//! face and which glyphs to keep. A family's faces are taken from the
+//! first search directory that holds any of them.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::afm::{convert, Desc, Options, Tables};
+use crate::font::Font;
 use crate::otf::{self, Subset};
 
-/// Iosevka has some 48,800 glyphs (and a 17 MB Type 1 file), most of them
+/// Iosevka has some 48,800 glyphs, most of them
 /// variants and scripts code never shows: keep Latin with its accents,
 /// spacing and combining marks, Greek, punctuation, super- and subscripts,
 /// currency, letterlike symbols, arrows, mathematics, technical symbols,
@@ -93,7 +92,7 @@ const DL_INTER: &[Download] = &[Download {
     extract: &["extras/otf/Inter-Regular.otf", "extras/otf/Inter-Italic.otf", "extras/otf/Inter-Bold.otf", "extras/otf/Inter-BoldItalic.otf", "LICENSE.txt"],
 }];
 
-/// one face: the groff name's suffix and the file names it may have
+/// one face: the suffix of mato's name and the file names it may have
 struct Face {
     suffix: &'static str,
     files: &'static [&'static str],
@@ -102,18 +101,11 @@ struct Face {
 /// a font family to install
 struct Family {
     title: &'static str,
-    /// the groff names are prefix + suffix (`AlegreyaR`)
+    /// mato's names are prefix + suffix (`AlegreyaR`)
     prefix: &'static str,
     faces: &'static [Face],
     /// the faces a layout expects (warned about when missing)
     expected: &'static [&'static str],
-    /// afmtodit's -m (no negative left italic correction) for upright faces
-    upright_math: bool,
-    /// -i for upright faces (italic ones get 50)
-    italic_upright: f64,
-    /// -i for italic faces
-    italic_italic: f64,
-    italic_math: bool,
     subset: Option<(&'static str, bool)>,
     /// faces in font collections: file name and the PostScript name per
     /// suffix, tried when no single file was found
@@ -139,11 +131,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["MinionPro-BoldIt.otf"] },
         ],
         expected: &FACES4,
-        upright_math: true,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[
             "~/Library/Application Support/Adobe/Fonts",
@@ -163,12 +151,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["IosevkaCurlySlab-BoldItalic.ttf"] },
         ],
         expected: &FACES4,
-        // monospaced: no italic correction for any face
-        upright_math: true,
-        italic_upright: 0.0,
-        italic_italic: 0.0,
-        italic_math: true,
-        subset: Some((IOSEVKA_UNICODE, false)),
+                        subset: Some((IOSEVKA_UNICODE, false)),
         collections: &[
             ("IosevkaCurlySlab.ttc", &[("R", "IosevkaCurlySlab"), ("I", "IosevkaCurlySlab-Italic"), ("B", "IosevkaCurlySlab-Bold"), ("BI", "IosevkaCurlySlab-BoldItalic")]),
             ("IosevkaCurlySlab-Regular.ttc", &[("R", "IosevkaCurlySlab"), ("I", "IosevkaCurlySlab-Italic")]),
@@ -188,11 +171,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["Alegreya-BoldItalic.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: Some((ALEGREYA_UNICODE, true)),
+                        subset: Some((ALEGREYA_UNICODE, true)),
         collections: &[],
         mac_dirs: &[],
         hint: "Install it (e.g. sudo pacman -S otf-alegreya) and run again.",
@@ -220,11 +199,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["GrenzeGothisch-BoldItalic.otf", "GrenzeGotisch-BoldItalic.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[],
         hint: "Install it (e.g. sudo pacman -S otf-grenze-gotisch) and run again.",
@@ -240,11 +215,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["IBMPlexSans-BoldItalic.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[],
         hint: "Run again with a network connection, or install the family yourself.",
@@ -260,11 +231,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["Inter-BoldItalic.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[],
         hint: "Run again with a network connection, or install the family yourself.",
@@ -280,11 +247,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["IBMPlexSerif-BoldItalic.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[],
         hint: "Run again with a network connection, or install the family yourself.",
@@ -300,11 +263,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["IBMPlexMono-BoldItalic.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[],
         hint: "Run again with a network connection, or install the family yourself.",
@@ -320,11 +279,7 @@ const FAMILIES: &[Family] = &[
             Face { suffix: "BI", files: &["SourceSerif4-BoldIt.otf"] },
         ],
         expected: &FACES4,
-        upright_math: false,
-        italic_upright: 0.0,
-        italic_italic: 50.0,
-        italic_math: false,
-        subset: None,
+                        subset: None,
         collections: &[],
         mac_dirs: &[],
         hint: "Run again with a network connection, or install the family yourself.",
@@ -336,13 +291,10 @@ const FAMILIES: &[Family] = &[
 pub struct InstallOptions {
     /// mato's data directory to fill
     pub target: PathBuf,
-    /// `data/` of mato's source tree (afm tables, hyphenation patterns)
+    /// `data/` of mato's source tree (hyphenation patterns)
     pub data_src: PathBuf,
     /// make fonts again that are installed already
     pub reinstall: bool,
-    /// first copy the fonts an older version installed into groff's
-    /// site-font (same files, so the same metrics)
-    pub from_groff: bool,
     /// download a family that is not installed (see `Family::download`)
     pub download: bool,
 }
@@ -442,136 +394,6 @@ fn find_family(fam: &Family, sources: &Path, log: &mut dyn FnMut(String)) -> Vec
     Vec::new()
 }
 
-const DIGITS: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
-
-/// groff's text.map plus the old style figures under the names mato's
-/// `\[eight.oldstyle]` uses. The figures are the glyphs the font's own
-/// `onum` and `pnum` features choose (`forms.oldstyle`): in Alegreya the
-/// plain `one`, its default; before 0.2.66 mato guessed by the name and
-/// took Alegreya's tabular `one.tosf`. Without `onum` (and for the other
-/// signs) by the name: `.oldstyle` (Minion), `.taboldstyle` (Minion,
-/// tabular), `.tosf`. The glyphs of the font's ligatures and contextual
-/// forms get their own name as groff name, so the description keeps them.
-fn extended_text_map(text_map: &str, forms: &otf::Forms) -> String {
-    let mut m = text_map.to_string();
-    if !m.ends_with('\n') {
-        m.push('\n');
-    }
-    for (d, glyph) in &forms.oldstyle {
-        let base = DIGITS[*d as usize - '0' as usize];
-        m.push_str(&format!("{glyph} {base}.oldstyle\n"));
-    }
-    for base in DIGITS.iter().filter(|_| forms.oldstyle.is_empty()).chain(&[
-        "cent", "dollar", "Euro", "franc", "lira", "sterling", "yen", "colonmonetary", "florin", "franc", "numbersign", "percent",
-        "perthousand", "estimated",
-    ]) {
-        m.push_str(&format!("{base}.oldstyle    {base}.oldstyle\n{base}.taboldstyle {base}.taboldstyle\n{base}.tosf        {base}.oldstyle\n"));
-    }
-    let mapped: std::collections::HashSet<&str> = text_map.lines().filter_map(|l| l.split_whitespace().next()).collect();
-    let glyphs = forms.ligatures.iter().map(|(_, g)| g).chain(forms.before.iter().map(|(_, _, g)| g));
-    let mut seen = std::collections::HashSet::new();
-    for g in glyphs {
-        // afmtodit names the others itself (`fi` by its code point,
-        // `f_j` as u0066_006A), only a name with a dot it leaves unnamed
-        if g.contains('.') && !mapped.contains(g.as_str()) && seen.insert(g) {
-            m.push_str(&format!("{g} {g}\n"));
-        }
-    }
-    m
-}
-
-/// a character in a `matoligature`/`matobefore` line: itself when ASCII,
-/// else `uXXXX`
-fn form_char(c: char) -> String {
-    if c.is_ascii_graphic() {
-        c.to_string()
-    } else {
-        format!("u{:04X}", c as u32)
-    }
-}
-
-/// Put the font's own ligatures and contextual forms into a description
-/// `convert` wrote: troff's `ligatures` line keeps only those of groff's
-/// five the font's `liga` makes (Alegreya: fi, not fl, whose f it narrows
-/// instead), the others go into lines troff ignores and grout reads:
-/// `matoligature T h T_h.liga` (letters, glyph) and `matobefore f t f.t`
-/// (a letter, the next one, the first one's glyph). Glyphs the
-/// description does not keep are left out.
-fn apply_forms(desc: &str, forms: &otf::Forms) -> String {
-    // PostScript name -> groff name
-    let mut groff: HashMap<&str, &str> = HashMap::new();
-    // every groff name, aliases (`fi\t"`) included
-    let mut names: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    let mut in_charset = false;
-    for l in desc.lines() {
-        if l == "charset" {
-            in_charset = true;
-            continue;
-        }
-        if in_charset {
-            let f: Vec<&str> = l.split('\t').collect();
-            if f.len() >= 5 && f[0] != "---" {
-                groff.entry(f[4]).or_insert(f[0]);
-            }
-            if f.len() >= 2 && f[0] != "---" {
-                names.insert(f[0]);
-            }
-        }
-    }
-    let mut std_ligs = Vec::new();
-    let mut extra = Vec::new();
-    for (text, glyph) in &forms.ligatures {
-        // one of groff's five, which the description has under its name
-        // (Minion's liga makes f_i, the same as its fi at U+FB01)
-        if ["ff", "fi", "fl", "ffi", "ffl"].contains(&text.as_str()) && names.contains(text.as_str()) {
-            std_ligs.push(text.as_str());
-            continue;
-        }
-        let Some(&g) = groff.get(glyph.as_str()) else { continue };
-        {
-            let cs: Vec<String> = text.chars().map(form_char).collect();
-            extra.push(format!("matoligature {} {g}", cs.join(" ")));
-        }
-    }
-    for (a, b, glyph) in &forms.before {
-        if let Some(&g) = groff.get(glyph.as_str()) {
-            extra.push(format!("matobefore {} {} {g}", form_char(*a), form_char(*b)));
-        }
-    }
-    std_ligs.sort_by_key(|l| ["ff", "ffi", "ffl", "fi", "fl"].iter().position(|x| x == l));
-    let lig_line = if std_ligs.is_empty() { String::new() } else { format!("ligatures {} 0\n", std_ligs.join(" ")) };
-    let mut out = String::new();
-    let mut placed = false;
-    for l in desc.split_inclusive('\n') {
-        if l.starts_with("ligatures ") {
-            continue;
-        }
-        // before the kerning pairs (or the charset): the end of the header
-        if !placed && (l == "kernpairs\n" || l == "charset\n") {
-            // the blank line before the section
-            let blank = out.ends_with("\n\n");
-            if blank {
-                out.pop();
-            }
-            out.push_str(&lig_line);
-            if !extra.is_empty() {
-                out.push_str("# the font's own ligatures and contextual forms (liga, calt), for grout\n");
-                for e in &extra {
-                    out.push_str(e);
-                    out.push('\n');
-                }
-            }
-            if blank {
-                out.push('\n');
-            }
-            placed = true;
-        }
-        out.push_str(l);
-    }
-    out
-}
-
-/// put `ps -> pfa` into the download file (replacing an entry for `ps`)
 /// downloads a family's files into `dir` with curl (there on Linux,
 /// macOS and Windows 10 and later), each checked against its SHA-256
 fn fetch(fam: &Family, dir: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
@@ -621,33 +443,9 @@ fn fetch(fam: &Family, dir: &Path, log: &mut dyn FnMut(String)) -> Result<(), St
     Ok(())
 }
 
-fn set_download(download: &Path, ps: &str, pfa: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
-    let text = fs::read_to_string(download).unwrap_or_default();
-    let entry = format!("\t{ps}\t{}", pfa.display());
-    let mut found = false;
-    let mut lines: Vec<String> = text
-        .lines()
-        .map(|l| {
-            if l.starts_with(&format!("\t{ps}\t")) {
-                found = true;
-                entry.clone()
-            } else {
-                l.to_string()
-            }
-        })
-        .collect();
-    if found {
-        log(format!("    updated download entry for {ps} -> {}", pfa.display()));
-    } else {
-        lines.push(entry);
-        log(format!("    added download entry for {ps} -> {}", pfa.display()));
-    }
-    fs::write(download, lines.join("\n") + "\n").map_err(|e| format!("{}: {e}", download.display()))
-}
-
 /// install every font and the hyphenation patterns; returns the faces made
 pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize, String> {
-    let fonts = o.target.join("devpdf");
+    let fonts = o.target.join("fonts");
     let hyphen = o.target.join("hyphen");
     for d in [&fonts, &hyphen] {
         fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
@@ -667,16 +465,6 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
     }
     log(format!("installed {n} pattern files into {}", hyphen.display()));
 
-    if o.from_groff {
-        from_groff(&fonts, o.reinstall, log)?;
-    }
-
-    let afm_dir = o.data_src.join("afm");
-    let tables = Tables::load(&afm_dir).map_err(|e| format!("cannot read the tables in {}: {e}", afm_dir.display()))?;
-    let enc_path = afm_dir.join("text.enc");
-    let enc = fs::read_to_string(&enc_path).map_err(|e| format!("{}: {e}", enc_path.display()))?;
-    let text_map = fs::read_to_string(afm_dir.join("text.map")).map_err(|e| format!("text.map: {e}"))?;
-    let download = fonts.join("download");
     let mut made = 0;
 
     for fam in FAMILIES {
@@ -702,192 +490,44 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
             }
         }
         for (suffix, path, index) in &found {
-            let groff = format!("{}{suffix}", fam.prefix);
-            let italic = suffix.ends_with('I');
-            let dest = fonts.join(&groff);
-            let pfa = fonts.join(format!("{groff}.pfa"));
-            let (otf_path, gid_path) = (fonts.join(format!("{groff}.otf")), fonts.join(format!("{groff}.gid")));
-            // a broken symlink (a font file removed since) makes open() fail
-            for p in [&dest, &pfa] {
-                if p.is_symlink() && !p.exists() {
-                    let _ = fs::remove_file(p);
-                }
+            let name = format!("{}{suffix}", fam.prefix);
+            let (table, file) = (fonts.join(format!("{name}.font")), fonts.join(format!("{name}.otf")));
+            let current = file.is_file() && fs::read(&table).is_ok_and(|b| Font::is_current(&b));
+            if current && !o.reinstall {
+                log(format!("  {name} already installed, skipping (--reinstall to make it again)"));
+                continue;
             }
-            if dest.exists() {
-                if !o.reinstall {
-                    log(format!("  {groff} already installed, skipping (--reinstall to make it again)"));
-                    continue;
-                }
-                for p in [&dest, &pfa, &otf_path, &gid_path] {
-                    let _ = fs::remove_file(p);
-                }
-            }
-            let spec = if *index > 0 || path.extension().is_some_and(|e| e == "ttc") {
-                format!("{}({index})", path.display())
-            } else {
-                path.display().to_string()
-            };
-            log(format!("  processing {groff} ({spec})..."));
+            log(format!("  {name} from {}{}", path.display(), if *index > 0 { format!(" ({index})") } else { String::new() }));
             let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let subset = match fam.subset {
                 Some((ranges, variants)) => Some(Subset { ranges: otf::parse_ranges(ranges)?, variants }),
                 None => None,
             };
-            // what the font's features do (no GSUB, as in old fonts: nothing)
-            let forms = otf::forms(&bytes, *index).unwrap_or_default();
-            let map = extended_text_map(&text_map, &forms);
-            let afm = match otf::afm(&bytes, *index, subset.as_ref()) {
-                Ok(a) => a,
+            let (font, embed) = match otf::face(&bytes, *index, subset.as_ref()) {
+                Ok(f) => f,
                 Err(e) => {
-                    log(format!("    failed to read {groff}: {e}, skipping"));
+                    log(format!("    {e}, skipping"));
                     continue;
                 }
             };
-            let type1 = crate::type1::pfa(&bytes, *index, subset.as_ref())?;
-            let (otf_font, gid_map) = otf::opentype(&bytes, *index, subset.as_ref())?;
-            let opt = Options {
-                encoding: Some((enc.clone(), enc_path.display().to_string())),
-                italic: Some(if italic { fam.italic_italic } else { fam.italic_upright }),
-                math: if italic { fam.italic_math } else { fam.upright_math },
-                ..Options::default()
-            };
-            let mut shown = vec![format!("-e {}", enc_path.display())];
-            shown.push(format!("-i {}", opt.italic.unwrap_or(0.0)));
-            if opt.math {
-                shown.push("-m".into());
-            }
-            if let Some((ranges, variants)) = fam.subset {
-                shown.push(format!("--unicode {ranges}{}", if variants { " --variants" } else { "" }));
-            }
-            let header = vec![
-                format!("# generated by matofont install (mato {}), as groff's afmtodit would", env!("CARGO_PKG_VERSION")),
-                format!("#   font file: {spec}"),
-                "#   map file: data/afm/text.map with the old style figures (onum, pnum) and the glyphs of the font's ligatures and contextual forms".to_string(),
-                format!("#   with options \"{}\"", shown.join(" ")),
-                "#".to_string(),
-            ];
-            let desc = convert(&afm, &map, &groff, &header, &Desc::default(), &opt, &tables, &mut |_| {});
-            let desc = if forms == otf::Forms::default() { desc } else { apply_forms(&desc, &forms) };
-            if !forms.before.is_empty() || !forms.ligatures.is_empty() {
-                log(format!("    the font's forms: {} ligatures, {} contextual forms", forms.ligatures.len(), forms.before.len()));
-            }
-            fs::write(&pfa, type1).map_err(|e| format!("{}: {e}", pfa.display()))?;
-            log(format!("    installed {}", pfa.display()));
-            fs::write(&otf_path, otf_font).map_err(|e| format!("{}: {e}", otf_path.display()))?;
-            fs::write(&gid_path, gid_map).map_err(|e| format!("{}: {e}", gid_path.display()))?;
-            log(format!("    installed {} and {}", otf_path.display(), gid_path.display()));
-            fs::write(&dest, &desc).map_err(|e| format!("{}: {e}", dest.display()))?;
-            log(format!("    installed {}", dest.display()));
-            if let Some(ps) = desc.lines().find_map(|l| l.strip_prefix("internalname ")) {
-                set_download(&download, ps.trim(), &pfa, log)?;
+            log(format!(
+                "    {} glyphs, {} kerning pairs, {} ligatures, {} contextual forms",
+                font.glyphs.len(),
+                font.kern_pairs.len(),
+                font.ligatures.len(),
+                font.before.len()
+            ));
+            // written aside and renamed: a program reading them (the
+            // diary service) never sees half a file
+            for (p, b) in [(&file, &embed), (&table, &font.encode())] {
+                let tmp = p.with_extension("part");
+                fs::write(&tmp, b).and_then(|()| fs::rename(&tmp, p)).map_err(|e| format!("{}: {e}", p.display()))?;
             }
             made += 1;
-        }
-        if fam.prefix == "GrenzeGothisch" {
-            grenze_aliases(&fonts, log)?;
         }
         log(format!("{} done.", fam.title));
     }
     Ok(made)
-}
-
-/// `.MN_INIT FONTSTYLE GrenzeGothisch` names the family without a face: a
-/// copy of the regular face under that name. The PDF writer looks for a font's
-/// Type 1 file by its internal name, GrenzeGotisch-Regular (no h): a link.
-fn grenze_aliases(fonts: &Path, log: &mut dyn FnMut(String)) -> Result<(), String> {
-    let r = fonts.join("GrenzeGothischR");
-    if let Ok(text) = fs::read_to_string(&r) {
-        let alias: String = text
-            .lines()
-            .map(|l| if l == "name GrenzeGothischR" { "name GrenzeGothisch".to_string() } else { l.to_string() })
-            .collect::<Vec<_>>()
-            .join("\n")
-            + if text.ends_with('\n') { "\n" } else { "" };
-        fs::write(fonts.join("GrenzeGothisch"), alias).map_err(|e| format!("GrenzeGothisch: {e}"))?;
-        log("  installed alias GrenzeGothisch -> GrenzeGothischR".into());
-        // and its OpenType file, by the same name
-        for ext in ["otf", "gid"] {
-            let (target, link) = (format!("GrenzeGothischR.{ext}"), fonts.join(format!("GrenzeGothisch.{ext}")));
-            if fonts.join(&target).exists() {
-                let _ = fs::remove_file(&link);
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(&target, &link).map_err(|e| format!("{}: {e}", link.display()))?;
-                #[cfg(not(unix))]
-                fs::copy(fonts.join(&target), &link).map_err(|e| format!("{}: {e}", link.display()))?;
-            }
-        }
-    }
-    if fonts.join("GrenzeGothischR.pfa").exists() {
-        let link = fonts.join("GrenzeGotisch-Regular.pfa");
-        let _ = fs::remove_file(&link);
-        #[cfg(unix)]
-        std::os::unix::fs::symlink("GrenzeGothischR.pfa", &link).map_err(|e| format!("{}: {e}", link.display()))?;
-        #[cfg(not(unix))]
-        fs::copy(fonts.join("GrenzeGothischR.pfa"), &link).map_err(|e| format!("{}: {e}", link.display()))?;
-        log("  installed PFA alias GrenzeGotisch-Regular.pfa -> GrenzeGothischR.pfa".into());
-    }
-    Ok(())
-}
-
-/// where older versions installed into groff
-fn old_site_font() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        let groff = crate::find_in_path("groff")?;
-        Some(groff.parent()?.parent()?.join("etc/groff/site-font/devpdf"))
-    } else {
-        Some(PathBuf::from("/usr/local/share/groff/site-font/devpdf"))
-    }
-}
-
-/// copy each font description with its .pfa (and the PFA aliases) from an
-/// older install into groff's site-font, and the download entries
-fn from_groff(fonts: &Path, reinstall: bool, log: &mut dyn FnMut(String)) -> Result<(), String> {
-    let Some(old) = old_site_font().filter(|d| d.is_dir()) else {
-        log("── fonts from groff's site-font: nothing there, skipping".into());
-        return Ok(());
-    };
-    log(format!("── fonts from {} ──", old.display()));
-    let mut entries: Vec<PathBuf> = fs::read_dir(&old).map_err(|e| e.to_string())?.filter_map(Result::ok).map(|e| e.path()).collect();
-    entries.sort();
-    for p in &entries {
-        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if name == "download" || name.ends_with(".pfa") || name.ends_with(".afm") || !p.is_file() {
-            continue;
-        }
-        if !fs::read_to_string(p).is_ok_and(|t| t.lines().any(|l| l.starts_with("name "))) {
-            continue;
-        }
-        if fonts.join(&name).exists() && !reinstall {
-            log(format!("  {name} already installed, skipping"));
-            continue;
-        }
-        fs::copy(p, fonts.join(&name)).map_err(|e| format!("{name}: {e}"))?;
-        let pfa = old.join(format!("{name}.pfa"));
-        if pfa.exists() {
-            fs::copy(&pfa, fonts.join(format!("{name}.pfa"))).map_err(|e| format!("{name}.pfa: {e}"))?;
-        }
-        log(format!("  copied {name}"));
-    }
-    for p in entries.iter().filter(|p| p.extension().is_some_and(|e| e == "pfa")) {
-        let dest = fonts.join(p.file_name().unwrap_or_default());
-        if !dest.exists() {
-            fs::copy(p, &dest).map_err(|e| format!("{}: {e}", p.display()))?;
-        }
-    }
-    if let Ok(text) = fs::read_to_string(old.join("download")) {
-        let download = fonts.join("download");
-        for l in text.lines() {
-            let mut it = l.trim_start_matches('\t').splitn(2, '\t');
-            let (Some(ps), Some(path)) = (it.next(), it.next()) else { continue };
-            let new = fonts.join(Path::new(path).file_name().unwrap_or_default());
-            let have = fs::read_to_string(&download).unwrap_or_default();
-            if ps.is_empty() || !new.exists() || have.lines().any(|x| x.starts_with(&format!("\t{ps}\t"))) {
-                continue;
-            }
-            fs::write(&download, format!("{have}\t{ps}\t{}\n", new.display())).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -899,49 +539,5 @@ mod tests {
         assert_eq!(norm("Iosevka-Curly-Slab"), norm("IosevkaCurlySlab"));
         assert_eq!(norm("Iosevka-Curly-Slab-Regular"), norm("IosevkaCurlySlab"));
         assert_ne!(norm("Iosevka-Curly-Slab-Italic"), norm("IosevkaCurlySlab"));
-    }
-
-    #[test]
-    fn the_map_knows_old_style_figures() {
-        let m = extended_text_map("a a\n", &otf::Forms::default());
-        assert!(m.starts_with("a a\n"));
-        assert!(m.contains("two.tosf        two.oldstyle\n"));
-        // the font's own: its proportional old style figures, its forms named
-        let forms = otf::Forms {
-            ligatures: vec![("fi".into(), "fi".into()), ("Th".into(), "T_h.liga".into())],
-            before: vec![('f', 't', "f.t".into())],
-            oldstyle: vec![('2', "two".into())],
-        };
-        let m = extended_text_map("fi fi\n", &forms);
-        assert!(m.contains("two two.oldstyle\n") && !m.contains("two.tosf"));
-        assert!(m.contains("cent.tosf        cent.oldstyle\n"));
-        assert!(m.contains("T_h.liga T_h.liga\n") && m.contains("f.t f.t\n") && !m.contains("fi fi\nfi fi"));
-        let forms = otf::Forms { ligatures: vec![("fi".into(), "f_i".into())], ..Default::default() };
-        assert!(!extended_text_map("", &forms).contains("f_i"));
-    }
-
-    #[test]
-    fn forms_go_into_the_header() {
-        let desc = "name X\nspacewidth 200\nligatures ff fi fl 0\n\nkernpairs\nA V -40\n\ncharset\nf\t300\t0\t102\tf\t-- 0066\nfi\t500\t0\t140\tfi\t-- FB01\nf.t\t280\t0\t300\tf.t\nT_h.liga\t900\t0\t301\tT_h.liga\n:a\t400\t0\t228\tadieresis\t-- 00E4\nf.x\t290\t0\t302\tf.x\n";
-        let forms = otf::Forms {
-            ligatures: vec![("fi".into(), "fi".into()), ("Th".into(), "T_h.liga".into()), ("Qu".into(), "Q_u".into())],
-            before: vec![('f', 't', "f.t".into()), ('f', '\u{e4}', "f.x".into())],
-            oldstyle: vec![],
-        };
-        let out = apply_forms(desc, &forms);
-        assert!(out.contains("spacewidth 200\nligatures fi 0\n# the font's"), "{out}");
-        assert!(out.contains("matoligature T h T_h.liga\nmatobefore f t f.t\nmatobefore f u00E4 f.x\n\nkernpairs\n"), "{out}");
-        // a glyph the description lacks: left out
-        assert!(!out.contains("Q_u"));
-    }
-
-    #[test]
-    fn download_entries_are_replaced_or_added() {
-        let d = std::env::temp_dir().join(format!("mato-download-test-{}", std::process::id()));
-        fs::write(&d, "\tA-Regular\t/old/AR.pfa\n").unwrap();
-        set_download(&d, "A-Regular", Path::new("/new/AR.pfa"), &mut |_| {}).unwrap();
-        set_download(&d, "B-Bold", Path::new("/new/BB.pfa"), &mut |_| {}).unwrap();
-        assert_eq!(fs::read_to_string(&d).unwrap(), "\tA-Regular\t/new/AR.pfa\n\tB-Bold\t/new/BB.pfa\n");
-        let _ = fs::remove_file(d);
     }
 }

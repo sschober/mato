@@ -7,17 +7,11 @@ pub struct Config {
     pub source_file: String,
     /// should watch mode be activated?
     pub watch: bool,
-    /// dump intermediate representation
-    pub dump_groff: bool,
-    pub dump_groff_file: bool,
     /// write a graphviz dot representation to a file?
     pub dump_dot_file: bool,
-    pub skip_rendering: bool,
     /// language
     pub lang: String,
     pub skip_preamble: bool,
-    /// display timing as bar chart
-    pub timing_chart: bool,
 }
 
 impl Config {
@@ -25,13 +19,9 @@ impl Config {
         Config {
             source_file: String::new(),
             watch: false,
-            dump_groff: false,
-            dump_groff_file: false,
             dump_dot_file: false,
-            skip_rendering: false,
             lang: String::new(),
             skip_preamble: false,
-            timing_chart: false,
         }
     }
 
@@ -43,11 +33,6 @@ impl Config {
             for arg in args {
                 match arg.as_str() {
                     "-w" => result.watch = true,
-                    "--dump-groff-file" => result.dump_groff_file = true,
-                    "-Z" => {
-                        result.skip_rendering = true;
-                        result.dump_groff = true;
-                    }
                     "-len" | "-l en" => result.lang = "en".to_string(),
                     "-" => result.source_file = String::new(),
                     _ => result.source_file = arg,
@@ -79,12 +64,10 @@ mod tests {
         );
         let config = Config::from(vec![
             "-w".to_string(),
-            "--dump-groff-file".to_string(),
             readme.to_string(),
         ])
         .unwrap();
         assert_eq!(config.source_file, readme);
         assert!(config.watch);
-        assert!(config.dump_groff_file);
     }
 }

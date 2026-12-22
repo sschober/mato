@@ -28,7 +28,7 @@ if [[ ! -f "$filename.md" ]]; then
 
 EOF
 fi
-matoedit $filename.md
+mato edit $filename.md
 popd
 #kill $matogro_pid
 # kitty @ close-window --match 'title:^matogro-viewer'

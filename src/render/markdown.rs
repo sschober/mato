@@ -378,12 +378,12 @@ impl Render for Renderer {
             // the parser reads a backquote inside code as `\[ga]`
             Tree::CodeBlock(b1, b2) => {
                 let lang = Self::unwrapped(*b1);
-                let body = Self::unwrapped(*b2).replace("\\[ga]", "`");
+                let body = Self::unwrapped(*b2);
                 self.char_index = 0;
                 format!("```{lang}\n{body}```")
             }
             Tree::InlineCode(b_exp) => {
-                let s = format!("`{}`", Self::unwrapped(*b_exp).replace("\\[ga]", "`"));
+                let s = format!("`{}`", Self::unwrapped(*b_exp));
                 self.put(s)
             }
             // never wrapped: a heading is one line
