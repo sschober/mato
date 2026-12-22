@@ -1,23 +1,46 @@
-/* slides: a 16:9 slide for every heading, IBM Plex Sans, title page, small page numbers */
-:root { --accent: #B0412E; }
+/* slides: colorful 16:9 slides in Roboto Condensed, a new one at every heading, title and section slides */
+:root {
+  --ink: #17203A;
+  --accent: #FF4F3A;
+  --second: #FFC52E;
+  --paper: #FFFFFF;
+}
 
 @page {
   size: 16cm 9cm;
-  margin: 0.9cm 1.4cm 1.1cm;
-  @bottom-right { content: counter(page); font-size: 8pt; color: #888888; }
+  margin: 0.9cm 1.4cm 1.1cm 1.7cm;
+  background: linear-gradient(to right, var(--accent) 10pt, var(--paper) 10pt);
+  @bottom-right { content: counter(page); font-size: 9pt; color: var(--accent); }
 }
 
-body { font: 14pt/20pt "IBM Plex Sans"; }
+body { font: 16pt/21pt "Roboto Condensed"; }
 p    { margin: 0; text-indent: 0; text-align: left; hyphens: none; }
 a    { color: var(--accent); }
+li::marker { color: var(--accent); }
 
-h1 { font-size: 22pt; font-weight: bold; text-transform: none; border-bottom: none; break-before: page; }
-h2 { font-size: 14pt; font-weight: bold; text-transform: none; letter-spacing: normal; color: var(--accent); }
-h3 { font-size: 14pt; font-weight: normal; font-style: italic; }
+h1 { font-size: 28pt; font-weight: bold; text-transform: none; border-bottom: none; break-before: page; }
+h2 { font-size: 16pt; font-weight: bold; text-transform: none; letter-spacing: normal; color: var(--accent); }
+h3 { font-size: 16pt; font-weight: normal; font-style: italic; }
+
+pre { background: var(--ink); color: var(--paper); }
 
 /* title and author from the document's meta data */
-.title-page { display: block; font-size: 32pt; }
+.title-page {
+  display: block; font-size: 44pt; color: var(--paper);
+  background: linear-gradient(105deg, var(--accent) 78%, var(--second) 78% 84%, var(--ink) 84%);
+}
 
-.note { font: 8pt "IBM Plex Sans"; }
+/* a heading with nothing below it */
+.section-page {
+  display: block; font-size: 44pt; color: var(--paper);
+  background: linear-gradient(105deg, var(--ink) 84%, var(--accent) 84%);
+}
 
-@media print { img { width: 100%; max-height: 7lh; } }
+.note { font: 9pt "Roboto Condensed"; }
+
+@media print {
+  .title-page, .section-page { width: 80%; }
+  body { color: var(--ink); }
+  img  { width: 100%; max-height: 7lh; }
+}
+@media screen { .title-page { padding: 1.5rem 2rem; } }

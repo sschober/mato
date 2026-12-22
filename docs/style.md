@@ -37,7 +37,7 @@ h2   { color: var(--accent); }
 | `editorial` | a magazine page, Alegreya flush left, big red title, wide note margin |
 | `letter` | an A4 letter in Source Serif, flush left, a blank line between paragraphs |
 | `notes` | compact A5 notes in IBM Plex Sans, flush left |
-| `slides` | 16:9 slides in IBM Plex Sans, a new one at every `#`, see [below](#slides) |
+| `slides` | colorful 16:9 slides in Roboto Condensed, a new one at every `#`, see [below](#slides) |
 
 `mato styles show modern` prints one. There are two ways to make it your own:
 start your sheet with `@import "modern";` and write only what differs, or
@@ -51,14 +51,17 @@ the last declaration wins.
 | Selector | Properties |
 |---|---|
 | `:root` | `--lang: en` or `de` (hyphenation and quotes); `--name: COLOR` names a color |
-| `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides; margin boxes, see [below](#page-numbers-headers-and-footers) |
-| `body` | `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
+| `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
+| `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens` |
 | `h1` `h2` `h3` | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each) |
 | `code` | `font-family`, `font-size`, `font-weight` |
 | `a` | `color` |
 | `img` | `width` and `max-height` of diagrams and of images without a size of their own |
-| `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size` and `color` of the title |
+| `pre` | `background` and `color` of code blocks |
+| `li::marker` | `color` of a list's bullets |
+| `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size`, `width`, `color`, `background` |
+| `.section-page` | the same for a page with nothing but a heading, where headings start new pages |
 | `.note` | margin notes, `####` notes and chapter marks: `font` and its parts, `width`, `margin` (its left value is the gap to the text) |
 
 - `text-align` is `justify` or `left`. Flush left text is broken with care
@@ -79,6 +82,12 @@ can also be used in the document, in chapter marks and margin notes:
 `>>(\{accent}m)`. The defaults name `mato_dark_red`, `mato_dark_blue`,
 `mato_dark_green` and `mato_dark_yellow`, short `mdr`, `mdb`, `mdg` and `mdy`,
 and `mato_dark_brown`.
+
+**Backgrounds** of pages are a color, or bands of colors with hard edges, written
+as a CSS gradient in which each color starts where the last one ends:
+`linear-gradient(to right, red 10pt, white 10pt)` is a red stripe down the left
+side, `linear-gradient(105deg, red 80%, navy 80%)` a slanted edge. mato does not
+blend colors.
 
 **Fonts** are the ones `mato fonts install` has made; `mato check` lists them.
 From a list, `font-family: "Iosevka Curly Slab", "IBM Plex Mono", monospace`,
@@ -137,11 +146,18 @@ box "Markdown" fit; arrow; box "PDF" fit
 ````
 
 `title` and `author` become the title slide, every `#` starts a new slide with
-its title in the same place, and `//pagebreak` starts one without a title. Diagrams
+its title in the same place, a `#` with nothing below it becomes a section slide, and `//pagebreak` starts one without a title. Diagrams
 and images are as wide as the slide allows; `![…|200x120](…)` sets a size
 instead. What does not fit goes on to the next slide.
 
-Each of these is a line in the style sheet, so your own can do the same: the
+The colors have names. A sheet of your own next to the talk changes them all:
+
+```css
+@import "slides";
+:root { --accent: #00A676; --second: #F9C80E; --ink: #1B1B3A; }
+```
+
+Everything else is a line in the style sheet, too, so your own can do the same: the
 chapters of a book, for example, start on new pages with
 `h1 { break-before: page; }`.
 

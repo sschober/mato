@@ -4,6 +4,19 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.3.2
+
+- The style `slides` has color: a slanted title slide, section slides for
+  headings with nothing below them, an accent stripe, dark code blocks, all in
+  Roboto Condensed. Three named colors change it as a whole.
+
+- New in style sheets: `background` for pages (colors and hard-edged
+  `linear-gradient`s), `color` for `body`, `pre` and `li::marker`, `background`
+  for `pre`, `.section-page`.
+
+- `mato fonts install` also installs Roboto Condensed (from an archive of 29 MB);
+  run it once after updating.
+
 ## 0.3.1
 
 - **Slides:** `mato --style slides talk.md`, 16:9, with a title slide and a new

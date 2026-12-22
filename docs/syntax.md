@@ -9,6 +9,32 @@ matter of the [style sheet](style.md).
 
 `mato lint FILE…` checks a file without setting it.
 
+## Compared with Markdown
+
+mato knows less than CommonMark or GitHub's Markdown, and a few marks mean
+something else.
+
+| Markdown | in mato |
+|---|---|
+| `#` to `###`, paragraphs, `-` and `*` lists (nested), fenced code blocks, `` `code` ``, `[text](url)`, `![caption](file)`, `_italic_`, `**bold**` | the same |
+| `*text*` | **bold**, not italic |
+| `####` | a note in the left margin, not a heading |
+| `---` | an em dash, not a rule; at the top, meta data |
+| `1.` numbered lists, `+` lists, `- [ ]` tasks | not known: text |
+| `>` quotations | not known: text |
+| tables | not known: text |
+| `***both***`, `__bold__` | not known: `_*both*_`, `*bold*` |
+| `\*` escapes, `&copy;` entities, HTML | not known: text |
+| `<https://…>`, bare addresses, `[text][1]` | not known: text, no link |
+| two spaces or `\` at the end of a line | not known: no line break |
+| `~~struck~~`, `[^1]` footnotes | not known: text; footnotes are `^(…)` |
+| PNG and JPEG images | in the HTML page only; the PDF takes PDF and SVG |
+
+What is not known is set as it stands, without a warning.
+
+mato has instead: footnotes and margin notes where they are written, drop caps,
+small caps, chapter marks, heading anchors, Pikchr diagrams and `//` commands.
+
 ## Blocks
 
 ### Paragraphs and line breaks

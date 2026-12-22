@@ -26,12 +26,13 @@ mato -w hello.md        # ... and again whenever hello.md is saved
 ([Alegreya](https://github.com/huertatipografica/Alegreya),
 [IBM Plex](https://github.com/IBM/plex) Sans, Serif and Mono,
 [Source Serif](https://github.com/adobe-fonts/source-serif),
-[Inter](https://github.com/rsms/inter) and
+[Inter](https://github.com/rsms/inter),
+[Roboto Condensed](https://github.com/googlefonts/roboto-3-classic) and
 [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch), all under
 the SIL Open Font License), pinned to fixed versions and checked by SHA-256,
 and makes mato's font files from them. Fonts already installed on your system
 are used instead; `--no-download` uses only those. It needs `curl` and
-`unzip` (Inter comes as an archive), which Linux and macOS have.
+`unzip` (Inter and Roboto come as archives), which Linux and macOS have.
 [Iosevka](https://github.com/be5invis/Iosevka) is used for code when it
 is installed on the system, but not downloaded: its packages are over
 100 MB.
@@ -67,7 +68,8 @@ mato comes with nine page styles, and one for slides. `mato styles` lists them; 
 `mato styles samples DIR` sets a sample page in each style.
 
 `mato --style slides talk.md` makes slides: a title slide from the document's
-`title` and `author`, then a new one at every `#`.
+`title` and `author`, then a new one at every `#`. Three colors in your own
+style sheet change them all.
 
 ![Slides set by mato](assets/slides.png)
 

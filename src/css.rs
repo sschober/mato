@@ -8,14 +8,17 @@
 //! | selector | properties |
 //! |---|---|
 //! | `:root` | `--lang`, `--name: COLOR` (named colors, for `var()` and the document) |
-//! | `@page` | `size`, `margin`; in it `@bottom-right` and the other five corners: `content`, `font-size`, `color` |
-//! | `body` | `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
+//! | `@page` | `size`, `margin`, `background` (a color, or a `linear-gradient` of bands); in it `@bottom-right` and the other five corners: `content`, `font-size`, `color` |
+//! | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
 //! | `p` | `text-indent`, `margin`, `text-align`, `hyphens` |
 //! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom`, `break-before` |
 //! | `code` | `font-family`, `font-size` |
+//! | `pre` | `background`, `color` |
+//! | `li::marker` | `color` |
 //! | `a` | `color` |
 //! | `img` | `width`, `max-height` (images without a size, and diagrams) |
-//! | `.title-page` | `display`, `font-size`, `color` (title and author on a page of their own) |
+//! | `.title-page` | `display`, `font-size`, `width`, `color`, `background` (title and author on a page of their own) |
+//! | `.section-page` | the same, for a page with nothing but a heading |
 //! | `.note` | `font…`, `width`, `margin` (the gap to the text) |
 //!
 //! There is no cascade beyond "the last one wins". `@import "modern"`
@@ -28,7 +31,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::font::Font;
-use crate::typeset::{Content, Face, MarginBox, PageStyle, TitlePage, PT};
+use crate::typeset::{Background, Content, Face, MarginBox, Offset, PageStyle, TitlePage, PT};
 
 /// basic units per inch
 const INCH: f64 = 72_000.0;
@@ -281,7 +284,7 @@ impl Reader {
     }
 
     fn block(&mut self, sheet: &Sheet, head: &str, body: &str, line: usize, at: &str) {
-        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | ".title-page" | ".note") || BOXES.contains(s);
+        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | "pre" | "li::marker" | ".title-page" | ".section-page" | ".note") || BOXES.contains(s);
         let selectors: Vec<&str> = split_outside(head, &[',']);
         for s in selectors.iter().filter(|s| !known(s)) {
             self.warnings.push(format!("{at}: '{s}' means nothing in the PDF (for the web alone: @media screen {{ … }})"));
@@ -438,6 +441,7 @@ const FAMILIES: &[(&str, &str)] = &[
     ("Grenze Gotisch", "GrenzeGothisch"),
     ("Iosevka Curly Slab", "IosevkaCurlySlab"),
     ("Minion Pro", "Minion"),
+    ("Roboto Condensed", "RobotoCondensed"),
     ("serif", "SourceSerif"),
     ("sans-serif", "IBMPlexSans"),
     ("monospace", "IBMPlexMono"),
@@ -710,6 +714,10 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                 },
                 None => bad(d, &mut warnings),
             },
+            "background" | "background-color" => match background(&d.value) {
+                Some(b) => st.background = b,
+                None => bad(d, &mut warnings),
+            },
             _ => unsupported(d, &mut warnings),
         }
     }
@@ -732,8 +740,8 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     let lh = st.leading;
     let space = Rel { em: size, percent: None, lh: Some(lh) };
 
-    let mut show_title = false;
-    let mut title = TitlePage { size: size * 2, color: None };
+    // the title's page and the sections'
+    let mut lone = [(false, TitlePage { size: size * 2, width: None, color: None, background: None }), (false, TitlePage { size: size * 2, width: None, color: None, background: None })];
     let mut code = (st.family.clone(), Face::R);
     let mut note = (st.family.clone(), Face::R);
     for d in &decls {
@@ -856,12 +864,33 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                 }
                 l.is_some()
             }
-            (".title-page", "display") => {
-                show_title = v != "none";
-                true
+            (page @ (".title-page" | ".section-page"), prop) => {
+                let (show, look) = &mut lone[usize::from(page == ".section-page")];
+                match prop {
+                    "display" => {
+                        *show = v != "none";
+                        true
+                    }
+                    "font-size" => length(v, Rel { percent: Some(size), ..em }).filter(|s| *s > 0).map(|s| look.size = s).is_some(),
+                    "width" => length(v, Rel { percent: Some(st.line_length()), ..em }).filter(|w| *w > 0).map(|w| look.width = Some(w)).is_some(),
+                    "color" => color(v).map(|c| look.color = Some(c)).is_some(),
+                    "background" | "background-color" => background(v).map(|b| look.background = b).is_some(),
+                    _ => {
+                        unsupported(d, &mut warnings);
+                        true
+                    }
+                }
             }
-            (".title-page", "font-size") => length(v, Rel { percent: Some(size), ..em }).filter(|s| *s > 0).map(|s| title.size = s).is_some(),
-            (".title-page", "color") => color(v).map(|c| title.color = Some(c)).is_some(),
+            ("body", "color") => color(v).map(|c| st.text_color = Some(c)).is_some(),
+            ("li::marker", "color") => color(v).map(|c| st.marker_color = Some(c)).is_some(),
+            ("pre", "color") => color(v).map(|c| st.code_color = Some(c)).is_some(),
+            ("pre", "background" | "background-color") => match v {
+                "none" | "transparent" => {
+                    st.code_background = None;
+                    true
+                }
+                _ => color(v).map(|c| st.code_background = Some(c)).is_some(),
+            },
             (b, prop) if BOXES.contains(&b) => {
                 let i = BOXES.iter().position(|x| *x == b).unwrap_or(0) as u8;
                 let (top, side) = (i < 3, i % 3);
@@ -900,10 +929,78 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     for h in &mut st.headings {
         h.family = h.family.take().filter(|f| *f != st.family);
     }
-    st.title_page = show_title.then_some(title);
+    let [title, section] = lone.map(|(show, look)| show.then_some(look));
+    (st.title_page, st.section_page) = (title, section);
     st.code_font = face_name(&code.0, code.1);
     st.note_font = face_name(&note.0, note.1);
     Ok(Setup { style: st, line_height, lang: language.into(), warnings })
+}
+
+/// a color, `none`, or a `linear-gradient` whose colors meet at hard edges
+/// (`linear-gradient(100deg, red 60%, navy 60%)`)
+#[allow(clippy::option_option)]
+fn background(v: &str) -> Option<Option<Background>> {
+    if matches!(v, "none" | "transparent") {
+        return Some(None);
+    }
+    let Some(args) = v.strip_prefix("linear-gradient(").and_then(|a| a.strip_suffix(')')) else {
+        return Some(Some(Background { angle: 180.0, bands: vec![(color(v)?, Offset::Length(0))] }));
+    };
+    let mut args = split_outside(args, &[',']);
+    let angle = match *args.first()? {
+        "to top" => Some(0.0),
+        "to right" => Some(90.0),
+        "to bottom" => Some(180.0),
+        "to left" => Some(270.0),
+        a => a.strip_suffix("deg").and_then(|d| d.trim().parse().ok()),
+    };
+    if angle.is_some() {
+        args.remove(0);
+    }
+    let offset = |s: &str| match s.strip_suffix('%') {
+        Some(p) => p.parse().ok().map(Offset::Percent),
+        None => length(s, Rel::em(0)).map(Offset::Length),
+    };
+    let mut bands: Vec<(Rgb, Offset)> = Vec::new();
+    let mut end = None;
+    for (i, a) in args.iter().enumerate() {
+        let w = words(a);
+        let c = color(w.first()?)?;
+        let at: Vec<Offset> = w[1..].iter().map(|s| offset(s)).collect::<Option<_>>()?;
+        if i == 0 {
+            bands.push((c, Offset::Length(0)));
+        } else {
+            // a color begins where the one before ends: no blending
+            let (from, start) = (end?, *at.first()?);
+            if start != from && start != Offset::Length(0) && start != Offset::Percent(0.0) {
+                return None;
+            }
+            bands.push((c, from));
+        }
+        end = if i > 0 && at.len() < 2 { None } else { at.last().copied() };
+    }
+    (!bands.is_empty()).then_some(Some(Background { angle: angle.unwrap_or(180.0), bands }))
+}
+
+fn show_background(b: &Background) -> String {
+    if let [(c, _)] = b.bands[..] {
+        return show_color(c);
+    }
+    let offset = |o: Offset| match o {
+        Offset::Length(l) => show_pt(l),
+        Offset::Percent(p) => format!("{p}%"),
+    };
+    let stops: Vec<String> = b
+        .bands
+        .iter()
+        .enumerate()
+        .map(|(i, (c, from))| {
+            let from = if i == 0 { String::new() } else { format!(" {}", offset(*from)) };
+            let to = b.bands.get(i + 1).map_or_else(String::new, |n| format!(" {}", offset(n.1)));
+            format!("{}{from}{to}", show_color(*c))
+        })
+        .collect();
+    format!("linear-gradient({}deg, {})", b.angle, stops.join(", "))
 }
 
 /// `"Page " counter(page) " of " counter(pages)`, or `none`
@@ -1017,6 +1114,9 @@ pub fn write(s: &Setup) -> String {
         show_len(st.bottom),
         show_len(st.left)
     );
+    if let Some(b) = &st.background {
+        let _ = writeln!(o, "  background: {};", show_background(b));
+    }
     for b in st.margin_boxes.iter().flatten() {
         let parts: Vec<String> = b
             .content
@@ -1090,8 +1190,26 @@ pub fn write(s: &Setup) -> String {
     };
     let _ = writeln!(o, "code {{\n{}  font-size: {}%;\n}}\n", face(split_face(&st.code_font)), st.code_size);
     let _ = writeln!(o, "a {{\n  color: {};\n}}\n", show_color(st.link_color));
-    if let Some(t) = &st.title_page {
-        let _ = writeln!(o, ".title-page {{\n  display: block;\n  font-size: {};", show_pt(t.size));
+    for (sel, c) in [("li::marker", st.marker_color), ("pre", st.code_color)] {
+        if let Some(c) = c {
+            let _ = writeln!(o, "{sel} {{\n  color: {};\n}}\n", show_color(c));
+        }
+    }
+    if let Some(c) = st.code_background {
+        let _ = writeln!(o, "pre {{\n  background: {};\n}}\n", show_color(c));
+    }
+    if let Some(c) = st.text_color {
+        let _ = writeln!(o, "@media print {{\n  body {{ color: {}; }}\n}}\n", show_color(c));
+    }
+    for (name, t) in [("title", &st.title_page), ("section", &st.section_page)] {
+        let Some(t) = t else { continue };
+        let _ = writeln!(o, ".{name}-page {{\n  display: block;\n  font-size: {};", show_pt(t.size));
+        if let Some(w) = t.width {
+            let _ = writeln!(o, "  width: {};", show_pt(w));
+        }
+        if let Some(b) = &t.background {
+            let _ = writeln!(o, "  background: {};", show_background(b));
+        }
         if let Some(c) = t.color {
             let _ = writeln!(o, "  color: {};", show_color(c));
         }
@@ -1161,6 +1279,21 @@ mod tests {
     }
 
     #[test]
+    fn backgrounds() {
+        let red = (65535, 0, 0);
+        let bg = |v: &str| one(&format!("@page {{ background: {v} }}")).style.background;
+        assert_eq!(bg("red").unwrap().bands, [(red, Offset::Length(0))]);
+        assert!(bg("none").is_none());
+        let b = bg("linear-gradient(105deg, red 20%, white 20% 30pt, rgb(0 0 0) 0)").unwrap();
+        assert_eq!(b.angle, 105.0);
+        assert_eq!(b.bands, [(red, Offset::Length(0)), ((65535, 65535, 65535), Offset::Percent(20.0)), ((0, 0, 0), Offset::Length(30 * PT))]);
+        // colors that blend, or nothing at all: a warning
+        for v in ["linear-gradient(red, white)", "linear-gradient(red 20%, white 40%)", "linear-gradient()", "linear-gradient(to right)", "url(x.png)"] {
+            assert_eq!(one(&format!("@page {{ background: {v} }}")).warnings.len(), 1, "{v}");
+        }
+    }
+
+    #[test]
     fn a_sheet_changes_an_imported_style() {
         let s = one("@import \"modern\";\n:root { --accent: #102030; }\nbody { font-size: 12pt }\n");
         assert!(s.warnings.is_empty(), "{:?}", s.warnings);
@@ -1174,7 +1307,7 @@ mod tests {
     #[test]
     fn the_web_part_is_skipped_and_the_rest_warns_with_its_line() {
         let s = one("@media screen { body { background: red } nav { x: y } }\n@font-face { font-family: X }\n\
-                     body { color: red; font-size: huge }\n/* a\n b */ nav { x: y }\nbody { font-size: 12pt }\n");
+                     body { float: left; font-size: huge }\n/* a\n b */ nav { x: y }\nbody { font-size: 12pt }\n");
         assert_eq!(s.warnings.len(), 3, "{:?}", s.warnings);
         assert!(s.warnings.iter().any(|w| w.starts_with("t.css:5: 'nav'")), "{:?}", s.warnings);
         assert!(s.warnings.iter().any(|w| w.starts_with("t.css:3: cannot read 'font-size: huge'")), "{:?}", s.warnings);

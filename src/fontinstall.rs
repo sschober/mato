@@ -92,6 +92,17 @@ const DL_INTER: &[Download] = &[Download {
     extract: &["extras/otf/Inter-Regular.otf", "extras/otf/Inter-Italic.otf", "extras/otf/Inter-Bold.otf", "extras/otf/Inter-BoldItalic.otf", "LICENSE.txt"],
 }];
 
+/// Roboto Condensed 3.016, only within the archive of all of Roboto (29 MB)
+const DL_ROBOTO_CONDENSED: &[Download] = &[
+    Download {
+        file: "Roboto_v3.016.zip",
+        url: "https://github.com/googlefonts/roboto-3-classic/releases/download/v3.016/Roboto_v3.016.zip",
+        sha256: "1653dbe12f248da8fb0b9920db7b9496cd677ed3981154f6f15285c8bd4e334f",
+        extract: &["unhinted/static/RobotoCondensed-Regular.ttf", "unhinted/static/RobotoCondensed-Italic.ttf", "unhinted/static/RobotoCondensed-Bold.ttf", "unhinted/static/RobotoCondensed-BoldItalic.ttf"],
+    },
+    Download { file: "OFL.txt", url: "https://raw.githubusercontent.com/google/fonts/ae50998cbcab558ae1f047ad5c724ec7261980ca/ofl/robotocondensed/OFL.txt", sha256: "0e4cc6ece88573545be2ed25835363662a6182ba4a4c1b5c8feda52add30e8a6", extract: &[] },
+];
+
 /// one face: the suffix of mato's name and the file names it may have
 struct Face {
     suffix: &'static str,
@@ -236,6 +247,22 @@ const FAMILIES: &[Family] = &[
         mac_dirs: &[],
         hint: "Run again with a network connection, or install the family yourself.",
         download: DL_INTER,
+    },
+    Family {
+        title: "Roboto Condensed",
+        prefix: "RobotoCondensed",
+        faces: &[
+            Face { suffix: "R", files: &["RobotoCondensed-Regular.ttf"] },
+            Face { suffix: "I", files: &["RobotoCondensed-Italic.ttf"] },
+            Face { suffix: "B", files: &["RobotoCondensed-Bold.ttf"] },
+            Face { suffix: "BI", files: &["RobotoCondensed-BoldItalic.ttf"] },
+        ],
+        expected: &FACES4,
+        subset: Some((ALEGREYA_UNICODE, true)),
+        collections: &[],
+        mac_dirs: &[],
+        hint: "Run again with a network connection, or install the family yourself.",
+        download: DL_ROBOTO_CONDENSED,
     },
     Family {
         title: "IBM Plex Serif",

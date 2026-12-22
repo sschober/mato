@@ -9,7 +9,10 @@ title: A mato tutorial
 write plain text with a few marks in it, and mato sets it with real
 typography: justified lines broken as whole paragraphs, hyphenation,
 old-style figures, footnotes, notes in the margin and large initials.
-This tutorial goes from a first document to a complete diary entry. This
+The dialect is small: headings, lists,
+links, images, code and emphasis are there, but numbered lists,
+quotations and tables are not. The syntax reference compares it with
+Markdown. This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, `docs/tutorial/tutorial.md`.
 
 ## The mato command

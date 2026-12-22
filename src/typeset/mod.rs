@@ -60,6 +60,16 @@ pub struct PageStyle {
     pub margin_boxes: Option<Vec<MarginBox>>,
     /// a page of its own for the document's title and author
     pub title_page: Option<TitlePage>,
+    /// how a page looks that is nothing but a heading which starts a page
+    pub section_page: Option<TitlePage>,
+    /// None: black on white
+    pub text_color: Option<(u16, u16, u16)>,
+    pub background: Option<Background>,
+    /// the color of a list's bullets
+    pub marker_color: Option<(u16, u16, u16)>,
+    /// behind and of the text of code blocks
+    pub code_background: Option<(u16, u16, u16)>,
+    pub code_color: Option<(u16, u16, u16)>,
     /// how wide diagrams and images without a size are set (None: a diagram
     /// at Pikchr's scale, an image 100 points square) ...
     pub image_width: Option<i32>,
@@ -94,7 +104,77 @@ pub enum Content {
 #[derive(Debug, Clone)]
 pub struct TitlePage {
     pub size: i32,
+    /// how wide its lines may get; None: the text's width
+    pub width: Option<i32>,
     pub color: Option<(u16, u16, u16)>,
+    pub background: Option<Background>,
+}
+
+/// a page's color, or bands of colors with hard edges (CSS's
+/// `linear-gradient` with two stops in one place)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Background {
+    /// where the bands lead, clockwise from the top
+    pub angle: f64,
+    /// each color and where it begins; the first at 0
+    pub bands: Vec<((u16, u16, u16), Offset)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Offset {
+    Length(i32),
+    Percent(f64),
+}
+
+impl Background {
+    /// the bands on a page of `w` by `h`, each reaching to the last edge
+    fn shapes(&self, w: i32, h: i32) -> Vec<Shape> {
+        let (wf, hf) = (f64::from(w), f64::from(h));
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        // the gradient's line runs through the middle, as long as the
+        // corners need it
+        let length = (wf * sin).abs() + (hf * cos).abs();
+        let along = |(x, y): (f64, f64)| (x - wf / 2.0) * sin - (y - hf / 2.0) * cos + length / 2.0;
+        let page = [(0.0, 0.0), (wf, 0.0), (wf, hf), (0.0, hf)];
+        let mut out = Vec::new();
+        for (color, from) in &self.bands {
+            let from = match from {
+                Offset::Length(l) => f64::from(*l),
+                Offset::Percent(p) => length * p / 100.0,
+            };
+            // the part of the page beyond `from`
+            let mut part = Vec::new();
+            for (i, &a) in page.iter().enumerate() {
+                let b = page[(i + 1) % 4];
+                let (da, db) = (along(a) - from, along(b) - from);
+                if da >= -0.5 {
+                    part.push(a);
+                }
+                if (da > 0.5 && db < -0.5) || (da < -0.5 && db > 0.5) {
+                    let t = da / (da - db);
+                    part.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+                }
+            }
+            if part.len() < 3 {
+                continue;
+            }
+            let at = |p: (f64, f64)| (p.0.round() as i32, p.1.round() as i32);
+            let mut path: Vec<Seg> = part
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| if i == 0 { Seg::M(at(p).0, at(p).1) } else { Seg::L(at(p).0, at(p).1) })
+                .collect();
+            path.push(Seg::Z);
+            out.push(Shape { fill: Some(*color), stroke: None, path });
+        }
+        out
+    }
+
+    /// as the first mark of a page
+    fn mark(&self, s: &PageStyle) -> Mark {
+        let (w, h) = (s.paper_width, s.paper_height);
+        Mark::Image { y: 0, x: 0, w, h, path: Pic::Drawing(Rc::new(Drawn { shapes: self.shapes(w, h), labels: Vec::new() })) }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -174,6 +254,12 @@ impl PageStyle {
             para_space: 0,
             margin_boxes: None,
             title_page: None,
+            section_page: None,
+            text_color: None,
+            background: None,
+            marker_color: None,
+            code_background: None,
+            code_color: None,
             image_width: None,
             image_height: None,
         }
@@ -830,13 +916,16 @@ impl<'a> Collector<'a> {
         use crate::diagram::{Anchor, Seg as From};
         let f = k * f64::from(PT) / 2.0;
         let u = |v: f64| (v * f).round() as i32;
+        // black is the text's color
+        let text = self.r.style.text_color;
+        let ink = |c: (u8, u8, u8)| text.filter(|_| c == (0, 0, 0)).unwrap_or_else(|| rgb16(c));
         let shapes = d
             .shapes
             .iter()
             .map(|sh| Shape {
-                fill: sh.fill.map(rgb16),
+                fill: sh.fill.map(ink),
                 stroke: sh.stroke.as_ref().map(|st| Stroke {
-                    color: rgb16(st.color),
+                    color: ink(st.color),
                     width: u(st.width),
                     dash: st.dash.map(|(on, off)| (u(on), u(off))),
                     round: st.round,
@@ -875,7 +964,7 @@ impl<'a> Collector<'a> {
                 Anchor::End => u(l.x) - line.width,
             };
             let y = u(l.y) + font::scale(cap, size) / 2;
-            let color = l.color.filter(|c| *c != (0, 0, 0)).map(rgb16);
+            let color = l.color.filter(|c| *c != (0, 0, 0)).map(rgb16).or(text);
             let rotate = l.rotate.map(|(deg, cx, cy)| (-deg, u(cx), u(cy)));
             labels.push(DrawnLabel { x, y, line, color, rotate });
         }
@@ -1539,7 +1628,7 @@ impl Renderer {
         ((size + 50) / 100 * 100) as i32
     }
 
-    fn set_pages(&self, blocks: &[Block], footnotes: &[Vec<Item>]) -> Vec<Vec<Mark>> {
+    fn set_pages(&self, blocks: &[Block], footnotes: &[Vec<Item>]) -> (Vec<Vec<Mark>>, Vec<usize>) {
         let s = &self.style;
         let ll = s.line_length();
         let lpp = s.lines_per_page();
@@ -1548,6 +1637,8 @@ impl Renderer {
         let mut p = Pages { s, pages: vec![Vec::new()], n: 1, top_n: 1, notes: Vec::new(), margin: Vec::new(), left_carry: Vec::new(), deferred_notes: Vec::new(), deferred_images: Vec::new() };
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let mut first_block = true;
+        // pages that are only a heading
+        let mut sections = Vec::new();
         // the bookmarks' names, from pdf:bm2 on
         let mut bookmarks = 1;
         let mut prev_rule = false;
@@ -1632,6 +1723,19 @@ impl Renderer {
                     let name = if name.is_empty() { format!("pdf:bm{bookmarks}") } else { name.clone() };
                     let y = s.grid(p.n - 1);
                     p.page().push(Mark::Bookmark { y, name, title: title.clone(), level: *level + 2 });
+                    let alone = || match blocks[bi + 1..].iter().find(|b| !matches!(b, Block::Space)) {
+                        Some(Block::Heading { level, .. }) => s.headings[(*level as usize).min(2)].new_page,
+                        Some(b) => matches!(b, Block::NewPage),
+                        None => true,
+                    };
+                    if let Some(look) = s.section_page.as_ref().filter(|_| hs.new_page && alone()) {
+                        sections.push(p.pages.len() - 1);
+                        let marks = self.lone_page(title, None, look);
+                        p.page().extend(marks);
+                        p.n = p.top_n + 1;
+                        first_block = false;
+                        continue;
+                    }
                     for l in lines {
                         let y = s.grid(p.n + step - 1) - s.leading / 10;
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: hs.color });
@@ -1788,7 +1892,7 @@ impl Renderer {
                         let y = s.grid(p.n);
                         if let (0, Some(it)) = (i, item) {
                             let line = Line { x0: 0, glyphs: vec![(0, it.bullet.clone())], width: it.bullet.w, marks: Vec::new(), actual: None, dbg: None, expand: 0 };
-                            p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: None });
+                            p.page().push(Mark::Line { y, x: s.left + it.bullet_x, line, color: s.marker_color });
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
                         p.n += 1;
@@ -1804,13 +1908,25 @@ impl Renderer {
                         p.n -= 1;
                     }
                     let k = lines.len() as i32;
-                    let x = s.left + s.para_indent;
+                    let mut x = s.left + s.para_indent;
+                    // the field behind the lines from the first baseline on
+                    let field = |y: i32, k: i32| {
+                        let fill = s.code_background?;
+                        let shape = Shape::rect(0, 0, ll, k * s.leading + s.leading / 3, fill);
+                        let path = Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() }));
+                        Some(Mark::Image { y: y - s.leading * 5 / 6, x: s.left, w: ll, h: k * s.leading, path })
+                    };
+                    if s.code_background.is_some() {
+                        x = s.left + s.leading / 2;
+                    }
                     // the block and one more line must end above the
                     // footnotes
                     if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
+                        let first = s.grid(p.n) + s.leading / 2;
+                        p.page().extend(field(first, k));
                         for (i, l) in lines.iter().enumerate() {
                             let y = s.grid(p.n + i as i32) + s.leading / 2;
-                            p.page().push(Mark::Line { y, x, line: l.clone(), color: None });
+                            p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                         }
                         p.n += k + 1;
                     } else {
@@ -1826,7 +1942,8 @@ impl Renderer {
                                 p.new_page();
                             }
                             let y = s.grid(p.n);
-                            p.page().push(Mark::Line { y, x, line: l.clone(), color: None });
+                            p.page().extend(field(y, 1));
+                            p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                             p.n += 1;
                         }
                         if !p.at_top() {
@@ -1911,7 +2028,7 @@ impl Renderer {
                 p.new_page();
             }
         }
-        p.finish()
+        (p.finish(), sections)
     }
 
     /// compact item dump for debugging: words, `_` spaces, `|` breaks
@@ -2048,26 +2165,31 @@ impl Renderer {
         boxes.iter().filter_map(line).collect()
     }
 
-    /// the title and the author on a page of their own, a little above its
-    /// middle; None without a title
+    /// the title and the author on a page of their own; None without a
+    /// title
     fn title_page(&self, look: &TitlePage, meta: &[(String, String)]) -> Option<Vec<Mark>> {
-        let s = &self.style;
         let of = |key: &str| meta.iter().rfind(|(k, _)| k == key).map(|(_, v)| v.trim()).filter(|v| !v.is_empty());
+        Some(self.lone_page(of("title")?, of("author"), look))
+    }
+
+    /// a page with nothing but a title, a little above its middle
+    fn lone_page(&self, title: &str, author: Option<&str>, look: &TitlePage) -> Vec<Mark> {
+        let s = &self.style;
         let set = |text: &str, face: Face, size: i32, fam: usize| {
             let mut c = Collector::new(self);
             c.fam_base = fam;
             c.cur = Some(ParaBuilder::new(&self.fonts, None));
             c.walk(&Tree::Literal(text.into()), face, size);
             let items = c.cur.take().map(|b| b.finish().0).unwrap_or_default();
-            Breaker::default().break_ragged(&items, s.line_length())
+            Breaker::default().break_ragged(&items, look.width.unwrap_or(i32::MAX).min(s.line_length()))
         };
-        let title = set(of("title")?, s.headings[0].face, look.size, self.heading_fam[0]);
-        let author = of("author").map(|a| set(a, Face::R, s.size, 0)).unwrap_or_default();
+        let title = set(title, s.headings[0].face, look.size, self.heading_fam[0]);
+        let author = author.map(|a| set(a, Face::R, s.size, 0)).unwrap_or_default();
         let lead = look.size * 115 / 100;
         let gap = if author.is_empty() { 0 } else { s.leading / 2 };
         let height = lead * title.len() as i32 + gap + s.leading * author.len() as i32;
         let mut y = s.top + ((s.paper_height - s.top - s.bottom - height) * 45 / 100).max(0);
-        let mut marks = Vec::new();
+        let mut marks: Vec<Mark> = look.background.as_ref().or(s.background.as_ref()).map(|b| b.mark(s)).into_iter().collect();
         for line in title {
             y += lead;
             marks.push(Mark::Line { y, x: s.left, line, color: look.color });
@@ -2075,9 +2197,9 @@ impl Renderer {
         y += gap;
         for line in author {
             y += s.leading;
-            marks.push(Mark::Line { y, x: s.left, line, color: None });
+            marks.push(Mark::Line { y, x: s.left, line, color: look.color });
         }
-        Some(marks)
+        marks
     }
 
     /// the typography debug view's levers: for a paragraph with a line
@@ -2136,15 +2258,15 @@ impl Renderer {
 
     /// the set pages as a document: with the page numbers, the debug
     /// view's marks and the document info
-    fn document(&self, mut pages: Vec<Vec<Mark>>, meta: &[(String, String)]) -> Document {
+    fn document(&self, mut pages: Vec<Vec<Mark>>, mut bare: Vec<usize>, meta: &[(String, String)]) -> Document {
         let title_page = self.style.title_page.as_ref().and_then(|t| self.title_page(t, meta));
-        let titled = title_page.is_some();
         if let Some(marks) = title_page {
             // a document that is nothing but its title
             if pages.iter().all(Vec::is_empty) {
                 pages.clear();
             }
             pages.insert(0, marks);
+            bare = std::iter::once(0).chain(bare.into_iter().map(|p| p + 1)).collect();
         }
         let total = pages.len();
         let mut report = Vec::new();
@@ -2158,8 +2280,19 @@ impl Renderer {
             .enumerate()
             .map(|(pn, mut marks)| {
                 let overlay = typo.as_ref().map(|t| t.draw(&marks)).unwrap_or_default();
-                if pn > 0 || !titled {
+                let s = &self.style;
+                if !bare.contains(&pn) {
                     marks.extend(self.margin_marks(pn + 1, total));
+                    if let Some(b) = &s.background {
+                        marks.insert(0, b.mark(s));
+                    }
+                }
+                if s.text_color.is_some() {
+                    for m in &mut marks {
+                        if let Mark::Line { color: color @ None, .. } = m {
+                            *color = s.text_color;
+                        }
+                    }
                 }
                 Page { marks, overlay }
             })
@@ -2201,12 +2334,12 @@ impl Renderer {
             }
         }
         let meta = std::mem::take(&mut c.meta);
-        let pages = self.set_pages(&blocks, &footnotes);
+        let (pages, sections) = self.set_pages(&blocks, &footnotes);
         *self.stats.borrow_mut() = line_stats(&pages);
         warnings.sort();
         warnings.dedup();
         self.warnings = warnings;
-        self.document(pages, &meta)
+        self.document(pages, sections, &meta)
     }
 }
 
