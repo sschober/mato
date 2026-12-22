@@ -153,6 +153,8 @@ fn is_text(line: &str) -> bool {
         && !line.starts_with("```")
         && !line.starts_with("---")
         && !line.starts_with("![")
+        // a left note on a line of its own stays there
+        && !(line.starts_with("<(") && line.ends_with(')') && line.matches('(').count() == line.matches(')').count() && !line[..line.len() - 1].contains(')'))
         && list_item(line).is_none()
         && pass_through(line).is_none()
 }
@@ -482,6 +484,10 @@ impl Render for Renderer {
             Tree::RightSidenote(b_exp) => {
                 let inner = self.render(*b_exp);
                 self.put(format!(">({inner}) "))
+            }
+            Tree::LeftSidenote(b_exp) => {
+                let inner = self.render(*b_exp);
+                self.put(format!("<({inner})"))
             }
             Tree::Footnote(b_exp) => format!("^({})", self.render(*b_exp)),
             // a link is not broken: its target cannot be

@@ -593,7 +593,7 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
                 }
             }
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
-            | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b)
+            | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::LeftSidenote(b)
             | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
             | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
@@ -786,6 +786,8 @@ struct Collector<'a> {
     footnotes: Vec<Vec<Item>>,
     /// right margin notes of the current paragraph
     notes: Vec<Vec<Item>>,
+    /// left ones that came after its first word
+    left_notes: Vec<Vec<Item>>,
     /// a left margin note eats the VSpace the parser puts after headings
     skip_vspace: bool,
     /// a right margin note was just closed: a source line break right
@@ -840,6 +842,7 @@ impl<'a> Collector<'a> {
             fam_base: 0,
             footnotes: Vec::new(),
             notes: Vec::new(),
+            left_notes: Vec::new(),
             skip_vspace: false,
             after_note: false,
             no_indent: false,
@@ -1106,6 +1109,7 @@ impl<'a> Collector<'a> {
                 && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. } | Block::Table { .. }));
             let notes = std::mem::take(&mut self.notes);
             let joined = std::mem::take(&mut self.joined);
+            self.blocks.extend(self.left_notes.drain(..).map(|items| Block::LeftNote { items }));
             self.blocks.push(Block::Para { items, indent, dropcap, notes, item, quote: self.quote, joined });
             self.after_heading = false;
         }
@@ -1338,6 +1342,18 @@ impl<'a> Collector<'a> {
                 m.push(Item::Kern(750));
                 let items = self.sub_items(b, Face::R, fsz, m, (2, 2));
                 self.footnotes.push(items);
+            }
+            Tree::LeftSidenote(b) if self.run => {
+                self.warnings.push("a left margin note within a note, a heading or a table: left out".into());
+                let _ = b;
+            }
+            Tree::LeftSidenote(b) => {
+                let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size, Vec::new(), (3, 3));
+                if self.cur.as_ref().is_some_and(|b| !b.is_empty()) {
+                    self.left_notes.push(items);
+                } else {
+                    self.blocks.push(Block::LeftNote { items });
+                }
             }
             Tree::RightSidenote(b) => {
                 // two points smaller than a left note; no break within
@@ -1818,6 +1834,8 @@ impl Renderer {
         // the bookmarks' names, from pdf:bm2 on
         let mut bookmarks = 1;
         let mut prev_rule = false;
+        // lines of the left notes beside the paragraph to come
+        let mut note_lines_above = 0;
         // the blank line after the date heading's rule only takes effect
         // before another heading
         let mut rule_space = false;
@@ -1932,8 +1950,18 @@ impl Renderer {
                     if !p.fits(p.n, 0) {
                         p.new_page();
                     }
-                    let note_n = p.n;
+                    // the space between paragraphs comes above the note
+                    let above = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::LeftNote { .. }));
+                    let another = matches!(bi.checked_sub(1).map(|i| &blocks[i]), Some(Block::LeftNote { .. }));
+                    if !another {
+                        note_lines_above = 0;
+                        if s.para_space > 0 && !p.at_top() && matches!(above, Some(Block::Para { .. })) {
+                            p.n += s.para_space;
+                        }
+                    }
+                    let note_n = p.n + note_lines_above;
                     for (i, l) in breaker.break_ragged(items, s.note_w(true)).into_iter().enumerate() {
+                        note_lines_above += 1;
                         let n = note_n + i as i32;
                         let x = s.left - s.note_gutter - l.width;
                         if n > lpp {

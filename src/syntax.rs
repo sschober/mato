@@ -44,6 +44,8 @@ pub enum Tree {
     Quote(Box<Tree>),
     Footnote(Box<Tree>),
     RightSidenote(Box<Tree>),
+    /// `<(…)`: beside the first line of the paragraph it is in
+    LeftSidenote(Box<Tree>),
     // web-link
     HyperRef(Box<Tree>, Box<Tree>),
     // document internal link
@@ -172,7 +174,7 @@ impl Tree {
             Tree::Image(a, b, c) => vec![a, b, c],
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
-            | Tree::RightSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
+            | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
             | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => vec![b],
             Tree::Table(t) => t.rows.iter_mut().flatten().collect(),
             _ => Vec::new(),
@@ -223,6 +225,7 @@ impl Tree {
                 | Tree::Quote(b)
                 | Tree::Footnote(b)
                 | Tree::RightSidenote(b)
+                | Tree::LeftSidenote(b)
                 | Tree::DocRef(_, b)
                 | Tree::List(b, _)
                 | Tree::ListItem(b, _)
@@ -366,7 +369,7 @@ impl fmt::Display for Tree {
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
             Tree::Source(t, _) => t.fmt(f),
-            Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) => {
+            Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
             Tree::Table(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),

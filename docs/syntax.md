@@ -48,7 +48,7 @@ A blank line directly before a heading starts no extra paragraph.
 | `#` | heading 1, in the default style with a rule under it |
 | `##` | heading 2 |
 | `###` | heading 3 |
-| `####` | a note in the left margin, next to the following paragraph |
+| `####` | a note in the left margin, next to the following paragraph; better write `<(…)`, `####` is to become a heading |
 
 A line underlined with `===` or `---` (three or more) is a heading 1 or 2, too.
 
@@ -209,6 +209,7 @@ Any other command is left out, with a warning. HTML leaves all of them out, and
 | `--` / `---` | en dash – / em dash — | |
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
 | `word[^1]` and `[^1]: text` | footnote | the text on a line of its own anywhere; the name is not printed, notes are numbered in order |
+| `<(margin note)` | note in the left margin | beside the first line of its paragraph; may stand on a line of its own above it. `\<(` is the text |
 | `>(margin note)` | note in the right margin | a space after the closing `)` is dropped; a `\{color}` at its start colors it |
 | `%Initial` | drop cap, two lines deep | only at the start of a line; `%%I` makes it three lines deep |
 | `[text](https://…)` | link | the URL may contain balanced parentheses; a clickable PDF link in the link color |

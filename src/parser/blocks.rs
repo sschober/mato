@@ -656,7 +656,7 @@ impl<'a> Parser<'a> {
     pub(super) fn is_mark(&self) -> bool {
         match self.current_char {
             b'\\' => matches!(self.byte(1), Some(b'{' | b'[')) || self.escapes_mark() || self.breaks_line(),
-            b'<' => self.angle().is_some(),
+            b'<' => self.byte(1) == Some(b'(') || self.angle().is_some(),
             b'~' => self.delimited("~~").is_some(),
             _ => true,
         }
@@ -839,6 +839,14 @@ impl<'a> Parser<'a> {
                 self.go_to(start + name + 2);
                 Some(self.written(Tree::EscapeLit(c.to_string()), start))
             }
+            // a note in the left margin
+            b'<' if self.byte(1) == Some(b'(') => {
+                if link || !self.guard_quoted(2, b')', "margin note '<('") {
+                    return None;
+                }
+                self.advance();
+                Some(Tree::LeftSidenote(Box::new(self.parse_quoted(b')'))))
+            }
             b'<' => {
                 let (end, t) = self.angle()?;
                 if link && matches!(t, Tree::HyperRef(..)) {
@@ -975,6 +983,16 @@ mod tests {
     }
 
     #[test]
+    fn left_notes() {
+        has("<(A _b_) text", &["LeftSidenote(Cat(L(\"A \"), Italic(L(\"b\"))))", "L(\" text\")"]);
+        has("a <(see (p. 3)) b", &["LeftSidenote("]);
+        has("<(A)\n%Once", &["LeftSidenote(L(\"A\"))", "DropCap('O', 2)"]);
+        hasnt("a \\<(b) `<(c)`", "LeftSidenote");
+        let (t, d) = Parser::parse_with_diagnostics("a <(b");
+        assert_eq!((format!("{t:?}").contains("LeftSidenote"), d.len()), (false, 1), "{d:?}");
+    }
+
+    #[test]
     fn defined_elsewhere() {
         has("[a][X] [x] [b] n[^1]\n\n[x]: <u.html> 'T'\n[^1]: a\n  _b_\n\nend", &["HyperRef(L(\"a\"), L(\"u.html\"))", "HyperRef(L(\"x\")", "L(\"b\")", "Footnote(", "Italic(", "L(\"end\")"]);
         // a note that names itself
@@ -995,6 +1013,7 @@ mod tests {
             "Title\n=====\n\nx",
             "~~~sh\na  \n  b\n~~~\n\nx",
             "1. a\n2. b\n   - c\n     1. d\n3. e\n\nx",
+            "<(A note)\nText of it.\n\n<(B) more\n\n<(C)\n%Once",
             "- [ ] a\n- [x] b\n\n***\n\n<!-- c\nd -->\n\n~~x~~",
             "a\\\nb",
         ] {

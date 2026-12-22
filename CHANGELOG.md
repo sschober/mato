@@ -4,6 +4,13 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.5.0
+
+- `<(…)` is a note in the left margin, the counterpart of `>(…)`: beside the
+  first line of the paragraph it is in, also from a line of its own above it.
+  `####` still does the same, but is to become a heading as in Markdown.
+- Web pages: the text after a quotation is a paragraph of its own.
+
 ## 0.4.1
 
 - `mato fmt` took a line of text that starts with a number (`2008. Then`) for a

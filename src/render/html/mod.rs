@@ -301,6 +301,9 @@ impl Renderer<'_> {
             // computes an element's display to block regardless of its
             // tag either way, so it renders identically.
             // a color at the start of a note colors it, as in the PDF
+            Tree::LeftSidenote(b) => {
+                format!("<span class=\"note left-label here\">{}</span>", without_tags(&self.render_inner(*b)))
+            }
             Tree::RightSidenote(b) => {
                 let color = leading_color(&b);
                 let content = self.render_inner(*b);
@@ -344,7 +347,8 @@ impl Renderer<'_> {
                 format!("<ol{start}>{}</ol>", self.render_inner(*b))
             }
             Tree::Checkbox(done) => format!("<input type=\"checkbox\" disabled{}> ", if done { " checked" } else { "" }),
-            Tree::BlockQuote(b) => format!("<blockquote><p>{}</p></blockquote>", self.render_inner(*b)),
+            // between paragraphs, not in one: the text after it starts its own
+            Tree::BlockQuote(b) => format!("</p>\n<blockquote><p>{}</p></blockquote>\n<p>", self.render_inner(*b)),
             Tree::Rule => "<hr>".to_string(),
             Tree::HardBreak => "<br>\n".to_string(),
             Tree::Strike(b) => format!("<del>{}</del>", self.render_inner(*b)),
@@ -459,6 +463,8 @@ impl Renderer<'_> {
         const ASIDE_CLOSE: &str = "</span>";
         const LABEL_OPEN: &str = "<span class=\"note left-label\">";
         const LABEL_CLOSE: &str = "</span>";
+        // `<(…)`: like a label, but found in the paragraph it belongs to
+        const HERE_OPEN: &str = "<span class=\"note left-label here\">";
         const VSPACE: &str = "<span class=\"vspace\"></span>";
         const P_OPEN: &str = "<p>";
         const P_OPEN_SIDENOTE: &str = "<p class=\"has-sidenote\">";
@@ -511,8 +517,8 @@ impl Renderer<'_> {
         // searched again only once the loop has passed it. Searching the
         // rest for all three every round made a document of many
         // paragraphs without margin notes quadratic.
-        const MARKERS: [&str; 3] = [P_OPEN, ASIDE_OPEN, LABEL_OPEN];
-        let mut next = [0usize; 3];
+        const MARKERS: [&str; 4] = [P_OPEN, ASIDE_OPEN, LABEL_OPEN, HERE_OPEN];
+        let mut next = [0usize; 4];
         let mut searched = false;
 
         loop {
@@ -523,13 +529,14 @@ impl Renderer<'_> {
                 }
             }
             searched = true;
-            let [next_p, next_aside, next_label] = next.map(|n| (n != usize::MAX).then(|| n - off));
+            let [next_p, next_aside, next_label, next_here] = next.map(|n| (n != usize::MAX).then(|| n - off));
             // Whichever of the three markers comes first in the remaining
             // text wins this iteration.
             let mut candidates = [
                 (0u8, next_p),
                 (1u8, next_aside),
                 (2u8, next_label),
+                (3u8, next_here),
             ];
             candidates.sort_by_key(|&(_, p)| p.unwrap_or(usize::MAX));
             let (kind, pos) = match candidates[0] {
@@ -565,6 +572,50 @@ impl Renderer<'_> {
                 }
                 insert_at = Some(out.len());
                 rest = &rest[pos + P_OPEN.len()..];
+            } else if kind == 3 {
+                let after = &rest[pos..];
+                let (Some(end), Some(start)) = (after.find(LABEL_CLOSE), cur_p_start) else {
+                    out.push_str(after);
+                    break;
+                };
+                // to the paragraph's start, whose tag says so
+                let label = format!("{LABEL_OPEN}{}", &after[HERE_OPEN.len()..end + LABEL_CLOSE.len()]);
+                // text after a heading, a list … has no paragraph of its
+                // own yet: the note opens one, not to stand beside the one before
+                let since = &out[start..];
+                let block_end = ["</h1>", "</h2>", "</h3>", "</ul>", "</ol>", "</pre>", "</table>", "</figure>", "<hr>"]
+                    .iter()
+                    .filter_map(|t| since.rfind(t).map(|i| i + t.len()))
+                    .max()
+                    .filter(|_| since.matches("<li>").count() == since.matches("</li>").count());
+                if let Some(i) = block_end {
+                    let mut at = start + i;
+                    // a chapter mark between the two stays with the heading
+                    let between = out[at..].replace("<span class=\"vspace\"></span>", "");
+                    let between = between.trim();
+                    if between.is_empty() || between.starts_with("<span class=\"chapter-mark\"") && between.ends_with("</span>") && between.matches("<span").count() <= 2 {
+                        at = out.len();
+                    }
+                    let text = out.split_off(at);
+                    out.push_str("\n</p>\n");
+                    cur_p_start = Some(out.len());
+                    out.push_str(P_OPEN_LABEL);
+                    out.push_str(&label);
+                    insert_at = Some(out.len());
+                    cur_p_already_marked = true;
+                    out.push_str(text.trim_start());
+                    rest = after[end + LABEL_CLOSE.len()..].trim_start_matches(if text.trim().is_empty() { [' ', '\n'] } else { ['\0'; 2] });
+                    continue;
+                }
+                if !cur_p_already_marked {
+                    out.replace_range(start..start + P_OPEN.len(), P_OPEN_LABEL);
+                    cur_p_already_marked = true;
+                    insert_at = insert_at.map(|i| i + P_OPEN_LABEL.len() - P_OPEN.len());
+                }
+                let at = insert_at.unwrap_or(out.len());
+                out.insert_str(at, &label);
+                insert_at = Some(at + label.len());
+                rest = after[end + LABEL_CLOSE.len()..].trim_start_matches(if out.ends_with(&label) { [' ', '\n'] } else { ['\0'; 2] });
             } else if kind == 2 {
                 // .left-label: pull it (and a directly-following .vspace,
                 // if present -- the parser inserts one after every
@@ -649,7 +700,13 @@ impl Renderer<'_> {
         // (see the Paragraph() match arm) rather than proper open/close
         // pairs, since the tree has no explicit "start of paragraph" node --
         // wrap the whole thing in one opening/closing tag pair to balance it.
-        let article_body = Self::hoist_sidenotes(&format!("<p>{body}</p>"));
+        let mut body = format!("<p>{body}</p>");
+        if body.contains("<blockquote>") {
+            for (empty, none) in [("<p></p>\n<blockquote>", "<blockquote>"), ("</blockquote>\n<p></p>", "</blockquote>"), ("</blockquote>\n<p>\n</p>", "</blockquote>"), ("</blockquote>\n<p>\n", "</blockquote>\n<p>")] {
+                body = body.replace(empty, none);
+            }
+        }
+        let article_body = Self::hoist_sidenotes(&body);
 
         let preamble_css = if let Some(css) = &self.config.css {
             css.clone()
@@ -736,5 +793,21 @@ mod tests {
     #[test]
     fn small_caps_escapes_become_letters() {
         assert_eq!(super::render_literal_text("\\[K.sc]\\[a.sc]p & x"), "Kap &amp; x");
+    }
+
+    #[test]
+    fn left_notes_stand_beside_their_own_paragraph() {
+        let config = crate::config::Config::default();
+        let page = |md: &str| {
+            let mut r: Box<dyn crate::Render + '_> = Box::new(super::new(&config));
+            let html = crate::transform(&mut r, &mut crate::process::code_block::CodeBlockProcessor {}, &config, md);
+            html[html.find("<article>").unwrap()..].to_string()
+        };
+        let label = |t: &str| format!("<p class=\"has-sidenote after-label\"><span class=\"note left-label\">{t}</span>");
+        assert!(page("a\n\n<(n)\nb").contains(&format!("{}b", label("n"))));
+        for before in ["## h", "## h\n>>(V)", "- x", "> q", "| a |\n|---|\n| b |"] {
+            let html = page(&format!("a\n\n{before}\n\n<(n)\nb"));
+            assert!(html.contains(&format!("{}b", label("n"))), "{before}: {html}");
+        }
     }
 }
