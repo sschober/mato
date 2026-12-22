@@ -111,6 +111,11 @@ heading can also carry a name of its own, `## Where to go/where/`, for
 `[see below](#where)`. Links to the web work as in
 Markdown, `[Pikchr](https://pikchr.org/)`.
 
+In a longer text, `[page #](#name)` becomes the number of the page that
+heading is on, and the line `//toc` a table of contents: all the headings
+below it, with their pages. A web page has no page numbers; there the link
+names the heading.
+
 ## Citing
 
 Put the works you cite into a file `references.bib` next to your text;

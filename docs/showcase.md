@@ -329,3 +329,38 @@ diagrams are drawn by a program of their own [see @pikchr].
 ```
 
 <img src="../assets/showcase/19-citations.png" alt="Citations and bibliography, set by mato" width="400">
+
+## Contents and page numbers
+
+`//toc` lists the headings below it with their pages, and a `#` in a link to a heading becomes its page number. A web page names the heading instead.
+
+```text
+# A Small Manual
+
+How a line is broken is told on [page #](#line-breaking), the
+rest in [Notes in the margin (p. #)](#notes-in-the-margin).
+
+//toc
+
+//pagebreak
+
+## Type
+
+### Ligatures
+
+### Old-style figures
+
+//pagebreak
+
+## Paragraphs
+
+### Line breaking
+
+### Hyphenation
+
+//pagebreak
+
+## Notes in the margin
+```
+
+<img src="../assets/showcase/20-contents.png" alt="Contents and page numbers, set by mato" width="397">

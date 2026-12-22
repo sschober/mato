@@ -2,7 +2,7 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Parser};
-use crate::process::{anchors, bibliography};
+use crate::process::{anchors, bibliography, page_refs};
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
@@ -24,11 +24,13 @@ pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
     diags
 }
 
-/// citations of works that are not in the bibliography, and what is wrong
-/// with that
+/// citations of works that are not in the bibliography, what is wrong with
+/// that, and with a table of contents
 #[must_use]
 pub fn check_citations(tree: &mut Tree, text: &str, path: &str) -> Vec<Diagnostic> {
-    bibliography::check(tree, path)
+    let mut found = bibliography::check(tree, path);
+    found.extend(page_refs::check(tree));
+    found
         .into_iter()
         .map(|(at, message)| {
             let (line, col) = find(text, &at, "");

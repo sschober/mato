@@ -36,6 +36,7 @@ SNIPPETS = {
     "17-diagrams": ("Diagrams", "A <code>pikchr</code> code block is drawn as a diagram."),
     "18-tables": ("Tables, quotations, numbers", "Tables with columns aligned left, right or centered, quotations, numbered lists and lists to tick off, as on GitHub."),
     "19-citations": ("Citations and bibliography", "<code>[@key]</code> or <code>@key</code> cites a work from a <code>.bib</code> file, and <code>//bibliography</code> lists the works cited. By author and year, or by number."),
+    "20-contents": ("Contents and page numbers", "<code>//toc</code> lists the headings below it with their pages, and a <code>#</code> in a link to a heading becomes its page number. A web page names the heading instead."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and mato says where. The parser goes on with the rest."),
 }
 

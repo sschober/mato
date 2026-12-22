@@ -4,6 +4,14 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.12.0
+
+- **Table of contents:** `//toc` lists the headings that follow it with their page
+  numbers, each a link; `//toc 2` only two levels of them.
+- **Page numbers in links:** `[page #](#name)` becomes “page 12”. On a web page
+  the link names the heading instead.
+- For programs that link mato: `Tree` has the new variants `PageNumber` and `Toc`.
+
 ## 0.11.0
 
 - **Fewer styles:** `classic`, `book`, `modern`, `letter` and `slides`. `notes`,

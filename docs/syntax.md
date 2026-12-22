@@ -204,11 +204,46 @@ A line that starts with `//` is a command to the typesetter:
 | `//pagebreak` | starts a new page |
 | `//space N` | N lines of extra space (default 1); a negative N moves the text up |
 | `//keep N` | starts a new page unless N more lines fit on this one |
+| `//toc` | a table of contents, see [Contents and page numbers](#contents-and-page-numbers) |
 | `//bibliography` | the list of works cited, see [Citations and bibliography](#citations-and-bibliography) |
 
-Any other command is left out, with a warning. HTML leaves all but the last out, and
+Any other command is left out, with a warning. HTML leaves all but the last two out, and
 `mato fmt` keeps them. The names of versions before 0.3 (`.NEWPAGE`,
 `.SP`, `.ne` …) still work.
+
+### Contents and page numbers
+
+```
+## Contents
+
+//toc
+
+## Type
+
+More on line breaking on [page #](#paragraphs).
+```
+
+`//toc` is replaced by a table of the headings that follow it, with their page
+numbers; what comes before, such as the title and the heading “Contents”
+itself, is not in it. It lists three levels of headings, `//toc 2` only two.
+Lower levels are indented, and every entry is a link. A document has one such table.
+
+A `#` that stands by itself in the text of an internal link becomes the number
+of the page its heading is on:
+
+| Source | Result | on a web page |
+|---|---|---|
+| `see [page #](#paragraphs)` | see page 12 | see “Paragraphs” |
+| `[Paragraphs (p. #)](#paragraphs)` | Paragraphs (p. 12) | Paragraphs |
+| `S. [#](#paragraphs)` | S. 12 | S. “Paragraphs” |
+
+A web page has no page numbers, so the heading's text takes the place of the
+number and of the word before it (page, p., Seite, S.), or both go when the link
+names the heading already. The word therefore belongs inside the link. `#3` and
+`C#` are left alone, and `\#` is always the sign.
+
+The numbers are those at the foot of the page: they count from the first page
+of the PDF, with a title page if there is one.
 
 ### Citations and bibliography
 
@@ -288,6 +323,7 @@ There is one format for the list, close to what books use. The styles of journal
 | `\*` | the mark itself | for every mark; not before `(`, `%`, `~` and `-`: `\%` is where a word may be hyphenated, `\~` a space that does not break, `\-` a minus |
 | `&copy;`, `&#8364;` | ©, € | the usual names |
 | `[text](#name)` | internal link | to the heading with this anchor, see [Headings](#headings) |
+| `[page #](#name)` | page 12 | the page of that heading, see [Contents and page numbers](#contents-and-page-numbers) |
 
 Footnotes, margin notes and chapter marks may contain other inline markup,
 and they may contain balanced parentheses: `^(see (p. 3) there)`.

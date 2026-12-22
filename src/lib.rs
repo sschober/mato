@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 use syntax::Tree;
 
-use crate::process::{anchors, bibliography, canonicalize, chain, code_block, image_converter};
+use crate::process::{anchors, bibliography, canonicalize, chain, code_block, image_converter, page_refs};
 
 pub mod bibtex;
 pub mod bincache;
@@ -81,12 +81,13 @@ pub fn read_input(source_file: &str) -> String {
 
 /// constructs what is considered by us to be a default chain:
 ///
-/// `code_block -> anchors -> bibliography -> canonicalize -> image_converter`
+/// `code_block -> anchors -> page_refs -> bibliography -> canonicalize -> image_converter`
 ///
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
     m_trc!("constructing chain...");
     let chain = chain::new(code_block::new(), anchors::new())
+        .append(page_refs::new(false))
         .append(bibliography::new(config, replace_numerals))
         .append(canonicalize::new(replace_numerals))
         .append(image_converter::new(config));
@@ -101,6 +102,7 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
 /// written, relative to the page next to the source.
 pub fn create_html_chain(config: &Config, replace_numerals: bool) -> Chain<'static> {
     chain::new(code_block::new(), anchors::new())
+        .append(page_refs::new(true))
         .append(bibliography::new(config, replace_numerals))
         .append(canonicalize::new(replace_numerals))
 }

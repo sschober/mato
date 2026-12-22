@@ -412,6 +412,15 @@ impl Renderer<'_> {
             Tree::HardBreak => "<br>\n".to_string(),
             Tree::Strike(b) => format!("<del>{}</del>", self.render_inner(*b)),
             Tree::Source(b, _) | Tree::Cite(b, _) => self.render_inner(*b),
+            // (there are none: `page_refs` names the heading)
+            Tree::PageNumber(_) => String::new(),
+            Tree::Toc(entries) => {
+                let mut out = String::from("<nav class=\"toc\"><ul>");
+                for e in entries {
+                    let _ = write!(out, "<li class=\"toc-{}\"><a href=\"#{}\">{}</a></li>", e.level + 1, escape_attr(&e.anchor), self.render_inner(e.text));
+                }
+                out + "</ul></nav>"
+            }
             Tree::Bibliography(works) => {
                 let mut out = String::from("<ul class=\"bibliography\">");
                 for w in works {

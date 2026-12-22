@@ -465,6 +465,8 @@ struct ListItem {
     hangs: bool,
     /// a place links lead to
     name: Option<String>,
+    /// a table of contents' page number, at the end of its last line
+    page: Option<Line>,
 }
 
 #[derive(Clone)]
@@ -537,6 +539,9 @@ pub struct Renderer {
     /// the words of the document and of the word list (`MATO_WORDS`, or
     /// ~/.local/share/mato/words.txt), lower case: a compound's joints
     lexicon: std::collections::HashSet<String>,
+    /// the page of every named place, as the last pass set them, where
+    /// the document prints page numbers (`Tree::PageNumber`, `Tree::Toc`)
+    page_of: std::collections::HashMap<String, usize>,
     pub warnings: Vec<String>,
 }
 
@@ -564,7 +569,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), page_of: Default::default(), warnings: Vec::new() })
 }
 
 /// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
@@ -602,6 +607,7 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
             | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => stack.push(b),
             Tree::Bibliography(r) => stack.extend(r.iter().map(|r| &r.text)),
+            Tree::Toc(e) => stack.extend(e.iter().map(|e| &e.text)),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
                 stack.push(b);
@@ -610,6 +616,30 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             _ => {}
         }
     }
+}
+
+/// how often a document is set again for its page numbers, at most (two
+/// passes do unless a number's width moves a line)
+const PASSES: usize = 6;
+
+fn prints_page_numbers(t: &Tree) -> bool {
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
+        match t {
+            Tree::PageNumber(_) | Tree::Toc(_) => return true,
+            Tree::Document(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::Quote(b)
+            | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _)
+            | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
+            Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
+            Tree::Image(b, ..) => stack.push(b),
+            Tree::Cat(a, b) => {
+                stack.push(a);
+                stack.push(b);
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// no-break spaces where a line should not break (mato's own breaking):
@@ -930,7 +960,7 @@ impl<'a> Collector<'a> {
             _ => {
                 // the hyphenation already treats umlauts as letters
                 if name != ".hcode" {
-                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep), left out"));
+                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep, toc, bibliography), left out"));
                 }
                 // a command between two paragraphs is a blank line
                 if was_para_break {
@@ -1524,6 +1554,33 @@ impl<'a> Collector<'a> {
                 }
             }
             Tree::Source(b, _) | Tree::Cite(b, _) => self.walk(b, face, size),
+            Tree::PageNumber(name) => {
+                let n = self.r.page_number(name);
+                self.text(&n, face, size);
+            }
+            Tree::Toc(entries) => {
+                self.end_para();
+                if was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                let st = self.style(Face::R, size);
+                for e in entries {
+                    let link = Rc::new(Link::Anchor(e.anchor.clone()));
+                    let number = self.r.page_number(&e.anchor).chars().map(InChar::Char).collect::<Vec<_>>();
+                    let page = self.r.plain_line(&number, st).map(|mut l| {
+                        l.glyphs.iter_mut().for_each(|(_, g)| g.link = Some(link.clone()));
+                        l
+                    });
+                    self.item = Some(ListItem { text_x: i32::from(e.level) * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, hangs: false, name: None, page });
+                    // (in the text's color: a page of links is no text)
+                    let outer = self.link.replace(link);
+                    self.walk(&e.text, face, size);
+                    self.end_para();
+                    self.item = None;
+                    self.link = outer;
+                }
+                self.after_block();
+            }
             Tree::Bibliography(works) => {
                 self.end_para();
                 if was_para_break {
@@ -1542,7 +1599,7 @@ impl<'a> Collector<'a> {
                 for (w, label) in works.iter().zip(labels) {
                     let bullet_x = label.as_ref().map_or(0, |l| text_x - space - l.width);
                     let hangs = label.is_none();
-                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), hangs, name: Some(w.anchor.clone()) });
+                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), hangs, name: Some(w.anchor.clone()), page: None });
                     self.walk(&w.text, face, size);
                     self.end_para();
                 }
@@ -1570,8 +1627,8 @@ impl<'a> Collector<'a> {
                     return;
                 };
                 let bullet_x = text_x - space - line.width;
-                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), hangs: false, name: None });
-                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, hangs: false, name: None });
+                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), hangs: false, name: None, page: None });
+                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, hangs: false, name: None, page: None });
                 if matches!(**b, Tree::Empty()) {
                     // the bullet alone
                     self.text("\u{a0}", face, size);
@@ -2017,7 +2074,10 @@ impl Renderer {
                 Block::Para { items, indent, dropcap, notes, item, quote, joined } => {
                     let inset = (quote * QUOTE_SHIFT).min(ll / 3);
                     let full = ll;
-                    let ll = ll - inset;
+                    let page = item.as_ref().and_then(|i| i.page.as_ref());
+                    // a table of contents' numbers have the right edge for
+                    // themselves
+                    let ll = ll - inset - page.map_or(0, |_| s.size * 5 / 2);
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
@@ -2065,7 +2125,7 @@ impl Renderer {
                         .rev()
                         .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
                         .unwrap_or(0);
-                    breaker.rag = s.ragged;
+                    breaker.rag = s.ragged || page.is_some();
                     let mut lines = breaker.break_paragraph(items, ll, shift, first);
                     breaker.rag = false;
                     if typo_on {
@@ -2136,11 +2196,18 @@ impl Renderer {
                             p.deferred_notes.extend(fnotes);
                         }
                     }
+                    let last = lines.len().saturating_sub(1);
                     for (i, l) in lines.into_iter().enumerate() {
                         if !p.fits(p.n, 0) {
                             p.new_page();
                         }
                         let y = s.grid(p.n);
+                        if let Some(number) = page.filter(|_| i == last) {
+                            let x = s.left + full - number.width;
+                            let from = l.x0 + l.width + s.left;
+                            p.page().extend(self.leader(from, x, y, number));
+                            p.page().push(Mark::Line { y, x, line: number.clone(), color: None });
+                        }
                         if let (0, Some(it)) = (i, item) {
                             if let Some(name) = &it.name {
                                 p.page().push(Mark::Bookmark { y: y - s.leading, name: name.clone(), title: String::new(), level: 0 });
@@ -2513,6 +2580,32 @@ impl Renderer {
         marks.extend(out.into_iter().map(|(y, x, (a, b, size))| self.bar(x + a, y - size * 27 / 100, b - a, size / 18)));
     }
 
+    /// the dots from the end of an entry in the table of contents to its
+    /// page number, one below the other from line to line
+    fn leader(&self, from: i32, to: i32, y: i32, number: &Line) -> Option<Mark> {
+        let st = Style { font: F_R, size: self.style.size };
+        let mut dot = self.fonts.glyph(st, &InChar::Char('.'))?;
+        dot.link = number.glyphs.first().and_then(|(_, g)| g.link.clone());
+        let step = st.size * 7 / 10;
+        let edge = self.style.left + self.style.line_length();
+        // counted from the right edge
+        let first = (edge - to + st.size / 2) / step + 1;
+        let end = (edge - from - st.size / 2) / step;
+        let n = end - first + 1;
+        if n < 2 {
+            return None;
+        }
+        let glyphs: Vec<(i32, PGlyph)> = (0..n).map(|i| (i * step, dot.clone())).collect();
+        let actual = Some((glyphs.len(), " ".to_string()));
+        let line = Line { x0: 0, width: (n - 1) * step + dot.w, glyphs, marks: Vec::new(), actual, dbg: None, expand: 0 };
+        Some(Mark::Line { y, x: edge - end * step, line, color: None })
+    }
+
+    /// the page a place is on, as far as it is known
+    fn page_number(&self, name: &str) -> String {
+        self.page_of.get(name).copied().unwrap_or(0).to_string()
+    }
+
     fn plain_line(&self, text: &[InChar], st: Style) -> Option<Line> {
         let mut b = ParaBuilder::new(&self.fonts, None);
         for c in text {
@@ -2741,6 +2834,30 @@ impl Renderer {
         }
         self.lexicon = word_list().clone();
         vocabulary(tree, &mut self.lexicon);
+        self.page_of.clear();
+        if !prints_page_numbers(tree) {
+            return self.pass(tree).0;
+        }
+        // the numbers printed can move the text: until they are those of
+        // the pages as set
+        for _ in 0..PASSES {
+            let (document, page_of) = self.pass(tree);
+            if page_of == self.page_of {
+                return document;
+            }
+            self.page_of = page_of;
+        }
+        let (document, page_of) = self.pass(tree);
+        if page_of != self.page_of {
+            self.warnings.push("the page numbers did not settle: one or more can be off by a page".into());
+        }
+        document
+    }
+
+    /// sets the tree once, with the page numbers as they are known; the
+    /// second is where the named places are now
+    fn pass(&mut self, tree: &Tree) -> (Document, std::collections::HashMap<String, usize>) {
+        self.typo_notes.borrow_mut().clear();
         let mut c = Collector::new(self);
         c.walk(tree, Face::R, self.style.size);
         c.end_para();
@@ -2760,7 +2877,16 @@ impl Renderer {
         warnings.sort();
         warnings.dedup();
         self.warnings = warnings;
-        self.document(pages, sections, &meta)
+        let document = self.document(pages, sections, &meta);
+        let mut page_of = std::collections::HashMap::new();
+        for (i, page) in document.pages.iter().enumerate() {
+            for m in &page.marks {
+                if let Mark::Bookmark { name, .. } = m {
+                    page_of.entry(name.clone()).or_insert(i + 1);
+                }
+            }
+        }
+        (document, page_of)
     }
 }
 
@@ -3355,7 +3481,7 @@ mod tests {
             assert_eq!((page, y), (1, s.grid(line)), "{c}");
         }
         r.typeset(&doc(".ft B"));
-        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep), left out"]);
+        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, toc, bibliography), left out"]);
     }
 
     #[test]
@@ -3385,6 +3511,86 @@ mod tests {
             assert!(pdf.contains(part), "no {part}");
         }
         assert_eq!(pdf.matches("/Subtype /Link").count(), 2);
+    }
+
+    /// a document as `mato` prepares it, set
+    fn prepared(r: &mut Renderer, text: &str) -> Document {
+        let mut t = crate::parser::Parser::parse(text).resolve();
+        for p in [&mut crate::process::anchors::new(), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
+            t = p.process(t);
+        }
+        r.typeset(&t)
+    }
+
+    /// the text of a page's lines, those on the same height as one
+    fn lines_of(d: &Document, page: usize) -> Vec<String> {
+        let mut rows: std::collections::BTreeMap<i32, Vec<(i32, String)>> = Default::default();
+        for m in &d.pages[page].marks {
+            if let Mark::Line { y, x, line, .. } = m {
+                let mut text: String = line.glyphs.iter().map(|(_, g)| d.fonts.text_of(g)).collect();
+                if let Some((_, t)) = &line.actual {
+                    text.clone_from(t);
+                }
+                rows.entry(*y).or_default().push((*x, text));
+            }
+        }
+        rows.into_values()
+            .map(|mut r| {
+                r.sort_by_key(|(x, _)| *x);
+                r.into_iter().map(|(_, t)| t).collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn page_numbers_are_those_of_the_pages() {
+        let Some(mut r) = diary() else { return };
+        // so many headings that the table itself takes more than a page
+        let mut text = String::from("See [page #](#part-59) and [page #](#part-0).\n\n//toc\n\n//pagebreak\n\n");
+        for i in 0..60 {
+            text += &format!("# Part {i}\n\nText.\n\n//pagebreak\n\n");
+        }
+        let d = prepared(&mut r, &text);
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        let page = |name: &str| d.pages.iter().position(|p| p.marks.iter().any(|m| matches!(m, Mark::Bookmark { name: n, .. } if n == name))).unwrap() + 1;
+        assert!(page("part-0") > 2, "the table is no longer than a page");
+        let all: Vec<String> = (0..page("part-0") - 1).flat_map(|p| lines_of(&d, p)).collect();
+        let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+        assert!(all.iter().any(|l| l.starts_with("Seepage") && digits(l) == format!("{}{}", page("part-59"), page("part-0"))), "{all:?}");
+        for i in [0, 7, 31, 59] {
+            let want = format!("Part{i} {}", page(&format!("part-{i}")));
+            assert!(all.contains(&want), "no {want:?} in {all:?}");
+        }
+    }
+
+    #[test]
+    fn a_table_of_contents_leads_to_its_headings() {
+        let Some(mut r) = diary() else { return };
+        let long = "A heading of so many words that it does not fit on one line of the table of contents, nor of the page";
+        let d = prepared(&mut r, &format!("//toc\n\n# One\n\n## {long}\n\nText.\n"));
+        let s = PageStyle::diary();
+        let edge = s.left + s.line_length();
+        let mut numbers = 0;
+        for m in &d.pages[0].marks {
+            let Mark::Line { x, line, .. } = m else { continue };
+            let Some((_, g)) = line.glyphs.first() else { continue };
+            if matches!(g.link.as_deref(), Some(Link::Anchor(_))) {
+                assert!(g.color.is_none(), "an entry in the color of links");
+                assert!(x + line.x0 + line.width <= edge + s.size / 2, "beyond the edge");
+                numbers += i32::from(x + line.width == edge && d.fonts.text_of(g) == "1");
+            }
+        }
+        assert_eq!(numbers, 2);
+        let (_, _, one, _) = find(&d, "One");
+        let (_, _, sub, _) = find(&d, "heading");
+        assert!(sub > one + LIST_SHIFT, "the second level is not indented");
+    }
+
+    #[test]
+    fn a_reference_in_a_note_counts() {
+        let Some(mut r) = diary() else { return };
+        let d = prepared(&mut r, "Text^(See [page #](#b).) more.\n\n//pagebreak\n\n# B\n\nText.\n");
+        assert!(lines_of(&d, 0).iter().any(|l| l.contains("Seepage\u{a0}2.") || l.contains("Seepage2.")), "{:?}", lines_of(&d, 0));
     }
 
     #[test]

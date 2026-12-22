@@ -93,9 +93,22 @@ pub enum Tree {
     Cite(Box<Tree>, String),
     /// the list of works cited, for `//bibliography`
     Bibliography(Vec<Reference>),
+    /// in a link, the number of the page the heading with this name is on
+    PageNumber(String),
+    /// the table of contents, for `//toc`
+    Toc(Vec<TocEntry>),
     /// a tree and how it was written, where that is not what `mato fmt`
     /// would write for it; [`Tree::resolve`] leaves only the tree
     Source(Box<Tree>, String),
+}
+
+/// a heading in the table of contents
+#[derive(Debug)]
+pub struct TocEntry {
+    pub anchor: String,
+    /// from 0
+    pub level: u8,
+    pub text: Tree,
 }
 
 /// a work in the list of those cited
@@ -192,6 +205,7 @@ impl Tree {
             | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
             | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => vec![b],
             Tree::Bibliography(r) => r.iter_mut().map(|r| &mut r.text).collect(),
+            Tree::Toc(e) => e.iter_mut().map(|e| &mut e.text).collect(),
             Tree::Table(t) => t.rows.iter_mut().flatten().collect(),
             _ => Vec::new(),
         }
@@ -261,6 +275,7 @@ impl Tree {
                 | Tree::Cite(b, _)
                 | Tree::MetaDataBlock(b) => stack.push(*b),
                 Tree::Bibliography(r) => stack.extend(r.into_iter().map(|r| r.text)),
+                Tree::Toc(e) => stack.extend(e.into_iter().map(|e| e.text)),
                 Tree::Table(t) => stack.extend(t.rows.into_iter().flatten()),
                 Tree::Image(a, b, c) => {
                     stack.push(*a);
@@ -399,7 +414,7 @@ impl fmt::Display for Tree {
             Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
-            Tree::Table(_) | Tree::Bibliography(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
+            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::PageNumber(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
         }
     }
 }

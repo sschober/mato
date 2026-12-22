@@ -282,6 +282,13 @@ article { position: relative; z-index: 0; }
 .oldstyle-nums { font-variant-numeric: oldstyle-nums; }
 .smallcaps { font-variant-caps: small-caps; }
 
+/* the table of contents, its lower levels indented */
+.toc ul { list-style: none; padding-left: 0; }
+.toc a { text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+.toc-2 { margin-left: 1.5em; } .toc-3 { margin-left: 3em; } .toc-4 { margin-left: 4.5em; }
+.toc-5 { margin-left: 6em; } .toc-6 { margin-left: 7.5em; }
+
 /* the works cited: a hanging indent, or the numbers in it */
 .bibliography { list-style: none; padding-left: 0; }
 .bibliography li { padding-left: 2em; text-indent: -2em; }
@@ -568,6 +575,11 @@ hyphens: <code>[see below](#where-to-go)</code> leads to <code>## Where to go</c
 heading can also carry a name of its own, <code>## Where to go/where/</code>, for
 <code>[see below](#where)</code>. Links to the web work as in
 Markdown, <code>[Pikchr](https://pikchr.org/)</code>.
+</p>
+<p>In a longer text, <code>[page #](#name)</code> becomes the number of the page that
+heading is on, and the line <code>//toc</code> a table of contents: all the headings
+below it, with their pages. A web page has no page numbers; there the link
+names the heading.
 <h2 class="heading-2" id="citing">Citing</h2><span class="vspace"></span>
 </p>
 <p>Put the works you cite into a file <code>references.bib</code> next to your text;

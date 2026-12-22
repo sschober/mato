@@ -36,6 +36,8 @@ GitHub. For the page there is more:
 | `%A paragraph` | a large initial |
 | `{Small Caps}` | small capitals |
 | a code block in the language `pikchr` | a diagram |
+| `[page #](#name)` | the number of the page a heading is on |
+| `//toc` | a table of contents |
 | `[@knuth1981, p. 3]` | a citation, from a `.bib` file |
 | `//bibliography` | the list of works cited |
 
