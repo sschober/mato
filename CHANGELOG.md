@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.14.1
+
+- Code, a picture, a diagram or a quotation right below a heading has one blank line
+  above it, not two.
+
 ## 0.14.0
 
 - **Missing characters** come from another font of the system instead of being left

@@ -2024,13 +2024,19 @@ impl Renderer {
                     // line, as text does
                     let heading = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space)).and_then(|b| if let Block::Heading { level, .. } = b { Some(*level) } else { None });
                     let list = matches!(blocks.get(bi + 1), Some(Block::Para { item: Some(_), .. }));
-                    // and on a slide everything does; a table under a blank
-                    // line has that one (under a heading's rule a second,
-                    // or two rules would meet)
-                    let table = matches!(blocks.get(bi + 1), Some(Block::Table { .. })) && matches!(blocks[..bi].last(), Some(Block::Space));
+                    // and on a slide everything does; a table, code, a
+                    // picture or a quotation under a blank line has that one
+                    // (under a heading's rule a second, or a table's would
+                    // meet it)
+                    let own = matches!(blocks[..bi].last(), Some(Block::Space))
+                        && match blocks.get(bi + 1) {
+                            Some(Block::Para { quote, .. }) => *quote > 0,
+                            Some(b) => matches!(b, Block::Table { .. } | Block::Code { .. } | Block::Image(_)),
+                            None => false,
+                        };
                     if heading.is_some_and(|l| {
                         let hs = &s.headings[(l as usize).min(2)];
-                        list || hs.new_page || table && !hs.rule
+                        list || hs.new_page || own && !hs.rule
                     }) {
                         continue;
                     }
@@ -3790,6 +3796,21 @@ mod tests {
         let head = heads.iter().position(|&h| h == y("Head")).unwrap();
         let gap = heads.iter().copied().filter(|&h| h > heads[head]).min().unwrap() - heads[head];
         assert!(gap > line && gap < 2 * line, "{gap}");
+    }
+
+    #[test]
+    fn one_blank_line_below_a_heading() {
+        let Some(mut r) = diary() else { return };
+        let line = r.style.leading;
+        for (what, most) in [("Text here.", 2), ("```\nText here.\n```", 3), ("> Text here.", 2)] {
+            let d = prepared(&mut r, &format!("Before.\n\n### Head\n\n{what}\n"));
+            let gap = find(&d, "Texthere.").1 - find(&d, "Head").1;
+            assert!(gap > line && gap <= most * line + line / 5, "{what}: {gap}");
+        }
+        let d = prepared(&mut r, "Before.\n\n### Head\n\n```pikchr\nbox \"in\"\n```\n");
+        let top = d.pages[0].marks.iter().find_map(|m| if let Mark::Image { y, .. } = m { Some(*y) } else { None }).unwrap();
+        let gap = top - find(&d, "Head").1;
+        assert!(gap > line && gap < line * 5 / 2, "diagram: {gap}");
     }
 
     #[test]
