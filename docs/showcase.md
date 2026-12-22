@@ -403,3 +403,29 @@ box "Text" fit; arrow; box "mato" fit; arrow; box "PDF" fit
 ````
 
 <img src="../assets/showcase/21-numbered.png" alt="Numbered figures and tables, set by mato" width="397">
+
+## Index
+
+`#(term)` marks a term, and `//index` lists them all with their pages. What stands before a `=` is shown in the text, what follows it goes into the index, with `&gt;` for a term below another. A web page names the sections.
+
+```text
+# Setting a Page
+
+A paragraph is broken as a whole, so that no #(line) stands out
+for its wide #(spaces = word space). Where that needs it, a word is
+divided: #(hyphenation = line > hyphenation) follows the language.
+
+//pagebreak
+
+## Letters
+
+#(Ligatures = ligature) join letters that would collide. Small
+capitals#(= capitals > small) and old-style
+figures#(= figure > old-style) keep a #(line) calm.
+
+## Index
+
+//index
+```
+
+<img src="../assets/showcase/22-index.png" alt="Index, set by mato" width="397">

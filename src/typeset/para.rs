@@ -45,6 +45,8 @@ pub struct PGlyph {
     /// the text it stands for, where the font does not say: a glyph from
     /// another font than the document's
     pub text: Option<Rc<str>>,
+    /// the places with a name that are here
+    pub places: Option<Rc<[String]>>,
 }
 
 /// where a link leads
@@ -183,6 +185,7 @@ impl Fonts {
             strike: false,
             simple: false,
             text: None,
+            places: None,
         }
     }
 
@@ -235,6 +238,10 @@ pub struct ParaBuilder<'a> {
     pub link: Option<Rc<Link>>,
     /// the text pushed now is struck through
     pub strike: bool,
+    /// named places in `word`, each at a letter
+    places: Vec<(usize, String)>,
+    /// ... and those for the next letter
+    pub next_places: Vec<String>,
     /// explicit hyphenation points of the current word (char indices)
     explicit: Vec<usize>,
     /// words known to be words (lower case): the document's and a word
@@ -250,6 +257,12 @@ pub struct ParaBuilder<'a> {
     /// minimum letters before the first / after the last hyphenation
     /// point
     pub hyph_min: (usize, usize),
+}
+
+fn add_places(g: &mut PGlyph, more: Vec<String>) {
+    if !more.is_empty() {
+        g.places = Some(g.places.iter().flat_map(|p| p.iter().cloned()).chain(more).collect());
+    }
 }
 
 fn is_letter(c: &InChar) -> bool {
@@ -274,7 +287,7 @@ fn breaks_after(c: &InChar) -> bool {
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, strike: false, explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, strike: false, places: Vec::new(), next_places: Vec::new(), explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -282,8 +295,20 @@ impl<'a> ParaBuilder<'a> {
             self.explicit.push(self.word.len());
             return;
         }
+        self.places.extend(self.next_places.drain(..).map(|p| (self.word.len(), p)));
         self.word.push((c, st));
         self.word_color.push((self.color, self.link.clone(), self.strike));
+    }
+
+    /// a place with a name at the last letter; false: there is none
+    pub fn place(&mut self, name: &str) -> bool {
+        if let Some(at) = self.word.len().checked_sub(1) {
+            self.places.push((at, name.to_string()));
+            return true;
+        }
+        let Some(Item::G(g)) = self.items.last_mut() else { return false };
+        add_places(g, vec![name.to_string()]);
+        true
     }
 
     pub fn push_space(&mut self, st: Style) {
@@ -314,6 +339,11 @@ impl<'a> ParaBuilder<'a> {
         self.flush_word();
         while matches!(self.items.last(), Some(Item::Space(_))) {
             self.items.pop();
+        }
+        // no letter came after them
+        let left = std::mem::take(&mut self.next_places);
+        if let Some(Item::G(g)) = self.items.iter_mut().rfind(|i| matches!(i, Item::G(_))) {
+            add_places(g, left);
         }
         (self.items, self.warnings)
     }
@@ -445,6 +475,7 @@ impl<'a> ParaBuilder<'a> {
         self.drop_points_inside_ligatures(&mut points);
         let word = std::mem::take(&mut self.word);
         let colors = std::mem::take(&mut self.word_color);
+        let mut places = std::mem::take(&mut self.places);
         let mut prev: Option<PGlyph> = None;
         let mut i = 0;
         while i < word.len() {
@@ -505,6 +536,13 @@ impl<'a> ParaBuilder<'a> {
             match glyph {
                 Some(mut g) => {
                     (g.color, g.link, g.strike) = colors[i].clone();
+                    if !places.is_empty() {
+                        // (all of a ligature's letters, and any before that
+                        // had no glyph)
+                        let (here, later) = places.into_iter().partition(|(at, _)| *at < i + consumed);
+                        places = later;
+                        add_places(&mut g, Vec::into_iter(here).map(|(_, p)| p).collect());
+                    }
                     if self.tracking != 0 && i > 0 {
                         self.items.push(Item::Kern(self.tracking));
                         g.track = self.tracking;
@@ -1263,7 +1301,7 @@ mod tests {
     #[test]
     fn a_very_long_word() {
         use super::*;
-        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, text: None };
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, text: None, places: None };
         let mut items = Vec::new();
         for letters in [2, 5_000, 2, 2, 2, 2, 2, 2, 2, 2] {
             items.extend((0..letters).map(|_| Item::G(g.clone())));

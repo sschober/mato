@@ -106,7 +106,7 @@ fn contents(mut headings: Vec<TocEntry>, depth: u8) -> Tree {
 
 /// a heading's text as it stands in the table: its emphasis, but no notes,
 /// marks and links of its own
-fn entry(t: &Tree) -> Tree {
+pub fn entry(t: &Tree) -> Tree {
     let inner = |b: &Tree| Box::new(entry(b));
     match t {
         Tree::Cat(..) => {

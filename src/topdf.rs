@@ -7,6 +7,7 @@
 //! A `Job` touches no process-wide state: several may run at once on
 //! different threads.
 use std::fs;
+use std::path::PathBuf;
 
 use crate::config::Config;
 use crate::css::{self, Sheet};
@@ -30,6 +31,9 @@ pub struct Job {
     /// the typography debug view: None off, Some(false) on, Some(true)
     /// with kerns (`typeset::typo_from_env` reads MATO_DEBUG_TYPO)
     pub typo: Option<bool>,
+    /// the web page loads the Justif script for better lines; else it loads
+    /// nothing from elsewhere
+    pub justif: bool,
 }
 
 #[derive(Debug, Default)]
@@ -117,8 +121,8 @@ impl Job {
         Ok(result)
     }
 
-    /// the files the document is made of: its text, which is the first, and
-    /// those of the works it cites
+    /// the files the document is made of: its text, which is the first,
+    /// those of the works it cites, and its style sheets
     #[must_use]
     pub fn sources(&self) -> Vec<String> {
         let mut all = vec![self.input.clone()];
@@ -127,6 +131,14 @@ impl Job {
             all.extend(crate::process::bibliography::files(&mut tree, &self.input).into_iter().map(|p| p.to_string_lossy().into_owned()));
             tree.dispose();
         }
+        let sheets: Vec<PathBuf> = if !self.styles.is_empty() {
+            self.styles.iter().filter(|s| crate::styles::get(s).is_none()).map(PathBuf::from).collect()
+        } else if self.no_style {
+            Vec::new()
+        } else {
+            ["style.css", "preamble.mom"].iter().find_map(|n| crate::locate(&self.input, n)).into_iter().collect()
+        };
+        all.extend(css::files(sheets).into_iter().map(|p| p.to_string_lossy().into_owned()));
         all
     }
 
@@ -141,6 +153,7 @@ impl Job {
             config.german_quotes = setup.style.german_quotes;
             config.citations = setup.citations;
             config.skip_preamble = self.no_style;
+            config.justif = self.justif;
             if !self.styles.is_empty() {
                 let css: Result<Vec<String>, String> = self.styles.iter().map(|s| css::inline_imports(&Sheet::named(s)?)).collect();
                 config.css = Some(css?.join("\n"));

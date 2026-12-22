@@ -210,9 +210,10 @@ A line that starts with `//` is a command to the typesetter:
 | `//space N` | N lines of extra space (default 1); a negative N moves the text up |
 | `//keep N` | starts a new page unless N more lines fit on this one |
 | `//toc` | a table of contents, see [Contents and page numbers](#contents-and-page-numbers) |
+| `//index` | the index of marked terms, see [Index](#index) |
 | `//bibliography` | the list of works cited, see [Citations and bibliography](#citations-and-bibliography) |
 
-Any other command is left out, with a warning. HTML leaves all but the last two out, and
+Any other command is left out, with a warning. HTML leaves all but the last three out, and
 `mato fmt` keeps them. The names of versions before 0.3 (`.NEWPAGE`,
 `.SP`, `.ne` …) still work.
 
@@ -284,6 +285,40 @@ A `#` in a link to such a name is its number, on paper and on the web page:
 
 After the word for a page (page, p., Seite, S.) it is the number of the page.
 `mato lint` reports links to a name that does not exist, and names given twice.
+
+### Index
+
+```
+No #(line) stands out for its wide #(spaces = word space). Where it must, a
+word is divided: #(hyphenation = line > hyphenation) follows the language.
+Small capitals#(= capitals > small) keep it calm.
+
+## Index
+
+//index
+```
+
+`//index` is replaced by the list of the marked terms in the order of a
+dictionary, each with the pages it is on:
+
+| Source | in the text | in the index |
+|---|---|---|
+| `#(line)` | line | line, 3 |
+| `#(spaces = word space)` | spaces | word space, 3 |
+| `#(hyphenation = line > hyphenation)` | hyphenation | hyphenation, 3, indented below “line” |
+| `capitals#(= capitals > small)` | capitals | small, 3, indented below “capitals” |
+
+The `=` and the `>` have a space on both sides, or the bracket before them. A
+term can have emphasis. A mark that shows a word does not start within another:
+`C#(x)` is text.
+
+A page is listed once, and three or more in a row as 5–7. Every number is a link.
+A blank line separates the letters. Case is no difference, so a term at the
+start of a sentence is the same as elsewhere, and the index shows it in lower
+case if it is so anywhere. The index has no heading of its own, and there is one in a document;
+without it, the marks are only their text, and `mato lint` says so.
+
+A web page has no page numbers: the index names the sections the term is in.
 
 ### Citations and bibliography
 

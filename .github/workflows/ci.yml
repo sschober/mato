@@ -6,6 +6,11 @@ on:
   pull_request:
   # a release runs these tests first (release.yml)
   workflow_call:
+    inputs:
+      os:
+        description: the machines to test on, a JSON list
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +38,7 @@ jobs:
 
   # the bench sets pages and needs the fonts in mato's data directory
   pages:
+    if: ${{ !inputs.os || contains(inputs.os, 'ubuntu') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

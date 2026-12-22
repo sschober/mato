@@ -4,6 +4,19 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.16.0
+
+- An index: `#(term)` marks a term, `#(text = term > below it)` one under
+  another name or below another term, and `//index` lists them with their pages,
+  on a web page with their sections. See
+  [the syntax reference](docs/syntax.md#index).
+- `mato -w` and `mato html -w` also follow the style sheet and the sheets it
+  imports.
+- Web pages load nothing from elsewhere any more. The script that breaks the
+  lines of whole paragraphs comes from a public server; `mato html --justif`
+  asks for it.
+- The programs for Linux are published without waiting for those for the Mac.
+
 ## 0.15.2
 
 - The downloads contain the licences of the libraries in the program.

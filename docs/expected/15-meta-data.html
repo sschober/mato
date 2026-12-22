@@ -287,6 +287,14 @@ article { position: relative; z-index: 0; }
 .oldstyle-nums { font-variant-numeric: oldstyle-nums; }
 .smallcaps { font-variant-caps: small-caps; }
 
+/* the index, a little space between the letters */
+.index ul { list-style: none; padding-left: 0; columns: 16em; column-gap: 2em; }
+.index li { padding-left: 1.5em; text-indent: -1.5em; break-inside: avoid; }
+.index a { text-decoration: none; }
+.index a:hover { text-decoration: underline; }
+.index .index-letter { margin-top: 0.8em; }
+.index-2 { margin-left: 1.5em; } .index-3 { margin-left: 3em; }
+
 /* the table of contents, its lower levels indented */
 .toc ul { list-style: none; padding-left: 0; }
 .toc a { text-decoration: none; }
@@ -467,23 +475,6 @@ pre { font-size: 0.82em; }
 }
 
 </style>
-<script type="module">
-import { justify } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/index.js";
-import { hyphenateDe } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/hyphenate/de.js";
-document.fonts.ready.then(() => {
-  const floatRects = [...document.querySelectorAll("article .sidenote, article .left-label")]
-    .map((el) => el.getBoundingClientRect());
-  const besideFloat = (el) => {
-    const r = el.getBoundingClientRect();
-    return floatRects.some((f) => r.top < f.bottom && r.bottom > f.top);
-  };
-  const candidates = [...document.querySelectorAll("article p, article li, article blockquote")]
-    .filter((el) => !besideFloat(el));
-  justify(candidates, {
-    hyphenate: hyphenateDe,
-  });
-});
-</script>
 </head>
 <body>
 <header class="title-page"><p>A document with meta data</p><p>A. Writer</p></header>

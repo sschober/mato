@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 use syntax::Tree;
 
-use crate::process::{anchors, bibliography, canonicalize, chain, code_block, figures, image_converter, page_refs};
+use crate::process::{anchors, bibliography, canonicalize, chain, code_block, figures, image_converter, index, page_refs};
 
 pub mod bibtex;
 pub mod bincache;
@@ -82,12 +82,13 @@ pub fn read_input(source_file: &str) -> String {
 
 /// constructs what is considered by us to be a default chain:
 ///
-/// `code_block -> anchors -> figures -> page_refs -> bibliography -> canonicalize -> image_converter`
+/// `code_block -> index -> anchors -> figures -> page_refs -> bibliography -> canonicalize -> image_converter`
 ///
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
     m_trc!("constructing chain...");
-    let chain = chain::new(code_block::new(), anchors::new())
+    let chain = chain::new(code_block::new(), index::new())
+        .append(anchors::new())
         .append(figures::new(config))
         .append(page_refs::new(false))
         .append(bibliography::new(config, replace_numerals))
@@ -103,7 +104,8 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
 /// directory and SVG into PDF. A browser wants the path as
 /// written, relative to the page next to the source.
 pub fn create_html_chain(config: &Config, replace_numerals: bool) -> Chain<'static> {
-    chain::new(code_block::new(), anchors::new())
+    chain::new(code_block::new(), index::new())
+        .append(anchors::new())
         .append(figures::new(config))
         .append(page_refs::new(true))
         .append(bibliography::new(config, replace_numerals))

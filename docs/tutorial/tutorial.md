@@ -62,7 +62,7 @@ mato html hello.md > hello.html
 
 The first line makes `hello.pdf`, the second an HTML page. Both read the same text and know the same markup, with a
 few exceptions that the showcase lists. `mato -w hello.md` sets the file
-again whenever you save it.
+again whenever you save it or its style sheet.
 
 A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.

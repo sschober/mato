@@ -544,7 +544,7 @@ fn by_name(a: &Entry, b: &Entry) -> Ordering {
 }
 
 /// letters as in a dictionary: no case, no accents, no punctuation
-fn sorting(s: &str) -> String {
+pub fn sorting(s: &str) -> String {
     const PLAIN: [(&str, &str); 22] = [
         ("äàáâãåāăą", "a"), ("çćčĉċ", "c"), ("ďđð", "d"), ("èéêëēĕėęě", "e"), ("ĝğġģ", "g"), ("ĥħ", "h"), ("ìíîïĩīĭįı", "i"),
         ("ĵ", "j"), ("ķ", "k"), ("ĺļľł", "l"), ("ñńņňǹ", "n"), ("öòóôõøōŏő", "o"), ("ŕŗř", "r"), ("śŝşšș", "s"), ("ţťț", "t"),

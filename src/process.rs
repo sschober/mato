@@ -6,4 +6,5 @@ pub mod code_block;
 pub mod figures;
 pub mod identity;
 pub mod image_converter;
+pub mod index;
 pub mod page_refs;

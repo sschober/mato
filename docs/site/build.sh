@@ -26,12 +26,14 @@ mkdir -p "$out"
 # (NAME.lint) and the first page as a PNG, 2x for sharp screens: the bottom
 # margin with the page number cut off, then trimmed to what is set
 render() {
-    local b=$1 h style=()
+    local b=$1 h n=1 style=()
     # (lint goes by style.css, so it says nothing on a page with its own)
     if [ -f "$b.css" ]; then style=(--style "$b.css"); else "$mato" lint "$b.md" >"$b.lint" 2>&1 || true; fi
     timeout 60 "$mato" html --lang en "${style[@]}" "$b.md" -o "$b.html" 2>/dev/null
     timeout 60 "$mato" "${style[@]}" "$b.md" -o "$b.pdf" 2>/dev/null
-    pdftoppm -r 192 -f 1 -l 1 -singlefile -png "$b.pdf" "$b.page"
+    # (an index is at the end)
+    case $b in *-index) n=$(pdfinfo "$b.pdf" | sed -n 's/^Pages: *//p') ;; esac
+    pdftoppm -r 192 -f "$n" -l "$n" -singlefile -png "$b.pdf" "$b.page"
     h=$(magick identify -format %h "$b.page.png")
     magick "$b.page.png" -gravity south -chop "0x$((h * 8 / 100))" -trim +repage \
         -bordercolor white -border 32 "$b.png"

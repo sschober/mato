@@ -22,7 +22,7 @@ release](https://github.com/sschober/mato/releases/latest):
 | Linux, x86-64 | `mato-x86_64-unknown-linux-musl.tar.gz` |
 | Linux, ARM64 | `mato-aarch64-unknown-linux-musl.tar.gz` |
 
-In a terminal, here for a Mac with an Apple chip:
+Those for the Mac may follow a new version a little later. In a terminal, here for a Mac with an Apple chip:
 
 ```sh
 curl -LO https://github.com/sschober/mato/releases/latest/download/mato-aarch64-apple-darwin.tar.gz
@@ -46,7 +46,7 @@ mato hello.md
 
 The first line fetches the free fonts mato's styles use (with `curl` and
 `unzip`), the second writes `hello.pdf`. With `mato -w hello.md` the PDF follows
-every time you save.
+every time you save the text or its style sheet.
 
 ## Write
 
@@ -67,6 +67,8 @@ GitHub. For the page there is more:
 | `[figure #](#page)` | the number of a figure or table |
 | `[@knuth1981, p. 3]` | a citation, from a `.bib` file |
 | `//bibliography` | the list of works cited |
+| `#(line)`, `#(spaces = word space)` | a term for the index |
+| `//index` | the index, with page numbers |
 
 - All of this is on the [documentation pages](https://sschober.github.io/mato/), too.
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full

@@ -365,7 +365,7 @@ impl<'a> Parser<'a> {
 
     /// the text of a heading: its marks count, if it has any
     pub(super) fn heading_text(&mut self, text: &str, line: usize, col: usize) -> Tree {
-        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~']) {
+        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~']) || text.contains("#(") {
             self.sub(text, Part::Inline, line, col, 0)
         } else {
             lit(text)
@@ -928,6 +928,33 @@ impl<'a> Parser<'a> {
         self.written(Tree::Cite(Box::new(lit(sign).cat(rest)), raw.to_string()), start)
     }
 
+    /// `#(term)`, `#(text = term > below it)` or `#(= term)`, which shows
+    /// nothing and can follow a word
+    fn parse_index_mark(&mut self) -> Option<Tree> {
+        let start = self.current_position;
+        let hidden = self.slice(start + 2, self.input_len).trim_start().starts_with('=');
+        // `C#(x)`
+        let in_word = self.slice(0, start).chars().next_back().is_some_and(char::is_alphanumeric);
+        if in_word && !hidden || !self.guard_quoted(2, b')', "index mark '#('") {
+            return None;
+        }
+        let end = self.balanced_close(2)?;
+        let inner = self.slice(start + 2, end);
+        let alone = |i: &usize| (inner[..*i].is_empty() || inner[..*i].ends_with(char::is_whitespace)) && (inner[i + 1..].is_empty() || inner[i + 1..].starts_with(char::is_whitespace));
+        let (shown, term) = match inner.match_indices('=').map(|(i, _)| i).find(alone) {
+            Some(i) => (inner[..i].trim(), inner[i + 1..].trim()),
+            None => (inner.trim(), ""),
+        };
+        if shown.is_empty() && term.is_empty() {
+            return None;
+        }
+        let (line, col) = (self.current_line, self.current_col + 1);
+        let shown = self.sub(shown, Part::LinkText, line, col, 0);
+        let levels = term.split(" > ").map(str::trim).filter(|l| !l.is_empty()).map(|l| self.sub(l, Part::LinkText, line, col, 0)).collect();
+        self.go_to(end + 1);
+        Some(self.written(Tree::IndexMark(Box::new(shown), levels), start))
+    }
+
     /// whether running text from `start` ends here, before a bare address
     /// or a citation
     pub(super) fn at_url(&self, start: usize) -> bool {
@@ -1050,6 +1077,7 @@ impl<'a> Parser<'a> {
                 self.go_to(start + name + 2);
                 Some(self.written(Tree::EscapeLit(c.to_string()), start))
             }
+            b'#' if self.byte(1) == Some(b'(') => self.parse_index_mark(),
             // a note in the left margin
             b'<' if self.byte(1) == Some(b'(') => {
                 if link || !self.guard_quoted(2, b')', "margin note '<('") {

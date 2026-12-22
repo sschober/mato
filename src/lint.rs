@@ -2,7 +2,7 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Parser};
-use crate::process::{anchors, bibliography, figures, page_refs};
+use crate::process::{anchors, bibliography, figures, index, page_refs};
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
@@ -31,12 +31,13 @@ pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
 }
 
 /// citations of works that are not in the bibliography, what is wrong with
-/// that, and with a table of contents; `in_notes`: do the works stand in
+/// that, with a table of contents and an index; `in_notes`: do the works stand in
 /// notes?
 #[must_use]
 pub fn check_citations(tree: &mut Tree, text: &str, path: &str, in_notes: impl FnOnce() -> bool) -> Vec<Diagnostic> {
     let mut found = bibliography::check(tree, path, in_notes);
     found.extend(page_refs::check(tree));
+    found.extend(index::check(tree));
     found
         .into_iter()
         .map(|(at, message)| {
@@ -133,7 +134,7 @@ impl Walk {
             Tree::Document(b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
-            | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => self.walk(b, in_mark),
+            | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => self.walk(b, in_mark),
             Tree::Table(t) => t.rows.iter().flatten().for_each(|c| self.walk(c, in_mark)),
             Tree::Cat(..) => {
                 for p in t.cat_parts() {

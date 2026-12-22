@@ -5,9 +5,11 @@ use std::process::ExitCode;
 use mato::topdf::Job;
 use mato::watch;
 
-const USAGE: &str = "usage: mato html <file.md> [-o out.html] [-w] [--style NAME|file.css]... [--lang en|de]
+const USAGE: &str = "usage: mato html <file.md> [-o out.html] [-w] [--style NAME|file.css]... [--lang en|de] [--justif]
   the page goes to stdout, or into the file -o names; -w writes it again
-  whenever the document is saved (needs -o)";
+  whenever the document, its style sheet or its sources are saved (needs -o);
+  --justif lets the page load a script from cdn.jsdelivr.net that breaks the
+  lines of whole paragraphs, as the PDF has them";
 
 pub fn cli(args: &[String]) -> ExitCode {
     let mut job = Job::default();
@@ -22,6 +24,7 @@ pub fn cli(args: &[String]) -> ExitCode {
             "-o" => out = it.next().cloned(),
             "-w" | "--watch" => watch = true,
             "--no-style" => job.no_style = true,
+            "--justif" => job.justif = true,
             "--style" | "-s" => job.styles.extend(it.next().cloned()),
             "--lang" | "-l" => job.lang = it.next().cloned(),
             a if a.starts_with('-') => return usage(&format!("unknown option '{a}'")),

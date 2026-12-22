@@ -1,9 +1,9 @@
-# Programs to download. A tag such as v0.14.0 makes a release with them; its
+# Programs to download. A tag such as v0.16.0 makes a release with them; its
 # text is that version's part of CHANGELOG.md:
 #
-#   git tag v0.14.0 && git push origin v0.14.0
+#   git tag v0.16.0 && git push origin v0.16.0
 #
-# A push that changes this file builds the programs too, but publishes
+# A push that changes how they are made builds the programs too, but publishes
 # nothing.
 name: Release
 
@@ -12,7 +12,7 @@ on:
     branches: ['**']
     tags: ['v*']
     # (does not apply to tags)
-    paths: [.github/workflows/release.yml]
+    paths: [.github/workflows/release.yml, .github/workflows/programs.yml, .github/publish.sh, .github/third-party.py]
   workflow_dispatch:
 
 permissions:
@@ -32,80 +32,29 @@ jobs:
             exit 1
           fi
 
-  test:
+  # each system on its own: GitHub at times has no Mac free for hours, and the
+  # programs for Linux need not wait. "Re-run failed jobs" adds what is missing.
+  linux:
     needs: version
-    uses: ./.github/workflows/ci.yml
-
-  build:
-    needs: version
-    strategy:
-      # one that fails should not hide how the others do
-      fail-fast: false
-      matrix:
-        include:
-          # static: runs on every Linux, whatever its C library
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, native: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, native: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, native: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, native: false }
-    runs-on: ${{ matrix.os }}
-    env:
-      TARGET: ${{ matrix.target }}
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
-      CARGO_PROFILE_RELEASE_STRIP: symbols
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-      - name: C compiler for musl
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Build
-        run: cargo build --release --locked --bin mato --target "$TARGET"
-      - name: Pack
-        run: |
-          mkdir "mato-$TARGET"
-          cp "target/$TARGET/release/mato" LICENSE README.md CHANGELOG.md "mato-$TARGET"
-          python3 .github/third-party.py "$TARGET" >"mato-$TARGET/THIRD-PARTY-LICENSES.txt"
-          tar -czf "mato-$TARGET.tar.gz" "mato-$TARGET"
-          file "mato-$TARGET/mato"
-      # what a reader of the README does: unpack, get the fonts, set a page
-      - name: The packed program sets a page
-        if: matrix.native
-        run: |
-          mkdir try && tar -xzf "mato-$TARGET.tar.gz" -C try --strip-components 1
-          ./try/mato --version
-          ./try/mato fonts install
-          ./try/mato docs/site/hero/tomato.md -o try/tomato.pdf
-          test "$(head -c 5 try/tomato.pdf)" = %PDF-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: mato-${{ matrix.target }}
-          path: mato-${{ matrix.target }}.tar.gz
-          if-no-files-found: error
-
-  publish:
-    if: github.ref_type == 'tag'
-    needs: [test, build]
-    runs-on: ubuntu-latest
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          .github/release-notes.sh "${GITHUB_REF_NAME#v}" >notes.md
-          cd dist
-          sha256sum -- *.tar.gz >SHA256SUMS
-          cat SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "mato ${GITHUB_REF_NAME#v}" --notes-file ../notes.md -- *.tar.gz SHA256SUMS
+    uses: ./.github/workflows/programs.yml
+    with:
+      system: linux
+      tests: '["ubuntu-latest"]'
+      # static: runs on every Linux, whatever its C library
+      targets: |
+        [{ "target": "x86_64-unknown-linux-musl", "os": "ubuntu-latest", "native": true },
+         { "target": "aarch64-unknown-linux-musl", "os": "ubuntu-24.04-arm", "native": true }]
+
+  mac:
+    needs: version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/programs.yml
+    with:
+      system: mac
+      tests: '["macos-latest"]'
+      targets: |
+        [{ "target": "aarch64-apple-darwin", "os": "macos-latest", "native": true },
+         { "target": "x86_64-apple-darwin", "os": "macos-latest", "native": false }]

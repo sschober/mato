@@ -17,6 +17,8 @@ pub struct Config {
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
     pub citations: Citations,
+    /// a web page loads the Justif script from a public server
+    pub justif: bool,
 }
 
 /// how works are cited, `--citations` in a style sheet
@@ -52,6 +54,7 @@ impl Config {
             skip_preamble: false,
             css: None,
             citations: Citations::AuthorYear,
+            justif: false,
         }
     }
 

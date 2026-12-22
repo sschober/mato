@@ -99,6 +99,13 @@ pub enum Tree {
     Figure(Box<Figure>),
     /// the table of contents, for `//toc`
     Toc(Vec<TocEntry>),
+    /// `#(text = term > below it)`: a term for the index, with the text as
+    /// it is; without levels the text is the term
+    IndexMark(Box<Tree>, Vec<Tree>),
+    /// a place with a name, which takes no space
+    Place(String),
+    /// for `//index`
+    Index(Vec<IndexEntry>),
     /// a tree and how it was written, where that is not what `mato fmt`
     /// would write for it; [`Tree::resolve`] leaves only the tree
     Source(Box<Tree>, String),
@@ -124,6 +131,26 @@ pub struct TocEntry {
     /// from 0
     pub level: u8,
     pub text: Tree,
+}
+
+/// a term in the index
+#[derive(Debug)]
+pub struct IndexEntry {
+    /// from 0
+    pub level: u8,
+    pub text: Tree,
+    /// in the order of the text
+    pub places: Vec<IndexPlace>,
+    /// it starts with another letter than the one before
+    pub new_letter: bool,
+}
+
+#[derive(Debug)]
+pub struct IndexPlace {
+    /// a `Tree::Place`
+    pub anchor: String,
+    /// the heading it is under
+    pub section: Option<String>,
 }
 
 /// a work in the list of those cited
@@ -218,7 +245,8 @@ impl Tree {
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
             | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
-            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => vec![b],
+            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => vec![b],
+            Tree::Index(e) => e.iter_mut().map(|e| &mut e.text).collect(),
             Tree::Bibliography(r) => r.iter_mut().map(|r| &mut r.text).collect(),
             Tree::Toc(e) => e.iter_mut().map(|e| &mut e.text).collect(),
             Tree::Figure(f) => vec![&mut f.body, &mut f.caption],
@@ -292,6 +320,11 @@ impl Tree {
                 | Tree::MetaDataBlock(b) => stack.push(*b),
                 Tree::Bibliography(r) => stack.extend(r.into_iter().map(|r| r.text)),
                 Tree::Toc(e) => stack.extend(e.into_iter().map(|e| e.text)),
+                Tree::Index(e) => stack.extend(e.into_iter().map(|e| e.text)),
+                Tree::IndexMark(b, levels) => {
+                    stack.push(*b);
+                    stack.extend(levels);
+                }
                 Tree::Figure(f) => stack.extend([f.body, f.caption]),
                 Tree::Table(t) => stack.extend(t.rows.into_iter().flatten()),
                 Tree::Image(a, b, c) => {
@@ -427,11 +460,11 @@ impl fmt::Display for Tree {
             Tree::EmDash => write!(f, "{} [label=\"---\"]", address_of(self)),
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
-            Tree::Source(t, _) | Tree::Cite(t, _) => t.fmt(f),
+            Tree::Source(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) => t.fmt(f),
             Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
-            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
+            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Index(_) | Tree::Place(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
         }
     }
 }

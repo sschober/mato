@@ -39,6 +39,7 @@ SNIPPETS = {
     "19-source-notes": ("Sources in notes", "With <code>--citations: footnotes</code> in the style sheet the works cited stand at the foot of the page, with <code>margin-notes</code> beside the text. The first note on a work names it in full."),
     "20-contents": ("Contents and page numbers", "<code>//toc</code> lists the headings below it with their pages, and a <code>#</code> in a link to a heading becomes its page number. A web page names the heading instead."),
     "21-numbered": ("Numbered figures and tables", "A <code>/name/</code> at the end of a caption gives a figure or table its number, and a <code>#</code> in a link to it becomes that number. The caption of a table or diagram is a paragraph below it that starts with a colon."),
+    "22-index": ("Index", "<code>#(term)</code> marks a term, and <code>//index</code> lists them all with their pages. What stands before a <code>=</code> is shown in the text, what follows it goes into the index, with <code>&gt;</code> for a term below another. A web page names the sections."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and mato says where. The parser goes on with the rest."),
 }
 
@@ -241,12 +242,10 @@ def showcase(work, out):
 
 
 def own(path):
-    """mato's web pages load a script for better lines from another server;
-    the pages published here ask nobody else, for their readers' privacy"""
-    text = re.sub(r'<script type="module">.*?</script>\n?', "", path.read_text(), flags=re.S)
+    """a page published here asks no other server, for its readers' privacy"""
+    text = path.read_text()
     other = re.search(r"""<(?:script|img|iframe|link)\b[^>]*(?:src|href)="(?:https?:)?//[^>]*|\bfrom\s*"https?:[^"]*|url\(['"]?(?:https?:)?//[^)]*""", text)
     assert not other, f"{path.name} loads {other.group(0)}"
-    path.write_text(text)
 
 
 def tutorial(work, out):

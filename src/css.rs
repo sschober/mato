@@ -1050,6 +1050,28 @@ fn page_size(v: &str) -> Option<(i32, i32)> {
     }
 }
 
+/// the files of style sheets: `sheets` and all they import, also those that
+/// are not there (yet)
+pub fn files(sheets: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut all = sheets;
+    let mut next = 0;
+    while next < all.len() {
+        let sheet = Sheet::file(&all[next]);
+        next += 1;
+        let Ok(sheet) = sheet else { continue };
+        for rest in strip_comments(&sheet.text).split("@import").skip(1) {
+            let name = import_name(rest.split(';').next().unwrap_or(rest));
+            let file = sheet.dir.join(name);
+            // (`sub/../a.css` is `a.css`)
+            let file = file.canonicalize().unwrap_or(file);
+            if crate::styles::get(name).is_none() && !all.iter().any(|f| *f == file || f.canonicalize().is_ok_and(|f| f == file)) {
+                all.push(file);
+            }
+        }
+    }
+    all
+}
+
 /// a sheet's text with every `@import` replaced by what it names, for the
 /// HTML page (a browser does not know mato's styles)
 pub fn inline_imports(sheet: &Sheet) -> Result<String, String> {
@@ -1355,5 +1377,23 @@ mod tests {
         for broken in ["body {", "body { font", "}", "{", "body { font: }", "@media print {", "a { color: var(--x }", "/*", "\"", "p { margin: 1 2 3 4 5 }"] {
             one(broken);
         }
+    }
+
+    #[test]
+    fn the_files_of_a_sheet_are_those_it_imports_too() {
+        let dir = std::env::temp_dir().join(format!("mato-css-files-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let at = |n: &str| dir.join(n);
+        std::fs::write(at("a.css"), "/* @import \"no.css\"; */ @import \"modern\"; @import \"sub/b.css\";\n@import url(gone.css); p { }").unwrap();
+        // (round in circles)
+        std::fs::write(at("sub/b.css"), "@import '../a.css'; @import 'c.css';").unwrap();
+        std::fs::write(at("sub/c.css"), "p { }").unwrap();
+        let found = files(vec![at("a.css")]);
+        for f in ["a.css", "sub/b.css", "sub/c.css", "gone.css"] {
+            assert!(found.contains(&at(f)), "{f}: {found:?}");
+        }
+        assert_eq!(found.len(), 4, "{found:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,0 +1,92 @@
+# The programs for one system, called by release.yml: tests there, builds, and
+# for a tag puts them into its release.
+name: Programs
+
+on:
+  workflow_call:
+    inputs:
+      system:
+        description: linux or mac, for the names of files
+        type: string
+        required: true
+      tests:
+        description: the machines to test on, a JSON list
+        type: string
+        required: true
+      targets:
+        description: what to build, a JSON list of target, os and native
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+    with:
+      os: ${{ inputs.tests }}
+
+  build:
+    strategy:
+      # one that fails should not hide how the others do
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.targets) }}
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --locked --bin mato --target "$TARGET"
+      - name: Pack
+        run: |
+          mkdir "mato-$TARGET"
+          cp "target/$TARGET/release/mato" LICENSE README.md CHANGELOG.md "mato-$TARGET"
+          python3 .github/third-party.py "$TARGET" >"mato-$TARGET/THIRD-PARTY-LICENSES.txt"
+          tar -czf "mato-$TARGET.tar.gz" "mato-$TARGET"
+          file "mato-$TARGET/mato"
+      # what a reader of the README does: unpack, get the fonts, set a page
+      - name: The packed program sets a page
+        if: matrix.native
+        run: |
+          mkdir try && tar -xzf "mato-$TARGET.tar.gz" -C try --strip-components 1
+          ./try/mato --version
+          ./try/mato fonts install
+          ./try/mato docs/site/hero/tomato.md -o try/tomato.pdf
+          test "$(head -c 5 try/tomato.pdf)" = %PDF-
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.system }}-${{ matrix.target }}
+          path: mato-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: ${{ inputs.system }}-*
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/publish.sh "$GITHUB_REF_NAME" "${{ inputs.system }}" dist

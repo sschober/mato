@@ -136,7 +136,7 @@ fn push_plain(t: &Tree, out: &mut String) {
             None => push_plain(b, out),
         },
         Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Strike(b) | Tree::Quote(b)
-        | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) => push_plain(b, out),
+        | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) | Tree::IndexMark(b, _) => push_plain(b, out),
         Tree::EnDash => out.push_str("--"),
         Tree::EmDash => out.push_str("---"),
         _ => {}

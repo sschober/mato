@@ -464,8 +464,8 @@ struct ListItem {
     text_x: i32,
     bullet_x: i32,
     bullet: Bullet,
-    /// its first line starts at the margin
-    hangs: bool,
+    /// where its first line starts, if not at `text_x`
+    first_x: Option<i32>,
     /// a place links lead to
     name: Option<String>,
     /// a table of contents' page number, at the end of its last line
@@ -543,7 +543,8 @@ pub struct Renderer {
     /// ~/.local/share/mato/words.txt), lower case: a compound's joints
     lexicon: std::collections::HashSet<String>,
     /// the page of every named place, as the last pass set them, where
-    /// the document prints page numbers (`Tree::PageNumber`, `Tree::Toc`)
+    /// the document prints page numbers (`Tree::PageNumber`, `Tree::Toc`,
+    /// `Tree::Index`)
     page_of: std::collections::HashMap<String, usize>,
     pub warnings: Vec<String>,
 }
@@ -611,6 +612,8 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => stack.push(b),
             Tree::Bibliography(r) => stack.extend(r.iter().map(|r| &r.text)),
             Tree::Toc(e) => stack.extend(e.iter().map(|e| &e.text)),
+            Tree::Index(e) => stack.extend(e.iter().map(|e| &e.text)),
+            Tree::IndexMark(b, _) => stack.push(b),
             Tree::Figure(f) => stack.extend([&f.caption, &f.body]),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
@@ -630,7 +633,7 @@ fn prints_page_numbers(t: &Tree) -> bool {
     let mut stack = vec![t];
     while let Some(t) = stack.pop() {
         match t {
-            Tree::PageNumber(_) | Tree::Toc(_) => return true,
+            Tree::PageNumber(_) | Tree::Toc(_) | Tree::Index(_) => return true,
             Tree::Document(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::Quote(b)
             | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
@@ -847,6 +850,8 @@ struct Collector<'a> {
     color: Option<Rgb>,
     /// the link around the text being collected
     link: Option<Rc<Link>>,
+    /// named places before the next letter
+    places: Vec<String>,
     /// the meta data block's keys and values
     meta: Vec<(String, String)>,
     /// the paragraph being collected is a list item
@@ -893,6 +898,7 @@ impl<'a> Collector<'a> {
             warnings: Vec::new(),
             color: None,
             link: None,
+            places: Vec::new(),
             meta: Vec::new(),
             item: None,
             in_item: None,
@@ -919,6 +925,7 @@ impl<'a> Collector<'a> {
         let (items, w) = sub.cur.take().map(|b| b.finish()).unwrap_or_default();
         self.warnings.extend(w);
         self.warnings.extend(sub.warnings);
+        self.places.append(&mut sub.places);
         items
     }
 
@@ -965,7 +972,7 @@ impl<'a> Collector<'a> {
             _ => {
                 // the hyphenation already treats umlauts as letters
                 if name != ".hcode" {
-                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep, toc, bibliography), left out"));
+                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep, toc, index, bibliography), left out"));
                 }
                 // a command between two paragraphs is a blank line
                 if was_para_break {
@@ -1169,12 +1176,14 @@ impl<'a> Collector<'a> {
         b.color = color;
         b.link = link;
         b.strike = strike;
+        b.next_places.append(&mut self.places);
         b
     }
 
     fn end_para(&mut self) {
-        if let Some(b) = self.cur.take() {
+        if let Some(mut b) = self.cur.take() {
             if b.is_empty() {
+                self.places.append(&mut b.next_places);
                 return;
             }
             let (items, w) = b.finish();
@@ -1295,6 +1304,13 @@ impl<'a> Collector<'a> {
         if let Tree::Figure(f) = t {
             return self.figure(f, face, size);
         }
+        // (nothing to see, so nothing around it changes)
+        if let Tree::Place(name) = t {
+            if !self.cur.as_mut().is_some_and(|b| b.place(name)) {
+                self.places.push(name.clone());
+            }
+            return;
+        }
         if !matches!(t, Tree::Cat(..) | Tree::LineBreak() | Tree::Empty() | Tree::RightSidenote(_) | Tree::Literal(_)) {
             self.after_note = false;
         }
@@ -1413,6 +1429,7 @@ impl<'a> Collector<'a> {
                 sub.walk(b, hface, hsize);
                 let items = sub.cur.take().map(|b| b.finish().0).unwrap_or_default();
                 self.warnings.extend(sub.warnings);
+                self.places.append(&mut sub.places);
                 let mut chars = Vec::new();
                 plain(b, &mut chars, &mut None);
                 self.blocks.push(Block::Heading { level: *level, items, title: plain_text(&chars, self.r.style.german_quotes), name: _name.clone() });
@@ -1596,7 +1613,7 @@ impl<'a> Collector<'a> {
                     let st = self.style(face, size);
                     self.builder().push_space(st);
                 } else if self.cur.as_ref().is_some_and(|b| !b.is_empty()) {
-                    let item = self.item.clone().map(|i| ListItem { bullet: Bullet::None, hangs: false, name: None, ..i });
+                    let item = self.item.clone().map(|i| ListItem { bullet: Bullet::None, first_x: None, name: None, ..i });
                     self.end_para();
                     self.item = item;
                     self.joined = true;
@@ -1616,7 +1633,34 @@ impl<'a> Collector<'a> {
                     i.bullet = Bullet::Box(*done);
                 }
             }
-            Tree::Source(b, _) | Tree::Cite(b, _) => self.walk(b, face, size),
+            Tree::Source(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => self.walk(b, face, size),
+            Tree::Index(entries) => {
+                self.end_para();
+                if was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                for e in entries {
+                    if e.new_letter {
+                        self.blocks.push(Block::Blank);
+                    }
+                    let first = i32::from(e.level) * LIST_SHIFT;
+                    self.item = Some(ListItem { text_x: first + 2 * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, first_x: Some(first), name: None, page: None });
+                    self.walk(&e.text, face, size);
+                    for (pages, anchor) in self.r.page_list(&e.places) {
+                        self.text(", ", face, size);
+                        // (in the text's color, as in a table of contents)
+                        let outer = self.link.replace(Rc::new(Link::Anchor(anchor)));
+                        let st = self.style(face, size);
+                        for c in pages.chars() {
+                            self.builder().push_char(InChar::Char(c), st);
+                        }
+                        self.link = outer;
+                    }
+                    self.end_para();
+                    self.item = None;
+                }
+                self.after_block();
+            }
             Tree::PageNumber(name) => {
                 let n = self.r.page_number(name);
                 self.text(&n, face, size);
@@ -1634,7 +1678,7 @@ impl<'a> Collector<'a> {
                         l.glyphs.iter_mut().for_each(|(_, g)| g.link = Some(link.clone()));
                         l
                     });
-                    self.item = Some(ListItem { text_x: i32::from(e.level) * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, hangs: false, name: None, page });
+                    self.item = Some(ListItem { text_x: i32::from(e.level) * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, first_x: None, name: None, page });
                     // (in the text's color: a page of links is no text)
                     let outer = self.link.replace(link);
                     self.walk(&e.text, face, size);
@@ -1661,8 +1705,8 @@ impl<'a> Collector<'a> {
                 let text_x = width.map_or(size * 3 / 2, |w| w + space);
                 for (w, label) in works.iter().zip(labels) {
                     let bullet_x = label.as_ref().map_or(0, |l| text_x - space - l.width);
-                    let hangs = label.is_none();
-                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), hangs, name: Some(w.anchor.clone()), page: None });
+                    let first_x = label.is_none().then_some(0);
+                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), first_x, name: Some(w.anchor.clone()), page: None });
                     self.walk(&w.text, face, size);
                     self.end_para();
                 }
@@ -1690,8 +1734,8 @@ impl<'a> Collector<'a> {
                     return;
                 };
                 let bullet_x = text_x - space - line.width;
-                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), hangs: false, name: None, page: None });
-                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, hangs: false, name: None, page: None });
+                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), first_x: None, name: None, page: None });
+                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, first_x: None, name: None, page: None });
                 if matches!(**b, Tree::Empty()) {
                     // the bullet alone
                     self.text("\u{a0}", face, size);
@@ -2195,8 +2239,10 @@ impl Renderer {
                     let (first, dc_lines) = match dropcap {
                         Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT + inset), dc.lines),
                         None if *indent => ((1, s.para_indent + inset), 0),
-                        None if item.as_ref().is_some_and(|i| i.hangs) => ((1, inset), 0),
-                        None => ((0, shift), 0),
+                        None => match item.as_ref().and_then(|i| i.first_x) {
+                            Some(x) => ((1, x + inset), 0),
+                            None => ((0, shift), 0),
+                        },
                     };
                     breaker.trailing = items
                         .iter()
@@ -2731,6 +2777,17 @@ impl Renderer {
         p.page().push(self.bar(x0, y, total, PT * 4 / 5));
     }
 
+    /// a destination a line above every named place in the text
+    fn named_places(&self, marks: &mut Vec<Mark>) {
+        let mut out = Vec::new();
+        for m in marks.iter() {
+            let Mark::Line { y, line, .. } = m else { continue };
+            let names = line.glyphs.iter().filter_map(|(_, g)| g.places.as_ref()).flat_map(|p| p.iter());
+            out.extend(names.map(|n| Mark::Bookmark { y: y - self.style.leading, name: n.clone(), title: String::new(), level: 0 }));
+        }
+        marks.append(&mut out);
+    }
+
     /// the lines through struck text
     fn strikes(&self, marks: &mut Vec<Mark>) {
         let mut out = Vec::new();
@@ -2773,6 +2830,25 @@ impl Renderer {
     /// the page a place is on, as far as it is known
     fn page_number(&self, name: &str) -> String {
         self.page_of.get(name).copied().unwrap_or(0).to_string()
+    }
+
+    /// the pages of an index entry, each once, three or more in a row as
+    /// "5–7", and where they lead
+    fn page_list(&self, places: &[crate::syntax::IndexPlace]) -> Vec<(String, String)> {
+        // (none are known in the first pass)
+        let mut pages: Vec<(usize, &str)> = places.iter().filter_map(|p| Some((*self.page_of.get(&p.anchor)?, p.anchor.as_str()))).collect();
+        pages.sort_by_key(|p| p.0);
+        pages.dedup_by_key(|p| p.0);
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < pages.len() {
+            let (page, anchor) = pages[i];
+            let run = pages[i..].iter().enumerate().take_while(|(k, p)| p.0 == page + k).count();
+            let (text, n) = if run > 2 { (format!("{page}\u{2013}{}", page + run - 1), run) } else { (page.to_string(), 1) };
+            out.push((text, anchor.to_string()));
+            i += n;
+        }
+        out
     }
 
     fn plain_line(&self, text: &[InChar], st: Style) -> Option<Line> {
@@ -2962,6 +3038,7 @@ impl Renderer {
             .enumerate()
             .map(|(pn, mut marks)| {
                 self.strikes(&mut marks);
+                self.named_places(&mut marks);
                 let overlay = typo.as_ref().map(|t| t.draw(&marks)).unwrap_or_default();
                 let s = &self.style;
                 if !bare.contains(&pn) {
@@ -3673,7 +3750,7 @@ mod tests {
             assert_eq!((page, y), (1, s.grid(line)), "{c}");
         }
         r.typeset(&doc(".ft B"));
-        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, toc, bibliography), left out"]);
+        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, toc, index, bibliography), left out"]);
     }
 
     #[test]
@@ -3708,7 +3785,7 @@ mod tests {
     /// a document as `mato` prepares it, set
     fn prepared(r: &mut Renderer, text: &str) -> Document {
         let mut t = crate::parser::Parser::parse(text).resolve();
-        for p in [&mut crate::process::code_block::new(), &mut crate::process::anchors::new(), &mut crate::process::figures::new(&crate::config::Config::default()), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
+        for p in [&mut crate::process::code_block::new(), &mut crate::process::index::new(), &mut crate::process::anchors::new(), &mut crate::process::figures::new(&crate::config::Config::default()), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
             t = p.process(t);
         }
         r.typeset(&t)
@@ -3753,6 +3830,44 @@ mod tests {
             let want = format!("Part{i} {}", page(&format!("part-{i}")));
             assert!(all.contains(&want), "no {want:?} in {all:?}");
         }
+    }
+
+    #[test]
+    fn an_index_has_the_pages_of_its_terms() {
+        let Some(mut r) = diary() else { return };
+        let mut text = String::new();
+        // on pages 1, 3 to 5 and 7; in a word, a note, a heading, a ligature
+        for (page, body) in ["#(= Satz)Der #(Satz) x", "leer", "auf#(= Satz) x", "x^(Im #(Satz).)", "## Vom #(Satz)\n\nx", "leer", "| a |\n|---|\n| #(= Satz) b |", "#(Stoff) #(= Stoff > fein)"].iter().enumerate() {
+            text += &format!("{body}\n\nSeite {page}\n\n//pagebreak\n\n");
+        }
+        let d = prepared(&mut r, &(text + "//index\n"));
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        let lines = lines_of(&d, d.pages.len() - 1);
+        for want in ["Satz,1,3\u{2013}5,7", "Stoff,8", "fein,8"] {
+            assert!(lines.iter().any(|l| l == want), "no {want:?} in {lines:?}");
+        }
+        let (_, _, stoff, _) = find(&d, "Stoff,");
+        let (_, _, fein, _) = find(&d, "fein,");
+        assert_eq!(fein - stoff, LIST_SHIFT);
+    }
+
+    /// a mark for the index must not move a letter
+    #[test]
+    fn a_marked_word_is_set_like_any_other() {
+        let Some(mut r) = diary() else { return };
+        let mut lines = |text: &str| {
+            let d = prepared(&mut r, text);
+            let mut out = Vec::new();
+            for m in &d.pages[0].marks {
+                if let Mark::Line { y, x, line, .. } = m {
+                    out.extend(line.glyphs.iter().map(|(gx, g)| (*y, x + line.x0 + gx, g.glyph)));
+                }
+            }
+            out
+        };
+        let plain = "# Vom Stoff\n\nEine Schifffahrt \u{201e}auf\u{201c} dem Fluss, die so lange dauert, dass die Zeile dafür nicht ausreicht. AVA. Ja\n\nUnd Ende\n";
+        let marked = "# Vom #(Stoff)\n\n#(= a)Eine #(Schifffahrt) \u{201e}#(auf)\u{201c} dem #(Fluss), die so #(= b) lange dauert, dass die Zeile da#(= c)für nicht ausreicht. AV#(= d)A. Ja#(= e)\n\nUnd #(Ende)\n\n//pagebreak\n\n//index\n";
+        assert_eq!(lines(plain), lines(marked));
     }
 
     #[test]

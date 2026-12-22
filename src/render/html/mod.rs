@@ -14,6 +14,9 @@ use crate::{css, escapes, locate, Render, Tree};
 
 const DEFAULT_CSS: &str = include_str!("default.css");
 
+/// What `mato html --justif` adds; without it a page loads nothing from
+/// anywhere, and the browser justifies.
+///
 /// Justif (https://justif.lyall.co) -- Knuth-Plass justification and
 /// hanging punctuation for the web, from the same author as the reference
 /// site used when building the PDF side's own K-P optical margin
@@ -415,6 +418,26 @@ impl Renderer<'_> {
             Tree::HardBreak => "<br>\n".to_string(),
             Tree::Strike(b) => format!("<del>{}</del>", self.render_inner(*b)),
             Tree::Source(b, _) | Tree::Cite(b, _) => self.render_inner(*b),
+            Tree::IndexMark(b, _) => self.render_inner(*b),
+            Tree::Place(name) => format!("<span id=\"{}\"></span>", escape_attr(&name)),
+            Tree::Index(entries) => {
+                let mut out = String::from("<nav class=\"index\"><ul>");
+                for e in entries {
+                    let letter = if e.new_letter { " index-letter" } else { "" };
+                    let _ = write!(out, "<li class=\"index-{}{letter}\">{}", e.level + 1, self.render_inner(e.text));
+                    // a section once, and where there is none a number
+                    let mut seen: Vec<String> = Vec::new();
+                    for (i, p) in e.places.into_iter().enumerate() {
+                        let name = p.section.unwrap_or_else(|| (i + 1).to_string());
+                        if !seen.contains(&name) {
+                            let _ = write!(out, ", <a href=\"#{}\">{}</a>", escape_attr(&p.anchor), escape_html(&name));
+                            seen.push(name);
+                        }
+                    }
+                    out.push_str("</li>");
+                }
+                out + "</ul></nav>"
+            }
             // (there are none: `page_refs` names the heading)
             Tree::PageNumber(_) => String::new(),
             Tree::Toc(entries) => {
@@ -795,9 +818,10 @@ impl Renderer<'_> {
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
              <title>{title}</title>\n<style>\n{DEFAULT_CSS}\n</style>\n\
              <style>\n{preamble_css}\n</style>\n\
-             {JUSTIF_SCRIPT}\n</head>\n<body>\n{title_page}<article>\n{article_body}\n{footnotes_html}\n\
+             {script}</head>\n<body>\n{title_page}<article>\n{article_body}\n{footnotes_html}\n\
              </article>\n</body>\n</html>\n",
             title = escape_html(&title),
+            script = if self.config.justif { format!("{JUSTIF_SCRIPT}\n") } else { String::new() },
         )
     }
 }
