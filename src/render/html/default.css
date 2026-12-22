@@ -162,6 +162,11 @@ caption { caption-side: top; margin-bottom: 0.4em; }
    still visually distinct from body text (indented, muted, italic),
    just not fighting the viewport for space it doesn't have. */
 @media (max-width: 1100px) {
+  /* no room beside the column yet: within it, the text runs around it.
+     (Only the margin, so a style with room for its notes can say so.) */
+  .sidenote { margin-right: 0; }
+}
+@media (max-width: 700px) {
   .sidenote {
     float: none; clear: both; width: auto; display: block;
     margin: 1em 0; padding-left: 1em;
@@ -182,6 +187,9 @@ caption { caption-side: top; margin-bottom: 0.4em; }
 /* Same reasoning as .sidenote's own mobile fallback just above --
    no spare gutter width on a narrow phone viewport to bleed into. */
 @media (max-width: 1100px) {
+  .left-label { margin-left: 0; }
+}
+@media (max-width: 700px) {
   .left-label {
     float: none; clear: both; width: auto; display: block;
     text-align: left; margin: 1em 0 0.3em; font-style: italic;

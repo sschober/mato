@@ -59,7 +59,7 @@ pub fn cli(args: &[String]) -> ExitCode {
         if let Err(e) = run() {
             eprintln!("mato: {e}");
         }
-        if let Err(e) = kqueue.wait_for_write_on_file_name(&job.input) {
+        if let Err(e) = kqueue.wait_for_write_on_files(&job.sources()) {
             eprintln!("mato: {e}");
             return ExitCode::FAILURE;
         }

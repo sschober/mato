@@ -117,6 +117,19 @@ impl Job {
         Ok(result)
     }
 
+    /// the files the document is made of: its text, which is the first, and
+    /// those of the works it cites
+    #[must_use]
+    pub fn sources(&self) -> Vec<String> {
+        let mut all = vec![self.input.clone()];
+        if let Ok(text) = self.text() {
+            let mut tree = crate::parser::Parser::parse(&text);
+            all.extend(crate::process::bibliography::files(&mut tree, &self.input).into_iter().map(|p| p.to_string_lossy().into_owned()));
+            tree.dispose();
+        }
+        all
+    }
+
     /// the document as a web page, with the style sheet next to it; in the
     /// language of its style unless `lang` says another
     pub fn html(&self) -> Result<String, String> {

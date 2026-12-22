@@ -13,6 +13,10 @@ mod imp {
 
     pub const NOTE_DELETE: u32 = 0x0000_0001;
     pub const NOTE_WRITE: u32 = 0x0000_0002;
+    pub const NOTE_RENAME: u32 = 0x0000_0020;
+
+    /// a file nothing has happened to for so long is complete
+    const SETTLED: Timespec = Timespec { tv_sec: 0, v_nsec: 20_000_000 };
 
     #[derive(Debug)]
     #[repr(C)]
@@ -44,8 +48,8 @@ mod imp {
                 // some editors do not write to a file directly,
                 // but create a new file and rename that to the
                 // old file, which then results in a DELETE on
-                // that
-                fflags: NOTE_DELETE | NOTE_WRITE,
+                // that, or rename the old one and write a new one
+                fflags: NOTE_DELETE | NOTE_WRITE | NOTE_RENAME,
                 data: 0,
                 udata: 0,
             }
@@ -66,27 +70,32 @@ mod imp {
             Self { fd: queue_fd }
         }
 
-        pub fn wait_for_write_on_file_name(&self, file_name: &str) -> std::io::Result<()> {
-            let f = File::open(file_name)?;
-            let fd = f.as_raw_fd();
-            self.wait_for_write_on_file_descriptor(fd);
-            Ok(())
-        }
-
-        pub fn wait_for_write_on_file_descriptor(&self, fd: i32) {
-            let event = Kevent::wait_for_write_on(fd);
-            let mut changelist = [event];
-            let res = unsafe {
-                kevent(
-                    self.fd,
-                    changelist.as_ptr(),
-                    1,
-                    changelist.as_mut_ptr(),
-                    1,
-                    ptr::null(),
-                )
-            };
+        /// waits until one of the files is written; the first must be there,
+        /// the others may be missing
+        pub fn wait_for_write_on_files(&self, names: &[String]) -> std::io::Result<()> {
+            let mut files = Vec::new();
+            for (i, name) in names.iter().enumerate() {
+                match File::open(name) {
+                    Ok(f) => files.push(f),
+                    Err(e) if i == 0 => return Err(e),
+                    Err(_) => {}
+                }
+            }
+            // (closing a file ends the wait for it)
+            let changes: Vec<Kevent> = files.iter().map(|f| Kevent::wait_for_write_on(f.as_raw_fd())).collect();
+            let mut event = [Kevent::default()];
+            let n = i32::try_from(changes.len()).expect("a few files");
+            let res = unsafe { kevent(self.fd, changes.as_ptr(), n, event.as_mut_ptr(), 1, ptr::null()) };
             assert!(res >= 0, "{}", std::io::Error::last_os_error());
+            // a file is emptied before it is written, or not there yet
+            while unsafe { kevent(self.fd, ptr::null(), 0, event.as_mut_ptr(), 1, &SETTLED) } > 0 {}
+            for _ in 0..100 {
+                if std::path::Path::new(&names[0]).exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Ok(())
         }
     }
 
@@ -129,9 +138,17 @@ mod imp {
     const IN_CLOSE_WRITE: u32 = 0x0000_0008;
     const IN_DELETE_SELF: u32 = 0x0000_0400;
     const IN_MOVE_SELF: u32 = 0x0000_0800;
-    // sent by the kernel when a watch descriptor is removed; must be filtered out
-    // to avoid spurious wake-ups on the next wait call
-    const IN_IGNORED: u32 = 0x0000_8000;
+
+    const POLLIN: i16 = 1;
+    /// a replaced file nobody has written to for so long is complete
+    const SETTLED: i32 = 50;
+
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
 
     extern "C" {
         fn inotify_init() -> i32;
@@ -139,6 +156,7 @@ mod imp {
         fn inotify_rm_watch(fd: i32, wd: i32) -> i32;
         fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize;
         fn close(fd: i32) -> i32;
+        fn poll(fds: *mut PollFd, n: core::ffi::c_ulong, timeout: i32) -> i32;
     }
 
     pub struct Kqueue {
@@ -153,55 +171,65 @@ mod imp {
             Self { fd }
         }
 
-        pub fn wait_for_write_on_file_name(&self, file_name: &str) -> std::io::Result<()> {
-            let path = CString::new(file_name).expect("file name contains null byte");
-            // buffer must fit at least one inotify_event (16 bytes header + name)
-            let mut buf = [0u8; 256];
+        /// waits until one of the files is written; the first is waited for
+        /// if it is missing, the others are left out then
+        pub fn wait_for_write_on_files(&self, names: &[String]) -> std::io::Result<()> {
+            let paths = names.iter().map(|n| CString::new(n.as_str())).collect::<Result<Vec<_>, _>>()?;
+            // a file was replaced: its new self may be complete already
+            // (renamed into place), or its writer is still at it
+            let mut replaced = false;
             loop {
-                // Add (or re-add after an atomic replace) a watch on the current
-                // inode.  If the file is temporarily absent mid-rename, spin until
-                // it reappears.
-                let wd = loop {
-                    let wd = unsafe {
-                        inotify_add_watch(
-                            self.fd,
-                            path.as_ptr(),
-                            IN_CLOSE_WRITE | IN_DELETE_SELF | IN_MOVE_SELF,
-                        )
-                    };
-                    if wd >= 0 {
-                        break wd;
+                let mut watches = Vec::new();
+                for (i, path) in paths.iter().enumerate() {
+                    // Add (or re-add after a replacement) a watch on the
+                    // current inode.
+                    loop {
+                        let wd = unsafe { inotify_add_watch(self.fd, path.as_ptr(), IN_CLOSE_WRITE | IN_DELETE_SELF | IN_MOVE_SELF) };
+                        if wd >= 0 {
+                            watches.push(wd);
+                        } else if i == 0 {
+                            // File doesn't exist yet (editor is mid-rename); retry shortly.
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                            continue;
+                        }
+                        break;
                     }
-                    // File doesn't exist yet (editor is mid-rename); retry shortly.
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                };
-
-                let res = unsafe { read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
-                assert!(res >= 0, "{}", std::io::Error::last_os_error());
-                // inotify_event layout: wd(i32) mask(u32) cookie(u32) len(u32) name[]
-                // mask sits at byte offset 4
-                let mask = u32::from_ne_bytes([buf[4], buf[5], buf[6], buf[7]]);
-
-                if mask & IN_IGNORED != 0 {
-                    // Stale event from a previous inotify_rm_watch; discard and
-                    // loop to re-add the watch.
-                    continue;
                 }
-
-                if mask & (IN_DELETE_SELF | IN_MOVE_SELF) != 0 {
-                    // The editor replaced the file atomically (e.g. neovim renames
-                    // a temp file over the original).  Remove the now-stale watch
-                    // and loop: we'll re-add a watch on the new inode and wait for
-                    // its IN_CLOSE_WRITE before triggering a render.
-                    unsafe { inotify_rm_watch(self.fd, wd) };
-                    continue;
+                let seen = self.events(if replaced { SETTLED } else { -1 })?;
+                let written = seen.map_or(true, |mask| mask & IN_CLOSE_WRITE != 0);
+                let gone = seen.is_some_and(|mask| mask & (IN_DELETE_SELF | IN_MOVE_SELF) != 0);
+                replaced |= gone;
+                // (what else comes is about watches removed before, so
+                // they are removed only when there is a reason)
+                if written || gone {
+                    for wd in watches {
+                        unsafe { inotify_rm_watch(self.fd, wd) };
+                    }
                 }
-
-                // IN_CLOSE_WRITE on the current inode: the file is fully written.
-                unsafe { inotify_rm_watch(self.fd, wd) };
-                break;
+                if written {
+                    return Ok(());
+                }
             }
-            Ok(())
+        }
+
+        /// what happened, all in one mask; None: nothing for so many
+        /// milliseconds (-1: waits for ever)
+        fn events(&self, timeout: i32) -> std::io::Result<Option<u32>> {
+            let mut p = PollFd { fd: self.fd, events: POLLIN, revents: 0 };
+            if unsafe { poll(&mut p, 1, timeout) } == 0 {
+                return Ok(None);
+            }
+            let mut buf = [0u8; 4096];
+            let n = unsafe { read(self.fd, buf.as_mut_ptr().cast(), buf.len()) };
+            let n = usize::try_from(n).map_err(|_| std::io::Error::last_os_error())?;
+            // inotify_event layout: wd(i32) mask(u32) cookie(u32) len(u32) name[len]
+            let word = |at: usize| u32::from_ne_bytes([buf[at], buf[at + 1], buf[at + 2], buf[at + 3]]);
+            let (mut mask, mut at) = (0, 0);
+            while at + 16 <= n {
+                mask |= word(at + 4);
+                at += 16 + word(at + 12) as usize;
+            }
+            Ok(Some(mask))
         }
     }
 
@@ -224,3 +252,54 @@ mod imp {
 }
 
 pub use imp::Kqueue;
+
+#[cfg(test)]
+mod tests {
+    use super::Kqueue;
+    use std::fs;
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    use std::time::Duration;
+
+    /// every way to save either file ends the wait, and nothing else does
+    #[test]
+    fn a_write_to_any_file_is_seen() {
+        let dir = std::env::temp_dir().join(format!("mato-watch-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let at = |n: &str| dir.join(n).display().to_string();
+        for f in ["a.md", "b.bib", "c"] {
+            fs::write(at(f), "1").unwrap();
+        }
+        let names = vec![at("a.md"), at("b.bib"), at("missing.bib")];
+        let (tx, rx) = channel();
+        let watcher = std::thread::spawn(move || {
+            let k = Kqueue::create();
+            for _ in 0..5 {
+                k.wait_for_write_on_files(&names).unwrap();
+                tx.send(()).unwrap();
+            }
+        });
+        let quiet = || assert_eq!(rx.recv_timeout(Duration::from_millis(200)), Err(RecvTimeoutError::Timeout));
+        let saves: [(&str, &dyn Fn()); 5] = [
+            ("the text", &|| fs::write(at("a.md"), "2").unwrap()),
+            ("the sources", &|| fs::write(at("b.bib"), "2").unwrap()),
+            ("another file put in its place", &|| {
+                fs::write(at("new"), "3").unwrap();
+                fs::rename(at("new"), at("b.bib")).unwrap();
+            }),
+            ("moved away and written anew", &|| {
+                fs::rename(at("a.md"), at("a.md~")).unwrap();
+                fs::write(at("a.md"), "3").unwrap();
+            }),
+            ("the sources again", &|| fs::write(at("b.bib"), "4").unwrap()),
+        ];
+        for (what, save) in saves {
+            quiet();
+            fs::write(at("c"), "2").unwrap();
+            quiet();
+            save();
+            assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(()), "{what}");
+        }
+        watcher.join().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

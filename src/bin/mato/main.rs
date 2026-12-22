@@ -22,7 +22,7 @@ usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de
        mato <command> [arguments]
 
   <file.md>         writes <file>.pdf next to it (-o: another name)
-  -w, --watch       sets the file again whenever it is saved
+  -w, --watch       sets the file again whenever it or its .bib file is saved
   --style STYLE     a built-in page style (mato styles lists them) or a style
                     sheet; again for one that changes the first. Without it:
                     style.css next to the file, else ~/.config/mato/style.css,
@@ -193,7 +193,7 @@ fn pdf(args: &[String]) -> ExitCode {
         if let Err(e) = run(&job) {
             eprintln!("mato: {e}");
         }
-        if let Err(e) = kqueue.wait_for_write_on_file_name(&job.input) {
+        if let Err(e) = kqueue.wait_for_write_on_files(&job.sources()) {
             eprintln!("mato: {e}");
             return ExitCode::FAILURE;
         }

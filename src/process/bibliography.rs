@@ -12,6 +12,7 @@ use crate::syntax::{lit, Reference, Tree};
 use crate::{m_trc, parent_dir, Process};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 const FILES: [&str; 2] = ["references.bib", "quellen.bib"];
 
@@ -106,6 +107,25 @@ fn find(tree: &mut Tree) -> Found {
     f
 }
 
+/// the names of the document's files, relative to it
+fn names(found: &Found, dir: &Path) -> Vec<String> {
+    match &found.named {
+        Some(n) => n.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect(),
+        None => FILES.iter().filter(|f| dir.join(f).is_file()).take(1).map(|f| f.to_string()).collect(),
+    }
+}
+
+/// the files the citations of a text come from; none if it has no citations
+#[must_use]
+pub fn files(tree: &mut Tree, source_file: &str) -> Vec<PathBuf> {
+    let found = find(tree);
+    if found.citations.is_empty() && found.list.is_none() {
+        return Vec::new();
+    }
+    let dir = parent_dir(source_file);
+    names(&found, &dir).into_iter().map(|n| dir.join(n)).collect()
+}
+
 /// the entries of the document's files; None: it has no such file
 struct Library {
     entries: Vec<Entry>,
@@ -114,10 +134,7 @@ struct Library {
 
 fn library(found: &Found, source_file: &str) -> Option<Library> {
     let dir = parent_dir(source_file);
-    let files: Vec<String> = match &found.named {
-        Some(n) => n.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect(),
-        None => FILES.iter().filter(|f| dir.join(f).is_file()).take(1).map(|f| f.to_string()).collect(),
-    };
+    let files = names(found, &dir);
     if files.is_empty() {
         return None;
     }
@@ -1075,6 +1092,10 @@ _Pikchr_ (n.d.). https://pikchr.org/ (accessed 2026-12-02).";
         let at = dir.join("a.md").display().to_string();
         let missed = |notes| check(&mut Parser::parse("a [@tex]"), &at, || notes).len();
         assert_eq!((missed(false), missed(true)), (1, 0));
+        let from = |text: &str| files(&mut Parser::parse(text), &at);
+        assert_eq!(from("a [@tex]"), [dir.join("references.bib")]);
+        assert_eq!(from("---\nbibliography: a.bib, b.bib\n---\n\n@tex"), [dir.join("a.bib"), dir.join("b.bib")]);
+        assert!(from("no citation").is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(of("Hello @you, me@you.com").is_empty());
         assert!(of("[@x]")[0].starts_with("no bibliography"));

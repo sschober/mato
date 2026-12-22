@@ -330,6 +330,19 @@ diagrams are drawn by a program of their own [see @pikchr].
 
 <img src="../assets/showcase/19-citations.png" alt="Citations and bibliography, set by mato" width="400">
 
+## Sources in notes
+
+With `--citations: footnotes` in the style sheet the works cited stand at the foot of the page, with `margin-notes` beside the text. The first note on a work names it in full.
+
+```text
+mato breaks a paragraph as a whole [@knuth1981, 1119-1121], not line
+by line. @bringhurst2012 [ch. 2] says what a good line looks like, and
+diagrams are drawn by a program of their own [see @pikchr]. More on
+lines is in the same places [@knuth1981, 1130; @bringhurst2012].
+```
+
+<img src="../assets/showcase/19-source-notes.png" alt="Sources in notes, set by mato" width="398">
+
 ## Contents and page numbers
 
 `//toc` lists the headings below it with their pages, and a `#` in a link to a heading becomes its page number. A web page names the heading instead.

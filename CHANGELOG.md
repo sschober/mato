@@ -4,6 +4,13 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.15.1
+
+- `mato -w` sets the document again when its `.bib` file changes, too, and no longer
+  misses programs that save by putting a new file in the place of the old one.
+- Margin notes on web pages keep the place a style sheet gives them in windows less
+  than 1100 pixels wide.
+
 ## 0.15.0
 
 - **Sources in notes:** `--citations: footnotes` in a style sheet puts the works
