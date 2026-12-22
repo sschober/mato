@@ -8,26 +8,25 @@
 pub struct Style {
     pub name: &'static str,
     pub css: &'static str,
+    /// shown to users; `diary` is not: it is the page mato started with,
+    /// and the tutorial's
+    pub listed: bool,
 }
 
 macro_rules! style {
-    ($name:literal) => {
-        Style { name: $name, css: include_str!(concat!("../styles/", $name, ".css")) }
+    ($name:literal, $listed:literal) => {
+        Style { name: $name, css: include_str!(concat!("../styles/", $name, ".css")), listed: $listed }
     };
 }
 
 /// all styles
 pub const STYLES: &[Style] = &[
-    style!("classic"),
-    style!("book"),
-    style!("diary"),
-    style!("modern"),
-    style!("swiss"),
-    style!("technical"),
-    style!("editorial"),
-    style!("letter"),
-    style!("notes"),
-    style!("slides"),
+    style!("classic", true),
+    style!("book", true),
+    style!("modern", true),
+    style!("letter", true),
+    style!("slides", true),
+    style!("diary", false),
 ];
 
 impl Style {
@@ -43,9 +42,25 @@ pub fn get(name: &str) -> Option<&'static Style> {
     STYLES.iter().find(|s| s.name == name)
 }
 
-/// the names of all styles, for messages
+/// the styles to choose from
+pub fn listed() -> impl Iterator<Item = &'static Style> {
+    STYLES.iter().filter(|s| s.listed)
+}
+
+/// styles there were before 0.11, and the nearest there is
+const GONE: [(&str, &str); 4] = [("notes", "modern"), ("swiss", "modern"), ("technical", "modern"), ("editorial", "classic")];
+
+/// what to say about a name that is no style and no file
+pub fn unknown(name: &str) -> String {
+    match GONE.iter().find(|(old, _)| *old == name) {
+        Some((_, new)) => format!("the style '{name}' is gone since mato 0.11, '{new}' comes nearest"),
+        None => format!("no style '{name}': neither a file nor one of {}", names()),
+    }
+}
+
+/// the names of the styles to choose from, for messages
 pub fn names() -> String {
-    STYLES.iter().map(|s| s.name).collect::<Vec<_>>().join(", ")
+    listed().map(|s| s.name).collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]
@@ -61,5 +76,14 @@ mod tests {
             assert!(!s.summary().is_empty() && s.css.starts_with(&format!("/* {}: ", s.name)), "{}", s.name);
             assert_eq!(setup.lang, if s.name == "diary" { "den" } else { "en" });
         }
+    }
+
+    #[test]
+    fn styles_that_are_gone_name_another() {
+        for (old, new) in GONE {
+            assert!(get(old).is_none() && get(new).is_some_and(|s| s.listed));
+            assert!(Sheet::named(old).unwrap_err().contains(new));
+        }
+        assert!(get("diary").is_some() && !names().contains("diary"));
     }
 }

@@ -42,7 +42,8 @@ SNIPPETS = {
 REPO = "https://github.com/sschober/mato"
 
 # the styles of the start page's example, as `mato styles` lists them
-STYLES = ["classic", "book", "modern", "swiss", "technical", "editorial", "letter", "notes", "diary"]
+# (without the slides)
+STYLES = ["classic", "book", "modern", "letter"]
 
 HEAD = """<!DOCTYPE html>
 <html lang="en">
@@ -56,8 +57,10 @@ HEAD = """<!DOCTYPE html>
 <link rel="stylesheet" href="site.css">
 </head>
 <body{body}>
-<header class="top">
-<a class="logo" href="index.html"><img src="{logo}" alt="mato"></a>
+{top}"""
+
+TOP = """<header class="top">
+<a class="logo" href="{up}index.html"><img src="{up}{logo}" alt="mato"></a>
 <nav>{nav}</nav>
 </header>
 """
@@ -75,11 +78,17 @@ def typographic(page):
     return "".join(p if p.startswith("<") else text(p) for p in parts)
 
 
-def page(title, current, body, cls=""):
+def top(current, logo="logo.svg", up=""):
+    """the head of every page; `up` leads from the page to index.html"""
     nav = "".join(
-        f'<a href="{href}"{" aria-current=page" if href == current else ""}>{label}</a>' for href, label in NAV
+        f'<a href="{href if href == REPO else up + href}"{" aria-current=page" if href == current else ""}>{label}</a>'
+        for href, label in NAV
     )
-    return HEAD.format(title=html.escape(title), nav=nav, logo="logo-light.svg" if cls == "home" else "logo.svg", body=f' class="{cls}"' if cls else "") + f"{typographic(body)}\n{typographic(FOOT)}</body>\n</html>\n"
+    return TOP.format(up=up, logo=logo, nav=nav)
+
+
+def page(title, current, body, cls=""):
+    return HEAD.format(title=html.escape(title), top=top(current, "logo-light.svg" if cls == "home" else "logo.svg"), body=f' class="{cls}"' if cls else "") + f"{typographic(body)}\n{typographic(FOOT)}</body>\n</html>\n"
 
 
 FOOT = """<footer class="end">
@@ -234,11 +243,33 @@ def tutorial(work, out):
     for f in src.iterdir():
         if f.suffix in (".md", ".html", ".pdf", ".css", ".bib"):
             shutil.copy(f, dst / f.name)
-    # the way back, on a page that is otherwise mato's own
+    # the page is mato's own, with its own style sheet: that now dresses a
+    # box, and the site's head and foot stand around it
     f = dst / "tutorial.html"
-    back = ('<body>\n<p style="text-indent:0;margin:0 0 2.5rem"><a href="../index.html"><img src="../logo.svg" alt="mato" '
-            'style="height:2.4rem;width:auto;margin:0"></a> <a href="tutorial.pdf" style="float:right">This page as a PDF</a></p>')
-    f.write_text(f.read_text().replace("<body>", back, 1))
+    text = f.read_text()
+    head, rest = text.split("<body>", 1)
+    head, n = re.subn(r"^body(?=\s*\{)", ".doc", head, flags=re.M)
+    assert n, "tutorial.html: no rule for body"
+    head = head.replace("</head>", f"<style>\n{FRAME}{frame_rules()}\n</style>\n<link rel=\"icon\" href=\"../tomato.svg\">\n</head>", 1)
+    rest = rest.replace("</body>", f"</div>\n{typographic(FOOT)}</body>", 1)
+    pdf = '<p class="as-pdf"><a href="tutorial.pdf">This page as a PDF</a></p>'
+    f.write_text(f'{head}<body>\n{top("tutorial/tutorial.html", up="../")}<div class="doc">\n{pdf}{rest}')
+
+
+# the site's colors by the names site.css has for them, for the tutorial's
+# head and foot, and what its own rules for paragraphs must not reach
+FRAME = """body { margin: 0; }
+.top, .end { --tomato: #c42c18; --line: var(--rule); --quiet: var(--muted); box-sizing: border-box; color: var(--text); font: 1.25rem/1.5 Alegreya, Georgia, serif; font-variant-numeric: oldstyle-nums; }
+@media (prefers-color-scheme: dark) { .top, .end { --tomato: #ff7a62; } }
+.end p, .as-pdf { text-indent: 0 !important; }
+.as-pdf { text-align: right; }
+"""
+
+
+def frame_rules():
+    """the rules of site.css for the head and the foot"""
+    css = (DOCS / "site" / "site.css").read_text()
+    return "\n".join(l.strip() for l in css.splitlines() if re.match(r"\.(top|end)\b", l))
 
 
 def reference(out, name, title):

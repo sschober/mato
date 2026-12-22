@@ -84,7 +84,7 @@ impl Sheet {
         if Path::new(name).is_file() {
             return Sheet::file(Path::new(name));
         }
-        Err(format!("no style '{name}': neither a file nor one of {}", crate::styles::names()))
+        Err(crate::styles::unknown(name))
     }
 
     /// what `@import NAME` in this sheet means
@@ -96,7 +96,7 @@ impl Sheet {
         if p.is_file() {
             return Sheet::file(&p);
         }
-        Err(format!("{}: @import \"{name}\": neither a file nor one of {}", self.name, crate::styles::names()))
+        Err(format!("{}: @import: {}", self.name, crate::styles::unknown(name)))
     }
 }
 

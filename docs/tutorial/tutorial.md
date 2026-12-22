@@ -152,8 +152,8 @@ mato --style modern hello.md
 ```
 
 sets the document in one of them, here flush left in a sans serif with
-space between the paragraphs. `classic`, `book`, `diary`, `swiss`,
-`technical`, `editorial`, `letter` and `notes` are the others.
+space between the paragraphs. The others are `classic`, `book`, `letter`
+and, for talks, `slides`.
 
 The look of a document can also live next to it, in a style sheet called
 `style.css`. It is written in CSS, of which mato knows a small part:

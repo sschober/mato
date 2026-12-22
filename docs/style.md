@@ -30,13 +30,8 @@ h2   { color: var(--accent); }
 |---|---|
 | `classic` | a quiet book page in Alegreya, justified, indented paragraphs |
 | `book` | an A5 reading page in Source Serif, generous leading |
-| `diary` | mato's own A5 page, Alegreya with Grenze Gotisch margin notes (German) |
 | `modern` | IBM Plex Sans, flush left, space between paragraphs, a red accent |
-| `swiss` | a strict grid in Inter, wide left margin, hierarchy by weight alone |
-| `technical` | IBM Plex Serif text, Plex Sans headings, Plex Mono code |
-| `editorial` | a magazine page, Alegreya flush left, big red title, wide note margin |
 | `letter` | an A4 letter in Source Serif, flush left, a blank line between paragraphs |
-| `notes` | compact A5 notes in IBM Plex Sans, flush left |
 | `slides` | colorful 16:9 slides in Roboto Condensed, a new one at every `#`, see [below](#slides) |
 
 `mato styles show modern` prints one. There are two ways to make it your own:
@@ -96,10 +91,10 @@ mato takes the first one that is installed. `serif`, `sans-serif` and
 `font-weight` of 600 or more is bold.
 
 `mato fonts install` downloads the fonts of the built-in styles, Alegreya, IBM
-Plex, Source Serif, Inter, Roboto Condensed and Grenze Gotisch, in fixed
+Plex Sans and Mono, Source Serif, Roboto Condensed and Grenze Gotisch, in fixed
 versions and checked by SHA-256. What your system already has is used instead;
-with `--no-download` it uses only that. Iosevka is taken from the system if it
-is there, but not downloaded, as its packages are over 100 MB.
+with `--no-download` it uses only that. Iosevka, Inter and IBM Plex Serif are
+taken from the system if they are there, but not downloaded.
 
 ## The line grid
 

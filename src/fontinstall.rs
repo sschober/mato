@@ -62,13 +62,6 @@ const DL_PLEX_SANS: &[Download] = &[
     Download { file: "IBMPlexSans-BoldItalic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/fonts/complete/otf/IBMPlexSans-BoldItalic.otf", sha256: "ca79a477072cd68cfd97977929a12b469b4db01f523a479da80202e3a80df2eb", extract: &[] },
     Download { file: "LICENSE.txt", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-sans/LICENSE.txt", sha256: "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da", extract: &[] },
 ];
-const DL_PLEX_SERIF: &[Download] = &[
-    Download { file: "IBMPlexSerif-Regular.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-Regular.otf", sha256: "7c4b1adfb874ac4190cc8cb68c2dd282e7a73f8ac6c7822d98bd89b9a534633e", extract: &[] },
-    Download { file: "IBMPlexSerif-Italic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-Italic.otf", sha256: "cf47ee3d19497d67f73a20578a8ab915cbfc107b68c07197b8bf4e1f0af47df0", extract: &[] },
-    Download { file: "IBMPlexSerif-Bold.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-Bold.otf", sha256: "d1f84bef08b08400c45db0bd937e6014953f2561e8f140ec7a747484d8b1e56c", extract: &[] },
-    Download { file: "IBMPlexSerif-BoldItalic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/fonts/complete/otf/IBMPlexSerif-BoldItalic.otf", sha256: "977d902a36ad0ddd0e363241115a5da0ce807177b2a40d3430b870592583b7ca", extract: &[] },
-    Download { file: "LICENSE.txt", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-serif/LICENSE.txt", sha256: "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da", extract: &[] },
-];
 const DL_PLEX_MONO: &[Download] = &[
     Download { file: "IBMPlexMono-Regular.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/fonts/complete/otf/IBMPlexMono-Regular.otf", sha256: "372fe8f8a459baef84ee346b0a478084e80c46bd299a0c27bcb0f3412f5a9d28", extract: &[] },
     Download { file: "IBMPlexMono-Italic.otf", url: "https://raw.githubusercontent.com/IBM/plex/73100777cf169aeaf7a71a2648dbc936d1defbaf/packages/plex-mono/fonts/complete/otf/IBMPlexMono-Italic.otf", sha256: "71a52792168111d6ed4263151fee8a2de652bd3623846ac14ad9d4234294d119", extract: &[] },
@@ -83,14 +76,6 @@ const DL_SOURCE_SERIF: &[Download] = &[
     Download { file: "SourceSerif4-BoldIt.otf", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/OTF/SourceSerif4-BoldIt.otf", sha256: "ebb5394e1e11e09480619c9bb10f020aded9530833edcbdb735a4702ae6fa09e", extract: &[] },
     Download { file: "LICENSE.md", url: "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4/LICENSE.md", sha256: "c21d7293d87b6d7ab1d0229a2f55b77f33a7613a6a4e66f6693d68d7d8d09464", extract: &[] },
 ];
-
-/// Inter 4.1 (rsms/inter), only as a release archive
-const DL_INTER: &[Download] = &[Download {
-    file: "Inter-4.1.zip",
-    url: "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
-    sha256: "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e",
-    extract: &["extras/otf/Inter-Regular.otf", "extras/otf/Inter-Italic.otf", "extras/otf/Inter-Bold.otf", "extras/otf/Inter-BoldItalic.otf", "LICENSE.txt"],
-}];
 
 /// Roboto Condensed 3.016, only within the archive of all of Roboto (29 MB)
 const DL_ROBOTO_CONDENSED: &[Download] = &[
@@ -245,8 +230,8 @@ const FAMILIES: &[Family] = &[
                         subset: None,
         collections: &[],
         mac_dirs: &[],
-        hint: "Run again with a network connection, or install the family yourself.",
-        download: DL_INTER,
+        hint: "No style of mato's own uses it. Install it and run again if your style sheet does.",
+        download: &[],
     },
     Family {
         title: "Roboto Condensed",
@@ -277,8 +262,8 @@ const FAMILIES: &[Family] = &[
                         subset: None,
         collections: &[],
         mac_dirs: &[],
-        hint: "Run again with a network connection, or install the family yourself.",
-        download: DL_PLEX_SERIF,
+        hint: "No style of mato's own uses it. Install it and run again if your style sheet does.",
+        download: &[],
     },
     Family {
         title: "IBM Plex Mono",

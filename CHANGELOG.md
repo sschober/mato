@@ -4,6 +4,17 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.11.0
+
+- **Fewer styles:** `classic`, `book`, `modern`, `letter` and `slides`. `notes`,
+  `swiss`, `technical` and `editorial` are gone, being too much like the others;
+  mato names the nearest one to whoever asks for them. `@import "diary"` still
+  works, but is no longer listed.
+- `mato fonts install` no longer downloads Inter and IBM Plex Serif, which no
+  style uses now. Installed ones stay, and those of the system are still found.
+- The tutorial on the documentation site has the head and foot of the other
+  pages.
+
 ## 0.10.0
 
 - **Citations and a bibliography:** `[@knuth1981, p. 3]` or `@knuth1981` cites a

@@ -208,10 +208,10 @@ fn pdf_name(input: &str) -> String {
 
 /// `mato styles`: the styles, one of them, or a sample page in each
 fn styles(args: &[String]) -> ExitCode {
-    use mato::styles::{get, names, STYLES};
+    use mato::styles::{get, listed, unknown};
     match args.first().map(String::as_str) {
         None => {
-            for s in STYLES {
+            for s in listed() {
                 println!("{:<10} {}", s.name, s.summary());
             }
             println!("\nmato --style NAME doc.md; 'mato styles show NAME > style.css' to change one");
@@ -223,7 +223,10 @@ fn styles(args: &[String]) -> ExitCode {
                 ExitCode::SUCCESS
             }
             None => {
-                eprintln!("mato: styles show NAME, one of {}", names());
+                match args.get(1) {
+                    Some(n) => eprintln!("mato: {}", unknown(n)),
+                    None => eprintln!("mato: styles show NAME, one of {}", mato::styles::names()),
+                }
                 ExitCode::from(2)
             }
         },
@@ -239,7 +242,7 @@ fn styles(args: &[String]) -> ExitCode {
                 return ExitCode::FAILURE;
             }
             let mut failed = false;
-            for s in STYLES {
+            for s in listed() {
                 let out = dir.join(format!("{}.pdf", s.name));
                 let job = Job {
                     input: md.to_string_lossy().into_owned(),

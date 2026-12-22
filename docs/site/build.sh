@@ -62,7 +62,7 @@ detail() {
 }
 export -f hero detail
 (cd "$work/hero"
- { for s in classic book modern swiss technical editorial letter notes diary; do echo "hero $s"; done
+ { for s in classic book modern letter; do echo "hero $s"; done
    for d in figures paragraph margin; do echo "detail $d"; done; } | sort | xargs -P 4 -I{} bash -ec '{}')
 
 if [ "${1:-}" = --pictures ]; then
@@ -87,8 +87,8 @@ END
     "$mato" styles samples "$work/styles" >/dev/null 2>&1
     (cd "$work/styles"
      for f in *.pdf; do pdftoppm -r 150 -scale-to-x 520 -scale-to-y -1 -f 1 -l 1 -singlefile -png "$f" "${f%.pdf}"; done
-     magick montage -font Alegreya-Regular -pointsize 34 -fill '#17231c' -background '#edf3ec' -geometry 520x+22+22 -tile 3x \
-        $(for s in classic book diary modern swiss technical editorial letter notes; do echo "-label $s $s.png"; done) -strip +dither -colors 48 "PNG8:$out/styles.png")
+     magick montage -font Alegreya-Regular -pointsize 34 -fill '#17231c' -background '#edf3ec' -geometry 520x+22+22 -tile 4x \
+        $(for s in classic book modern letter; do echo "-label $s $s.png"; done) -strip +dither -colors 48 "PNG8:$out/styles.png")
     echo "pictures in $out"
     exit
 fi

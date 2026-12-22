@@ -46,9 +46,9 @@ GitHub. For the page there is more:
 
 ## Choose a style
 
-`mato --style modern doc.md` sets the text in one of nine styles:
+`mato --style modern doc.md` sets the text in one of four styles:
 
-![The styles classic, book, diary, modern, swiss, technical, editorial, letter and notes](assets/styles.png)
+![The styles classic, book, modern and letter](assets/styles.png)
 
 `mato --style slides talk.md` makes slides of it, a new one at every heading:
 
