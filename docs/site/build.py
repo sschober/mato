@@ -35,6 +35,7 @@ SNIPPETS = {
     "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. The HTML page takes the title, the PDF title and author."),
     "17-diagrams": ("Diagrams", "A <code>pikchr</code> code block is drawn as a diagram."),
     "18-tables": ("Tables, quotations, numbers", "Tables with columns aligned left, right or centered, quotations, numbered lists and lists to tick off, as on GitHub."),
+    "19-citations": ("Citations and bibliography", "<code>[@key]</code> or <code>@key</code> cites a work from a <code>.bib</code> file, and <code>//bibliography</code> lists the works cited. By author and year, or by number."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and mato says where. The parser goes on with the rest."),
 }
 
@@ -231,7 +232,7 @@ def tutorial(work, out):
     dst = out / "tutorial"
     dst.mkdir(parents=True, exist_ok=True)
     for f in src.iterdir():
-        if f.suffix in (".md", ".html", ".pdf", ".css"):
+        if f.suffix in (".md", ".html", ".pdf", ".css", ".bib"):
             shutil.copy(f, dst / f.name)
     # the way back, on a page that is otherwise mato's own
     f = dst / "tutorial.html"
@@ -241,7 +242,7 @@ def tutorial(work, out):
 
 
 def reference(out, name, title):
-    text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)").replace("](syntax.md)", "](syntax.html)")
+    text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)").replace("](syntax.md)", "](syntax.html)").replace("](syntax.md#", "](syntax.html#")
     (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{markdown(text)}\n</main>"))
 
 

@@ -274,3 +274,8 @@ article { position: relative; z-index: 0; }
    otherwise. See render_literal_text() in mod.rs for where this is applied. */
 .oldstyle-nums { font-variant-numeric: oldstyle-nums; }
 .smallcaps { font-variant-caps: small-caps; }
+
+/* the works cited: a hanging indent, or the numbers in it */
+.bibliography { list-style: none; padding-left: 0; }
+.bibliography li { padding-left: 2em; text-indent: -2em; }
+.bibliography .label { display: inline-block; min-width: 2em; text-indent: 0; }

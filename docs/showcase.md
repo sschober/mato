@@ -313,3 +313,19 @@ A table is as wide as its text:
 ```
 
 <img src="../assets/showcase/18-tables.png" alt="Tables, quotations, numbers, set by mato" width="397">
+
+## Citations and bibliography
+
+`[@key]` or `@key` cites a work from a `.bib` file, and `//bibliography` lists the works cited. By author and year, or by number.
+
+```text
+mato breaks a paragraph as a whole [@knuth1981, 1119-1121], not line
+by line. @bringhurst2012 [ch. 2] says what a good line looks like, and
+diagrams are drawn by a program of their own [see @pikchr].
+
+## Works cited
+
+//bibliography
+```
+
+<img src="../assets/showcase/19-citations.png" alt="Citations and bibliography, set by mato" width="400">

@@ -21,7 +21,7 @@ mato, or nothing:
 | pictures | PNG, JPEG, SVG and PDF in the PDF, no web addresses |
 
 mato has besides: footnotes and margin notes where they are written, drop caps,
-small caps, chapter marks, heading anchors, Pikchr diagrams and `//` commands.
+small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` commands.
 
 ## Blocks
 
@@ -204,10 +204,66 @@ A line that starts with `//` is a command to the typesetter:
 | `//pagebreak` | starts a new page |
 | `//space N` | N lines of extra space (default 1); a negative N moves the text up |
 | `//keep N` | starts a new page unless N more lines fit on this one |
+| `//bibliography` | the list of works cited, see [Citations and bibliography](#citations-and-bibliography) |
 
-Any other command is left out, with a warning. HTML leaves all of them out, and
+Any other command is left out, with a warning. HTML leaves all but the last out, and
 `mato fmt` keeps them. The names of versions before 0.3 (`.NEWPAGE`,
 `.SP`, `.ne` …) still work.
+
+### Citations and bibliography
+
+```
+---
+bibliography: books.bib
+---
+
+A paragraph is broken as a whole [@knuth1981, p. 1119], as
+@bringhurst2012 recommends [see also @tschichold, ch. 2; @ruder].
+
+# Works cited
+
+//bibliography
+```
+
+The works are in a `.bib` file, as Zotero, JabRef and library catalogues export
+them. The meta data names it, or several with commas between them, relative to the
+document. Without that, mato takes `references.bib` or `quellen.bib` next to the
+document. An entry looks like this, and the word after the brace is its key:
+
+```
+@book{ruder,
+  author    = {Ruder, Emil},
+  title     = {Typographie},
+  publisher = {Niggli},
+  address   = {Teufen},
+  year      = 1967
+}
+```
+
+| Source | Result | with numbers |
+|---|---|---|
+| `[@knuth1981]` | (Knuth and Plass 1981) | [1] |
+| `[@knuth1981, 1119-1121]` | (Knuth and Plass 1981, pp. 1119–1121) | [1, pp. 1119–1121] |
+| `[see @knuth1981; @ruder]` | (see Knuth and Plass 1981; Ruder 1967) | [see 1; 2] |
+| `[-@knuth1981]` | (1981) | [1] |
+| `@knuth1981` | Knuth and Plass (1981) | Knuth and Plass [1] |
+| `@knuth1981 [ch. 2]` | Knuth and Plass (1981, ch. 2) | Knuth and Plass [1, ch. 2] |
+
+Mere figures after the comma are pages; anything else is set as it is. From three
+authors on, the first stands for all: “Knuth et al.”. Works of the same people
+and year become 1984a and 1984b.
+
+`//bibliography` is replaced by the list of the works cited, to which every
+citation links. It has no heading of its own. `//bibliography all` lists
+everything in the file. The list goes by the alphabet, or by the order in the text
+when the [style sheet](style.md) says `--citations: numbers`. With `--lang de` it
+speaks German (“S.”, “Hrsg.”, “u. a.”).
+
+A document without a `.bib` file has no citations: `@name` is text there. So is a
+key that is not in the file, with a warning; `\@name` is always text.
+
+There is one format for the list, close to what books use. The styles of journals
+(APA, Chicago …) are not known, nor are `crossref` and formulas in titles.
 
 ## Inline markup
 
@@ -256,6 +312,7 @@ entry.md:12:7: warning: unclosed italic '_', taken as text
 - links to an `#anchor` that no heading has
 - a `\{color}` outside a chapter mark or margin note (it only works at their start)
 - a `[^name]` without its text
+- citations of works that are not in the `.bib` file, and entries in it that cannot be read
 - a `%` drop cap that is not followed by a letter
 
 It exits with 1 if it found anything, and 2 if a file could not be read.

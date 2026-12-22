@@ -15,8 +15,9 @@ use std::process::Command;
 use std::time::Instant;
 use syntax::Tree;
 
-use crate::process::{anchors, canonicalize, chain, code_block, image_converter};
+use crate::process::{anchors, bibliography, canonicalize, chain, code_block, image_converter};
 
+pub mod bibtex;
 pub mod bincache;
 pub mod config;
 pub mod css;
@@ -80,12 +81,13 @@ pub fn read_input(source_file: &str) -> String {
 
 /// constructs what is considered by us to be a default chain:
 ///
-/// `code_block -> anchors -> canonicalize -> image_converter`
+/// `code_block -> anchors -> bibliography -> canonicalize -> image_converter`
 ///
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
     m_trc!("constructing chain...");
     let chain = chain::new(code_block::new(), anchors::new())
+        .append(bibliography::new(config, replace_numerals))
         .append(canonicalize::new(replace_numerals))
         .append(image_converter::new(config));
     m_trc!("done");
@@ -97,8 +99,10 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
 /// converter, which turns paths into ones relative to the working
 /// directory and SVG into PDF. A browser wants the path as
 /// written, relative to the page next to the source.
-pub fn create_html_chain(replace_numerals: bool) -> Chain<'static> {
-    chain::new(code_block::new(), anchors::new()).append(canonicalize::new(replace_numerals))
+pub fn create_html_chain(config: &Config, replace_numerals: bool) -> Chain<'static> {
+    chain::new(code_block::new(), anchors::new())
+        .append(bibliography::new(config, replace_numerals))
+        .append(canonicalize::new(replace_numerals))
 }
 
 const MATO_CONFIG_DIR_NAME: &str = "mato";
@@ -189,6 +193,7 @@ pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     m_trc!("parsing...");
     let (mut tree, mut diagnostics) = Parser::parse_with_diagnostics(input);
     diagnostics.extend(lint::check_tree(&tree, input));
+    diagnostics.extend(lint::check_citations(&mut tree, input, &config.source_file));
     diagnostics.sort_by_key(|d| (d.line, d.col));
     // the parser goes on after a problem; tell the author where it was
     let name = if config.source_file.is_empty() { "<stdin>" } else { &config.source_file };
@@ -234,10 +239,10 @@ mod tests {
         use crate::render::{html, markdown};
         let mut config = Config::default();
         config.skip_preamble = true;
-        for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000)] {
+        for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000), "@x ".repeat(30_000), "[@x; ".repeat(30_000), "@x [".repeat(30_000), format!("[{}@x]", "@x;".repeat(30_000)), "[@x] ".repeat(30_000)] {
             let _ = lint::lint(&run);
             let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
-            transform(&mut r, &mut create_html_chain(true), &config, &run);
+            transform(&mut r, &mut create_html_chain(&config, true), &config, &run);
             let mut r: Box<dyn Render + '_> = Box::new(markdown::Renderer::new());
             transform(&mut r, &mut process::identity::Identity {}, &config, &run);
             // the typesetter needs the installed fonts

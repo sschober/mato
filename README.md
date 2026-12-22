@@ -36,6 +36,8 @@ GitHub. For the page there is more:
 | `%A paragraph` | a large initial |
 | `{Small Caps}` | small capitals |
 | a code block in the language `pikchr` | a diagram |
+| `[@knuth1981, p. 3]` | a citation, from a `.bib` file |
+| `//bibliography` | the list of works cited |
 
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full
   page; here it is [as mato sets it](docs/tutorial/tutorial.pdf).

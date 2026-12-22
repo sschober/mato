@@ -83,7 +83,7 @@ pub struct Setup {
 
 impl From<Setup> for crate::css::Setup {
     fn from(s: Setup) -> Self {
-        crate::css::Setup { style: s.style, line_height: s.lead, lang: s.lang.unwrap_or_else(|| "den".into()), warnings: s.warnings }
+        crate::css::Setup { style: s.style, line_height: s.lead, lang: s.lang.unwrap_or_else(|| "den".into()), numbered_citations: false, warnings: s.warnings }
     }
 }
 

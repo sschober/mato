@@ -111,6 +111,15 @@ heading can also carry a name of its own, `## Where to go/where/`, for
 `[see below](#where)`. Links to the web work as in
 Markdown, `[Pikchr](https://pikchr.org/)`.
 
+## Citing
+
+Put the works you cite into a file `references.bib` next to your text;
+Zotero and library catalogues export it. Then `[@knuth1981, p. 1119]`
+becomes (Knuth and Plass 1981, p. 1119), `@knuth1981` the same within a
+sentence, and the line `//bibliography` the list of all works cited.
+With `:root { --citations: numbers; }` in the style sheet they are
+numbered.
+
 ## Typographic touches
 
 A percent sign before the first letter of a paragraph makes a large

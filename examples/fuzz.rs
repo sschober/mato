@@ -120,7 +120,7 @@ fn other_renderers(md: &str) {
     let mut config = Config::default();
     config.skip_preamble = true;
     let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
-    let _ = transform(&mut r, &mut create_html_chain(true), &config, md);
+    let _ = transform(&mut r, &mut create_html_chain(&config, true), &config, md);
     let _ = markdown::Renderer::new().render(mato::parser::Parser::parse(md));
 }
 

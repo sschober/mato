@@ -14,6 +14,8 @@ pub struct Config {
     pub skip_preamble: bool,
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
+    /// citations as [1], not by author and year
+    pub numbered_citations: bool,
 }
 
 impl Config {
@@ -25,6 +27,7 @@ impl Config {
             lang: String::new(),
             skip_preamble: false,
             css: None,
+            numbered_citations: false,
         }
     }
 

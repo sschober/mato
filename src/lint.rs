@@ -2,18 +2,39 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Parser};
-use crate::process::anchors;
+use crate::process::{anchors, bibliography};
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
 /// all problems in `text`: parser diagnostics plus tree checks, by position
 #[must_use]
 pub fn lint(text: &str) -> Vec<Diagnostic> {
-    let (tree, mut diags) = Parser::parse_with_diagnostics(text);
+    lint_file(text, "")
+}
+
+/// like `lint`, for the text of the file `path`: its bibliography is
+/// looked for from there
+#[must_use]
+pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
+    let (mut tree, mut diags) = Parser::parse_with_diagnostics(text);
     diags.extend(check_tree(&tree, text));
+    diags.extend(check_citations(&mut tree, text, path));
     tree.dispose();
     diags.sort_by_key(|d| (d.line, d.col));
     diags
+}
+
+/// citations of works that are not in the bibliography, and what is wrong
+/// with that
+#[must_use]
+pub fn check_citations(tree: &mut Tree, text: &str, path: &str) -> Vec<Diagnostic> {
+    bibliography::check(tree, path)
+        .into_iter()
+        .map(|(at, message)| {
+            let (line, col) = find(text, &at, "");
+            Diagnostic { line, col, message }
+        })
+        .collect()
 }
 
 /// checks on a parsed tree; `text` is its source, for positions
@@ -94,7 +115,7 @@ impl Walk {
             Tree::Document(b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
-            | Tree::Strike(b) | Tree::Source(b, _) => self.walk(b, in_mark),
+            | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => self.walk(b, in_mark),
             Tree::Table(t) => t.rows.iter().flatten().for_each(|c| self.walk(c, in_mark)),
             Tree::Cat(..) => {
                 for p in t.cat_parts() {

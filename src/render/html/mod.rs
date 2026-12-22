@@ -411,7 +411,15 @@ impl Renderer<'_> {
             Tree::Rule => "<hr>".to_string(),
             Tree::HardBreak => "<br>\n".to_string(),
             Tree::Strike(b) => format!("<del>{}</del>", self.render_inner(*b)),
-            Tree::Source(b, _) => self.render_inner(*b),
+            Tree::Source(b, _) | Tree::Cite(b, _) => self.render_inner(*b),
+            Tree::Bibliography(works) => {
+                let mut out = String::from("<ul class=\"bibliography\">");
+                for w in works {
+                    let label = w.label.map_or_else(String::new, |l| format!("<span class=\"label\">{}</span> ", escape_html(&l)));
+                    let _ = write!(out, "<li id=\"{}\">{label}{}</li>", escape_attr(&w.anchor), self.render_inner(w.text));
+                }
+                out + "</ul>"
+            }
             Tree::Table(t) => {
                 let rows = t.rows.len();
                 let mut out = String::from("<table>");

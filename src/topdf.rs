@@ -91,6 +91,7 @@ impl Job {
         let setup = self.setup()?;
         result.warnings = setup.warnings;
         config.lang = setup.lang;
+        config.numbered_citations = setup.numbered_citations;
         let style = setup.style;
         let mut typesetter = typeset::new(style)?;
         typesetter.typo = self.typo;
@@ -121,14 +122,16 @@ impl Job {
         guarded(&self.input, || {
             let mut config = Config::default();
             config.source_file = self.input.clone();
-            config.lang = self.setup()?.lang;
+            let setup = self.setup()?;
+            config.lang = setup.lang;
+            config.numbered_citations = setup.numbered_citations;
             config.skip_preamble = self.no_style;
             if !self.styles.is_empty() {
                 let css: Result<Vec<String>, String> = self.styles.iter().map(|s| css::inline_imports(&Sheet::named(s)?)).collect();
                 config.css = Some(css?.join("\n"));
             }
             let mut render: Box<dyn Render + '_> = Box::new(html::new(&config));
-            Ok(transform(&mut render, &mut create_html_chain(true), &config, &self.text()?))
+            Ok(transform(&mut render, &mut create_html_chain(&config, true), &config, &self.text()?))
         })
     }
 

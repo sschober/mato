@@ -6,6 +6,7 @@
 //! [`Tree::Source`]: `mato fmt` prints it as it was written.
 use super::{Parser, MAX_DEPTH};
 use crate::escapes;
+use crate::process::bibliography;
 use crate::syntax::{empty, footnote, heading, hyperref, lit, prelit, Align, Table, Tree};
 use std::collections::HashMap;
 
@@ -774,7 +775,7 @@ impl<'a> Parser<'a> {
     fn escapes_mark(&self) -> bool {
         match self.byte(1) {
             Some(b'[') => self.named_sign().is_none(),
-            Some(b'*' | b'_' | b'#' | b'"' | b'^' | b'>' | b'`' | b'!' | b'<' | b'|') => true,
+            Some(b'*' | b'_' | b'#' | b'"' | b'^' | b'>' | b'`' | b'!' | b'<' | b'|' | b'@') => true,
             _ => false,
         }
     }
@@ -874,12 +875,78 @@ impl<'a> Parser<'a> {
         (n > scheme).then_some(pos + n)
     }
 
-    /// running text from `start` to here stops before a bare address
+    /// `@key` at `pos`, and a `[p. 3]` after it: where it ends
+    fn citation_end(&self, pos: usize) -> Option<usize> {
+        let within = |c: u8| c.is_ascii_alphanumeric() || c >= 0x80 || matches!(c, b'.' | b'_' | b'/' | b'+' | b'@' | b'\\');
+        if self.input.get(pos) != Some(&b'@') || pos.checked_sub(1).is_some_and(|i| within(self.input[i])) {
+            return None;
+        }
+        // (a key is not as long as a text without spaces may be)
+        let rest = &self.input[pos + 1..self.input_len.min(pos + 1 + 200)];
+        let n = rest.iter().position(|c| c.is_ascii_whitespace() || matches!(c, b']' | b'[' | b')' | b',' | b';')).unwrap_or(rest.len());
+        let word = std::str::from_utf8(&rest[..n]).ok()?;
+        let end = pos + 1 + bibliography::key_len(word)?;
+        // the place in the work
+        if self.input.get(end) == Some(&b' ') && self.input.get(end + 1) == Some(&b'[') {
+            let rest = &self.input[end + 2..self.input_len.min(end + 2 + 200)];
+            let n = rest.iter().position(|c| matches!(c, b'[' | b']' | b'\n'));
+            if let Some(n) = n.filter(|&n| n > 0 && rest[n] == b']') {
+                let after = self.input.get(end + 3 + n);
+                let inner = self.slice(end + 2, end + 2 + n);
+                if !matches!(after, Some(b'(' | b'[' | b':')) && !inner.contains('@') && !inner.starts_with('^') && !self.defs.links.contains_key(&key(inner)) {
+                    return Some(end + 3 + n);
+                }
+            }
+        }
+        Some(end)
+    }
+
+    /// `[@key, p. 3; see @other]`
+    fn parse_citation(&mut self) -> Option<Tree> {
+        let start = self.current_position;
+        if !self.closes_from(1, b']') {
+            return None;
+        }
+        let close = self.closer(1, "]")?;
+        let inner = self.slice(start + 1, close);
+        let link = matches!(self.input.get(close + 1), Some(b'(' | b'['));
+        if link || inner.contains('[') || !bibliography::is_citation(inner) || self.defs.links.contains_key(&key(inner)) {
+            return None;
+        }
+        Some(self.citation(start, close + 1))
+    }
+
+    /// the citation from `start` to `end`, with what it is as mere text
+    fn citation(&mut self, start: usize, end: usize) -> Tree {
+        let raw = self.slice(start, end);
+        // its own marks are not to be read again
+        let (sign, rest) = raw.split_at(1);
+        let outer = std::mem::replace(&mut self.part, Part::Inline);
+        let rest = self.sub(rest, Part::LinkText, self.current_line, self.current_col + 1, 0);
+        self.part = outer;
+        self.go_to(end);
+        self.written(Tree::Cite(Box::new(lit(sign).cat(rest)), raw.to_string()), start)
+    }
+
+    /// running text from `start` to here stops before a bare address or a
+    /// citation
     pub(super) fn stop_before_url(&mut self, start: usize) {
         if self.part == Part::LinkText || self.in_link {
             return;
         }
-        let end = self.current_position.min(self.input_len);
+        let mut end = self.current_position.min(self.input_len);
+        let mut from = start + 1;
+        while let Some(i) = self.input.get(from..end).and_then(|t| memchr::memchr(b'@', t)) {
+            let at = from + i;
+            if self.citation_end(at).is_some() {
+                self.current_col -= self.slice(at, end).chars().count();
+                self.current_position = at;
+                self.current_char = b'@';
+                end = at;
+                break;
+            }
+            from = at + 1;
+        }
         let mut from = start + 1;
         while from < end {
             let Some(i) = memchr::memmem::find(&self.input[from..end], b"http") else { return };
@@ -993,7 +1060,11 @@ impl<'a> Parser<'a> {
                 self.go_to(end);
                 Some(self.written(hyperref(address(url), address(url)), start))
             }
-            b'[' if !link => self.parse_reference(),
+            b'@' if !link => {
+                let end = self.citation_end(start)?;
+                Some(self.citation(start, end))
+            }
+            b'[' if !link => self.parse_citation().or_else(|| self.parse_reference()),
             // ``code with a ` in it``
             b'`' if self.starts("``") && self.byte(2) != Some(b'`') => {
                 let end = self.closer(2, "``")?;

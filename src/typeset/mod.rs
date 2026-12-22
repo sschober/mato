@@ -461,6 +461,10 @@ struct ListItem {
     text_x: i32,
     bullet_x: i32,
     bullet: Bullet,
+    /// its first line starts at the margin
+    hangs: bool,
+    /// a place links lead to
+    name: Option<String>,
 }
 
 #[derive(Clone)]
@@ -596,7 +600,8 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::LeftSidenote(b)
             | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
-            | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
+            | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => stack.push(b),
+            Tree::Bibliography(r) => stack.extend(r.iter().map(|r| &r.text)),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
                 stack.push(b);
@@ -710,7 +715,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
         }
         Tree::EscapeLit(s) if s == "`" => out.push(InChar::Exact('`')),
         Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
-        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) => plain(b, out, color),
+        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) => plain(b, out, color),
         Tree::InlineCode(b) => match escapes::code(b) {
             Some(s) => out.extend(literal_chars(&s)),
             None => plain(b, out, color),
@@ -1498,7 +1503,7 @@ impl<'a> Collector<'a> {
                     let st = self.style(face, size);
                     self.builder().push_space(st);
                 } else if self.cur.as_ref().is_some_and(|b| !b.is_empty()) {
-                    let item = self.item.clone().map(|i| ListItem { bullet: Bullet::None, ..i });
+                    let item = self.item.clone().map(|i| ListItem { bullet: Bullet::None, hangs: false, name: None, ..i });
                     self.end_para();
                     self.item = item;
                     self.joined = true;
@@ -1518,7 +1523,31 @@ impl<'a> Collector<'a> {
                     i.bullet = Bullet::Box(*done);
                 }
             }
-            Tree::Source(b, _) => self.walk(b, face, size),
+            Tree::Source(b, _) | Tree::Cite(b, _) => self.walk(b, face, size),
+            Tree::Bibliography(works) => {
+                self.end_para();
+                if was_para_break {
+                    self.blocks.push(Block::Blank);
+                }
+                let st = self.style(Face::R, size);
+                let space = self.r.fonts.space_width(st);
+                // numbers end where the widest does; without them the
+                // lines after the first hang
+                let labels: Vec<Option<Line>> = works
+                    .iter()
+                    .map(|w| w.label.as_ref().and_then(|l| self.r.plain_line(&l.chars().map(InChar::Char).collect::<Vec<_>>(), st)))
+                    .collect();
+                let width = labels.iter().flatten().map(|l| l.width).max();
+                let text_x = width.map_or(size * 3 / 2, |w| w + space);
+                for (w, label) in works.iter().zip(labels) {
+                    let bullet_x = label.as_ref().map_or(0, |l| text_x - space - l.width);
+                    let hangs = label.is_none();
+                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), hangs, name: Some(w.anchor.clone()) });
+                    self.walk(&w.text, face, size);
+                    self.end_para();
+                }
+                self.after_block();
+            }
             Tree::ListItem(b, _) => {
                 self.end_para();
                 let st = self.style(Face::R, size);
@@ -1541,8 +1570,8 @@ impl<'a> Collector<'a> {
                     return;
                 };
                 let bullet_x = text_x - space - line.width;
-                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line) });
-                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None });
+                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), hangs: false, name: None });
+                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, hangs: false, name: None });
                 if matches!(**b, Tree::Empty()) {
                     // the bullet alone
                     self.text("\u{a0}", face, size);
@@ -2028,6 +2057,7 @@ impl Renderer {
                     let (first, dc_lines) = match dropcap {
                         Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT + inset), dc.lines),
                         None if *indent => ((1, s.para_indent + inset), 0),
+                        None if item.as_ref().is_some_and(|i| i.hangs) => ((1, inset), 0),
                         None => ((0, shift), 0),
                     };
                     breaker.trailing = items
@@ -2112,6 +2142,9 @@ impl Renderer {
                         }
                         let y = s.grid(p.n);
                         if let (0, Some(it)) = (i, item) {
+                            if let Some(name) = &it.name {
+                                p.page().push(Mark::Bookmark { y: y - s.leading, name: name.clone(), title: String::new(), level: 0 });
+                            }
                             let x = s.left + inset + it.bullet_x;
                             match &it.bullet {
                                 Bullet::Line(line) => p.page().push(Mark::Line { y, x, line: line.clone(), color: s.marker_color }),

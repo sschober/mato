@@ -88,9 +88,24 @@ pub enum Tree {
     /// a line end that stays one
     HardBreak,
     Strike(Box<Tree>),
+    /// `[@key, p. 3]` or `@key`: as the text it is without a bibliography,
+    /// and as written
+    Cite(Box<Tree>, String),
+    /// the list of works cited, for `//bibliography`
+    Bibliography(Vec<Reference>),
     /// a tree and how it was written, where that is not what `mato fmt`
     /// would write for it; [`Tree::resolve`] leaves only the tree
     Source(Box<Tree>, String),
+}
+
+/// a work in the list of those cited
+#[derive(Debug)]
+pub struct Reference {
+    /// what the citations link to
+    pub anchor: String,
+    /// `[1]`, where they are numbered
+    pub label: Option<String>,
+    pub text: Tree,
 }
 
 /// `rows[0]` is the head; every row has as many cells as `align`
@@ -175,7 +190,8 @@ impl Tree {
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
             | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
-            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => vec![b],
+            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => vec![b],
+            Tree::Bibliography(r) => r.iter_mut().map(|r| &mut r.text).collect(),
             Tree::Table(t) => t.rows.iter_mut().flatten().collect(),
             _ => Vec::new(),
         }
@@ -242,7 +258,9 @@ impl Tree {
                 | Tree::BlockQuote(b)
                 | Tree::Strike(b)
                 | Tree::Source(b, _)
+                | Tree::Cite(b, _)
                 | Tree::MetaDataBlock(b) => stack.push(*b),
+                Tree::Bibliography(r) => stack.extend(r.into_iter().map(|r| r.text)),
                 Tree::Table(t) => stack.extend(t.rows.into_iter().flatten()),
                 Tree::Image(a, b, c) => {
                     stack.push(*a);
@@ -377,11 +395,11 @@ impl fmt::Display for Tree {
             Tree::EmDash => write!(f, "{} [label=\"---\"]", address_of(self)),
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
-            Tree::Source(t, _) => t.fmt(f),
+            Tree::Source(t, _) | Tree::Cite(t, _) => t.fmt(f),
             Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
-            Tree::Table(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
+            Tree::Table(_) | Tree::Bibliography(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
         }
     }
 }

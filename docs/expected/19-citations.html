@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mato document</title>
+<style>
+/* Built-in fallback stylesheet for `mato html`, used when no sibling
+   `style.css` is found next to the source file. Deliberately generic;
+   a document's own style.css, the one its PDF is set with, comes on top. */
+
+:root {
+  /* the colors a document can name, as in styles/default.css */
+  --grey: #dddddd; --darkgrey: #888888; --lightgrey: #eeeeee;
+  --mato_dark_red: #A62E44;    --mdr: #A62E44;
+  --mato_dark_blue: #127CA6;   --mdb: #127CA6;
+  --mato_dark_green: #86A614;  --mdg: #86A614;
+  --mato_dark_yellow: #D99518; --mdy: #D99518;
+  --mato_dark_brown: #A67449;
+
+  --text: #1a1a1a;
+  --muted: #666;
+  --bg: #fff;
+  --link: #1a5490;
+  --rule: #ccc;
+  /* Without this, native browser chrome (scrollbars foremost) renders in
+     its light default regardless of --bg -- there's nothing here telling
+     it the page might be dark. Matters most for the data-theme overrides
+     below (an embedder's dark toggle), but belongs on every variant. */
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e6e6e6;
+    --muted: #999;
+    --bg: #1a1a1a;
+    --link: #7fb4e8;
+    --rule: #444;
+    color-scheme: dark;
+  }
+}
+
+/* Explicit override for embedders (e.g. the diary app's iframe pane) that
+   want this document to follow their OWN light/dark toggle rather than the
+   browser's `prefers-color-scheme`. An attribute selector on :root beats
+   the plain `:root` inside the @media block above on specificity alone --
+   no `!important`, no source-order dependency -- so a parent page can set
+   `data-theme` on this document's <html> (the renderer leaves
+   it unset; the embedder sets it after load, e.g. via iframe.contentDocument)
+   and it wins regardless of what the OS preference happens to be. */
+:root[data-theme="dark"] {
+  --text: #e6e6e6;
+  --muted: #999;
+  --bg: #1a1a1a;
+  --link: #7fb4e8;
+  --rule: #444;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --text: #1a1a1a;
+  --muted: #666;
+  --bg: #fff;
+  --link: #1a5490;
+  --rule: #ccc;
+  color-scheme: light;
+}
+
+/* Thumb/track tuned to the actual palette instead of the generic OS gray
+   color-scheme alone would produce, and thinned down. Standard property
+   (Chrome 121+, Safari 18.2+, Firefox long since), inherited from :root
+   so every scrollable element in the document picks it up. */
+:root { scrollbar-color: var(--rule) var(--bg); scrollbar-width: thin; }
+
+/* overflow-x:hidden on body alone (below) turned out not to be enough --
+   confirmed by actually scrolling the page horizontally, not just
+   measuring scrollWidth (which reports the same regardless of whether
+   overflow is clipped) -- html itself still allowed the viewport to
+   scroll to reveal .chapter-watermark's oversized box past the right
+   edge. Needs it here too. */
+html { background: var(--bg); overflow-x: hidden; }
+body {
+  max-width: 42em;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+  /* .chapter-watermark (below) is deliberately sized to bleed past the
+     text column, like the PDF's oversized watermark, which bleeds past
+     the page edges -- clip that overflow rather than growing a
+     horizontal scrollbar for a purely decorative element. */
+  overflow-x: hidden;
+  /* One paragraph line's actual rendered height (font-size * line-height),
+     in an absolute unit -- .dropcap (below) needs this number directly to
+     size its float to exactly N lines, which `line-height` alone can't do
+     once it's also being used to size the glyph (see .dropcap for why).
+     A style.css should override this alongside its own font-size/line-height
+     if it sets different values, the same way it already overrides
+     .dropcap's/​.chapter-mark's fonts -- otherwise the wrap math silently
+     goes back to matching *this* generic body, not theirs. */
+  --line-h: 1.68rem;
+}
+
+p { margin: 0 0 1em; text-align: justify; hyphens: auto; }
+
+h1, h2, h3, h4, h5, h6 { font-weight: 700; line-height: 1.25; margin: 1.6em 0 0.5em; }
+h1 { font-size: 1.8em; border-bottom: 1px solid var(--rule); padding-bottom: 0.2em; }
+h2 { font-size: 1.4em; }
+h3 { font-size: 1.15em; font-style: italic; font-weight: 400; }
+h4 { font-size: 1em; }
+h5, h6 { font-size: 0.9em; }
+
+code, pre { font-family: ui-monospace, 'Cascadia Code', monospace; }
+code { background: color-mix(in srgb, var(--text) 8%, transparent); padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.9em; }
+pre {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  padding: 0.8em 1em; border-radius: 6px; overflow-x: auto; margin: 1em 0;
+}
+pre code { background: none; padding: 0; }
+
+a { color: var(--link); }
+
+ul, ol { margin: 0 0 1em; padding-left: 1.4em; }
+li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
+
+table { border-collapse: collapse; margin: 1em auto; border-top: 2px solid var(--text); border-bottom: 2px solid var(--text); }
+th { text-align: left; border-bottom: 1px solid var(--text); }
+th, td { padding: 0.25em 0.8em; vertical-align: top; }
+
+blockquote p:first-child { text-indent: 0; }
+
+hr { width: 33%; border: none; border-top: 1px solid var(--rule); margin: 1.5em auto; }
+li { margin: 0.2em 0; }
+
+blockquote {
+  margin: 1em 0; padding-left: 1em;
+  border-left: 3px solid var(--rule); color: var(--muted);
+}
+
+/* title and author, for the styles that show them */
+.title-page { display: none; }
+.title-page p { margin: 0; text-indent: 0; }
+.title-page p + p { font-size: 1rem; margin: 0.5em 0 2em; }
+
+figure { margin: 1.5em 0; text-align: center; }
+figure img { max-width: 100%; height: auto; }
+figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
+
+/* Class selector, not tag-qualified (was `aside.sidenote`) -- the
+   RightSidenote match arm in mod.rs renders a <span>, not an <aside>;
+   see it for why (html5's implied-end-tag rules for <p> silently ate
+   the tag-qualified version whenever it got hoisted into a <p>). CSS
+   `float` computes an element's display to block regardless of its
+   tag, so this renders identically either way. */
+.sidenote {
+  float: right; clear: right; width: 30%; margin: 0 -35% 1em 1em;
+  font-size: 0.82em; color: var(--muted);
+}
+
+/* The float+negative-margin trick above needs real spare width beyond
+   the text column to bleed into -- exactly what a phone viewport
+   doesn't have (this document gets its own iframe viewport, sized to
+   whatever's actually rendering it -- on the diary app's mobile HTML
+   tab that's the full phone width). Below that, the negative margin
+   just pushes the note half off past the edge of the screen, forcing
+   a horizontal scroll to read it at all (reported from an actual
+   iPhone). Falls back to an ordinary in-flow block instead, styled
+   like blockquote for visual consistency with other "aside" content --
+   still visually distinct from body text (indented, muted, italic),
+   just not fighting the viewport for space it doesn't have. */
+@media (max-width: 700px) {
+  .sidenote {
+    float: none; clear: both; width: auto; display: block;
+    margin: 1em 0; padding-left: 1em;
+    border-left: 3px solid var(--rule); font-style: italic;
+  }
+}
+
+/* `<(…)`: a small label floated in
+   the left margin beside the paragraph it introduces, mirroring
+   .sidenote's own right-margin placement but flipped: float left,
+   negative *left* margin to bleed into the left gutter, positive right
+   margin to keep clear of the text that follows on the same lines. */
+.left-label {
+  float: left; clear: left; width: 30%; margin: 0 1em 1em -35%;
+  font-size: 0.82em; color: var(--muted); text-align: right;
+}
+
+/* Same reasoning as .sidenote's own mobile fallback just above --
+   no spare gutter width on a narrow phone viewport to bleed into. */
+@media (max-width: 700px) {
+  .left-label {
+    float: none; clear: both; width: auto; display: block;
+    text-align: left; margin: 1em 0 0.3em; font-style: italic;
+  }
+}
+
+sup.footnote-ref a { text-decoration: none; }
+section.footnotes {
+  margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--rule);
+  font-size: 0.88em; color: var(--muted);
+}
+section.footnotes ol { padding-left: 1.4em; }
+
+/* z-index: 0 (not just position: relative) is required here -- it's what
+   actually establishes a new stacking context. Without it, .chapter-watermark's
+   z-index: -1 below escapes past `article` entirely and paints behind the
+   *root* stacking context's content (i.e. behind all the body text), instead
+   of just behind article's own heading/badge as intended. */
+article { position: relative; z-index: 0; }
+
+/* The PDF has this as a true margin note, pulled out of the
+   text column entirely and set in the right margin at roughly heading
+   height, not inline where the ChapterMark node happens to sit in the
+   markup. `position: absolute` against `article`'s stacking context
+   (see below) reproduces that: it's taken out of flow so it doesn't
+   push the heading down, and anchored to the top-right corner of the
+   entry rather than wherever it falls in reading order. */
+.chapter-mark {
+  position: absolute; top: 0; right: 0;
+  font-size: 3.2rem; line-height: 1; font-weight: 700;
+}
+
+/* The chapter mark's watermark is a *separate*, always light grey giant
+   letter, MUCH bigger than the margin badge above (500pt in the PDF,
+   roughly 1.5x the text column's own width tall) and positioned starting below the heading,
+   biased right of center, not tucked in a corner. Approximated here at
+   a comparable scale, starting a couple lines down so it doesn't run
+   through the heading/date, and shifted right of center to match --
+   sized to bleed past the column edges the same way the PDF's
+   bleeds past the page edges (`overflow-x: hidden` on body, below,
+   keeps that from adding a horizontal scrollbar). `line-height: 1` and
+   absolute positioning keep it from pushing surrounding text down
+   despite the huge font-size. */
+.chapter-watermark {
+  /* top/left use rem/%, deliberately not em -- em on this element would
+     resolve against its OWN huge font-size below, not the body's,
+     landing it many thousands of pixels down instead of a few lines. */
+  position: absolute; top: 3.4rem; left: 62%; z-index: -1;
+  transform: translateX(-38%);
+  font-size: 34rem; line-height: 1; color: var(--rule);
+  white-space: nowrap; pointer-events: none; user-select: none;
+}
+
+/* Scales with `lines` (2 for the diary's usual single-`%` drop cap, could
+   be 3+) via the --dropcap-lines custom property the DropCap match arm
+   sets inline -- a 3-line drop cap should read as visibly bigger than a
+   2-line one, matching the PDF's own relative sizing.
+
+   Deliberately the simplest possible mechanism: a plain float, sized
+   via `line-height` as an absolute length (exactly N * one real
+   paragraph line's height, --line-h from body above -- NOT a unitless
+   multiplier of the glyph's own font-size, which is what caused the
+   original version of this bug). No `display:flex`, no explicit
+   `height` property, no `transform` -- every one of those was tried
+   here at some point to get pixel-perfect top-alignment and every one
+   of them broke the line-wrap count specifically in Safari despite
+   testing correctly in Chromium (the only engine available to verify
+   against in this environment). A plain float's content height being
+   exactly its `line-height`, for a single line of content, is old,
+   boring, unambiguous CSS with no known cross-engine disagreement --
+   unlike the interaction between floats and flex/height/transform,
+   which apparently *is* an engine-disagreement minefield. `margin-top`
+   is the one adjustable knob left for nudging vertical position; kept
+   small and negative, tuned by eye against the actual rendered font
+   rather than computed, since the "fix the overshoot precisely" path
+   is exactly what led here in the first place. */
+.dropcap {
+  float: left; font-weight: 700;
+  font-size: calc(var(--dropcap-lines, 2) * 1.5em);
+  line-height: calc(var(--dropcap-lines, 2) * var(--line-h, 1.68rem));
+  margin-top: -0.03em;
+  padding-right: 0.06em;
+}
+
+/* Old-style (text) figures via OpenType, when the loaded font supports the
+   feature (Alegreya does) -- falls back to plain lining digits harmlessly
+   otherwise. See render_literal_text() in mod.rs for where this is applied. */
+.oldstyle-nums { font-variant-numeric: oldstyle-nums; }
+.smallcaps { font-variant-caps: small-caps; }
+
+/* the works cited: a hanging indent, or the numbers in it */
+.bibliography { list-style: none; padding-left: 0; }
+.bibliography li { padding-left: 2em; text-indent: -2em; }
+.bibliography .label { display: inline-block; min-width: 2em; text-indent: 0; }
+
+</style>
+<style>
+/* The style `diary` with English text, and what the web page has besides. */
+/* diary: mato's own A5 page, Alegreya with Grenze Gotisch margin notes (German) */
+:root { --lang: de; }
+
+@page { size: A5; margin: 0.75in 75.4pt 0.75in 1in; }
+
+body { font: 11pt/13pt Alegreya; }
+p    { text-indent: 1.5em; }
+
+h1 { font-size: 10pt; font-weight: normal; text-transform: uppercase; border-bottom: 0.5pt solid; }
+h2 { font-size: 7pt; font-weight: bold; text-transform: uppercase; letter-spacing: 2pt; }
+h3 { font-size: 10pt; font-style: italic; font-weight: normal; }
+
+.note { font: 10pt "Grenze Gotisch"; }
+@media print { .note { width: 4pc; } }
+
+
+:root { --lang: en; }
+code  { font-family: "IBM Plex Mono"; }
+
+/* the HTML page */
+@media screen {
+p { text-indent: 0; }
+h1, h2, h3 { text-transform: none; }
+.note { line-height: inherit; }
+
+/* the fonts come along, in ../fonts */
+@font-face {
+  font-family: 'Alegreya';
+  src: url('../fonts/Alegreya-Variable.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'Alegreya';
+  src: url('../fonts/Alegreya-Italic-Variable.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: italic;
+}
+@font-face {
+  font-family: 'Grenze Gotisch';
+  src: url('../fonts/GrenzeGotisch-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('../fonts/IBMPlexMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+}
+
+:root {
+  --text: #17231c;
+  --muted: #58675d;
+  --bg: #ffffff;
+  --link: var(--mdb);
+  --rule: #cfd8cf;
+  /* always light grey on light paper; on a dark page that would glow,
+     so it has a color of its own there */
+  --watermark-color: var(--lightgrey);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #e4ebe5;
+    --muted: #93a398;
+    --bg: #14201a;
+    --link: #6fb8e0;
+    --rule: #35463c;
+    --watermark-color: var(--rule);
+  }
+}
+
+/* a page around this one may switch day and night with data-theme on the
+   root element, whatever the browser prefers */
+:root[data-theme="dark"] {
+  --text: #e4ebe5;
+  --muted: #93a398;
+  --bg: #14201a;
+  --link: #6fb8e0;
+  --rule: #35463c;
+  --watermark-color: var(--rule);
+}
+:root[data-theme="light"] {
+  --text: #17231c;
+  --muted: #58675d;
+  --bg: #ffffff;
+  --link: var(--mdb);
+  --rule: #cfd8cf;
+  --watermark-color: var(--lightgrey);
+}
+
+body {
+  font-family: 'Alegreya', Georgia, serif;
+  font-size: 1.15rem;
+  line-height: 1.42;
+  max-width: 34em;
+  /* font-size times line-height: the height of a drop cap's lines
+     (see --line-h in mato's default.css) */
+  --line-h: 1.633rem;
+  /* the side margins: like the PDF's in a wide window, small on a
+     phone. The chapter mark and the notes, which reach into the margin,
+     are measured by it, so that nothing is cut off. */
+  --h-margin: clamp(1.25rem, 8vw, 7.4rem);
+  padding-left: var(--h-margin);
+  padding-right: var(--h-margin);
+}
+
+/* the headings as small caps; the second one is spaced instead of bold
+   as in the PDF */
+.heading-1 {
+  font-variant: small-caps; font-weight: 400; font-size: 1.3em;
+  border: none; border-bottom: 1px solid var(--rule); padding-bottom: 0.3em;
+}
+.heading-2 {
+  font-variant: small-caps; font-weight: 400; font-size: 0.92em;
+  letter-spacing: 0.14em;
+}
+.heading-3 { font-weight: 400; font-style: italic; font-size: 1em; }
+
+/* all that stands in the margin is in Grenze Gotisch; the pale letter
+   behind the text is in the text's font */
+.chapter-mark, .sidenote, .left-label {
+  font-family: 'Grenze Gotisch', cursive;
+}
+.chapter-mark {
+  font-size: 4.2rem;
+  font-weight: 400;
+  /* out into the margin, but never beyond it: the larger of two negative
+     numbers is the one closer to zero */
+  right: max(-3.6rem, calc(-1 * (var(--h-margin) - 1rem)));
+}
+.sidenote { font-size: 0.95rem; }
+/* notes are as wide as the margin less a little; on a narrow window
+   (below 700px) default.css sets them into the text instead */
+@media (min-width: 701px) {
+  .sidenote {
+    width: calc(var(--h-margin) - 0.6rem);
+    margin: 0 calc(-1 * (var(--h-margin) - 0.6rem)) 1em 1em;
+  }
+}
+
+/* the same on the left */
+.left-label { font-size: 0.95rem; }
+@media (min-width: 701px) {
+  .left-label {
+    width: calc(var(--h-margin) - 0.6rem);
+    margin: 0 1em 1em calc(-1 * (var(--h-margin) - 0.6rem));
+  }
+}
+
+.chapter-watermark { color: var(--watermark-color); }
+
+/* paragraphs are indented, not spaced, except after a heading: such a
+   paragraph begins with a drop cap or follows a note in the left margin */
+p { margin: 0; }
+p:not(:has(.dropcap)):not(.after-label) { text-indent: 1.5em; }
+
+code, pre, .language-npm, pre code {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+pre { font-size: 0.82em; }
+}
+
+</style>
+<script type="module">
+import { justify } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/index.js";
+import { hyphenateDe } from "https://cdn.jsdelivr.net/npm/justif@0.9.1/dist/hyphenate/de.js";
+document.fonts.ready.then(() => {
+  const floatRects = [...document.querySelectorAll("article .sidenote, article .left-label")]
+    .map((el) => el.getBoundingClientRect());
+  const besideFloat = (el) => {
+    const r = el.getBoundingClientRect();
+    return floatRects.some((f) => r.top < f.bottom && r.bottom > f.top);
+  };
+  const candidates = [...document.querySelectorAll("article p, article li, article blockquote")]
+    .filter((el) => !besideFloat(el));
+  justify(candidates, {
+    hyphenate: hyphenateDe,
+  });
+});
+</script>
+</head>
+<body>
+<article>
+<p>mato breaks a paragraph as a whole (<a href="#ref-knuth1981">Knuth and Plass <span class="oldstyle-nums">1981</span></a>, pp. <span class="oldstyle-nums">1119</span>–<span class="oldstyle-nums">1121</span>), not line
+by line. Bringhurst (<a href="#ref-bringhurst2012"><span class="oldstyle-nums">2012</span></a>, ch. <span class="oldstyle-nums">2</span>) says what a good line looks like, and
+diagrams are drawn by a program of their own (see <a href="#ref-pikchr">Pikchr n.d.</a>).
+<h2 class="heading-2" id="works-cited">Works cited</h2><span class="vspace"></span>
+</p>
+<p><ul class="bibliography"><li id="ref-bringhurst2012">Bringhurst, Robert (<span class="oldstyle-nums">2012</span>). <em>The Elements of Typographic Style</em>. <span class="oldstyle-nums">4</span>th ed. Vancouver: Hartley &amp; Marks.</li><li id="ref-knuth1981">Knuth, Donald E. and Michael F. Plass (<span class="oldstyle-nums">1981</span>). &ldquo;Breaking Paragraphs into Lines&rdquo;. <em>Software: Practice and Experience</em> <span class="oldstyle-nums">11</span>(<span class="oldstyle-nums">11</span>), pp. <span class="oldstyle-nums">1119</span>–<span class="oldstyle-nums">1184</span>. <a href="https://doi.org/10.1002/spe.4380111102">https://doi.org/10.1002/spe.4380111102</a>.</li><li id="ref-pikchr"><em>Pikchr</em> (n.d.). <a href="https://pikchr.org/">https://pikchr.org/</a> (accessed <span class="oldstyle-nums">2026</span>-<span class="oldstyle-nums">12</span>-<span class="oldstyle-nums">22</span>).</li></ul>
+</p>
+
+</article>
+</body>
+</html>

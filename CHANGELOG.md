@@ -4,6 +4,17 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.10.0
+
+- **Citations and a bibliography:** `[@knuth1981, p. 3]` or `@knuth1981` cites a
+  work from a `.bib` file (`bibliography: books.bib` in the meta data, or
+  `references.bib` next to the document), `//bibliography` lists the works
+  cited. By author and year, or numbered with `--citations: numbers` in the style
+  sheet; in English and German; in the PDF and on the web page. See
+  [docs/syntax.md](docs/syntax.md#citations-and-bibliography).
+- `\@` is the sign on web pages, too.
+- For programs that use the library: `create_html_chain` takes the `Config`.
+
 ## 0.9.0
 
 - Every heading has an anchor, made of its text as on GitHub: `[there](#where-to-go)`

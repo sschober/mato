@@ -126,7 +126,7 @@ fn replace_small_caps(s: String) -> String {
 }
 
 /// replaces 0-9 with old style figure references
-fn replace_old_style_figures(s: String) -> String {
+pub(super) fn replace_old_style_figures(s: String) -> String {
     let mut result = String::new();
     for c in s.chars() {
         match c {
