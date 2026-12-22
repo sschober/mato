@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.4.1
+
+- `mato fmt` took a line of text that starts with a number (`2008. Then`) for a
+  list item and filled the paragraph in two parts.
+
 ## 0.4.0
 
 - Nearly all of GitHub's Markdown: numbered lists and task lists, `+` lists, lists

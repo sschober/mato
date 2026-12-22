@@ -157,6 +157,14 @@ fn is_text(line: &str) -> bool {
         && pass_through(line).is_none()
 }
 
+/// a line within a paragraph that only happens to start with a number
+/// ("in\n2008. Then"): text to the parser, too, unless it is the 1 of several
+fn starts_with_a_number(lines: &[&str]) -> bool {
+    let number = |l: &str| blocks::numbered(l).filter(|n| n.0 == 0).and_then(|_| l.split(['.', ')']).next()?.parse::<u32>().ok());
+    let Some(n) = number(lines[0]) else { return false };
+    pass_through(lines[0]).is_none() && !(n == 1 && lines[1..].iter().take_while(|l| !l.is_empty()).any(|l| number(l).is_some_and(|m| m <= 2)))
+}
+
 /// how many lines from here on are a block that stays as it was written:
 /// a quotation, a table, a `~~~` block, a comment, a definition, a rule,
 /// an underlined heading
@@ -325,7 +333,7 @@ fn reflow(s: &str, width: usize) -> String {
         } else if is_text(line) {
             let mut text = line.to_string();
             i += 1;
-            while i < lines.len() && is_text(lines[i]) && !lines[i].starts_with('%') && !text.ends_with('\\') && !(text.contains('\n') && raw_block(&lines[i..]) > 0) && raw_block(&lines[i..]) == 0 {
+            while i < lines.len() && (is_text(lines[i]) || starts_with_a_number(&lines[i..])) && !lines[i].starts_with('%') && !text.ends_with('\\') && !(text.contains('\n') && raw_block(&lines[i..]) > 0) && raw_block(&lines[i..]) == 0 {
                 text.push('\n');
                 text.push_str(lines[i]);
                 i += 1;

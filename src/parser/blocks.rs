@@ -1002,6 +1002,10 @@ mod tests {
         }
         // a numbered list counts on
         assert_eq!(fmt("1. a\n1. b"), "1. a\n2. b");
+        // a number at the start of a line of text
+        let text = "born in the year that came right before\n2008. Then more words that fill the line up\nand on.";
+        assert_eq!(fmt(text), "born in the year that came right before\n2008. Then more words that fill the line\nup and on.");
+        assert_eq!(fmt("x\n1. a\n2. b"), "x\n1. a\n2. b");
         assert_eq!(fmt("a  \nb"), "a\\\nb");
         assert_eq!(fmt("1. a\n   ```\n   x\n     y\n   ```\n2. b"), "1. a\n   ```\n   x\n     y\n   ```\n2. b");
     }
