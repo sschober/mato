@@ -222,6 +222,7 @@ def showcase(work, out):
         toc.append(f'<li><a href="#{sid}">{html.escape(title)}</a></li>')
         for ext in [".md", ".html", ".pdf", ".png"]:
             shutil.copy(src / (b + ext), dst / (b + ext))
+        own(dst / (b + ".html"))
         warn = f'<pre class="says">{html.escape(chr(10).join(msgs))}</pre>' if msgs else ""
         sections.append(
             f'<section class="feature" id="{sid}"><h2>{html.escape(title)}</h2>'
@@ -237,6 +238,15 @@ def showcase(work, out):
 {"".join(sections)}
 </main>"""
     (out / "showcase.html").write_text(page("Showcase, mato", "showcase.html", body))
+
+
+def own(path):
+    """mato's web pages load a script for better lines from another server;
+    the pages published here ask nobody else, for their readers' privacy"""
+    text = re.sub(r'<script type="module">.*?</script>\n?', "", path.read_text(), flags=re.S)
+    other = re.search(r"""<(?:script|img|iframe|link)\b[^>]*(?:src|href)="(?:https?:)?//[^>]*|\bfrom\s*"https?:[^"]*|url\(['"]?(?:https?:)?//[^)]*""", text)
+    assert not other, f"{path.name} loads {other.group(0)}"
+    path.write_text(text)
 
 
 def tutorial(work, out):
@@ -257,6 +267,7 @@ def tutorial(work, out):
     rest = rest.replace("</body>", f"</div>\n{typographic(FOOT)}</body>", 1)
     pdf = '<p class="as-pdf"><a href="tutorial.pdf">This page as a PDF</a></p>'
     f.write_text(f'{head}<body>\n{top("tutorial/tutorial.html", up="../")}<div class="doc">\n{pdf}{rest}')
+    own(f)
 
 
 # the site's colors by the names site.css has for them, for the tutorial's

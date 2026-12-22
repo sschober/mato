@@ -120,4 +120,6 @@ the [changelog](CHANGELOG.md). Issues and pull requests are welcome;
 ## Licence
 
 [MIT](LICENSE). The [hyphenation patterns](data/hyphen/README.md) have permissive
-licences of their own, and the fonts are under the SIL Open Font License.
+licences of their own, and the fonts are under the SIL Open Font License. The
+licences of the libraries in the program come with each download, in
+`THIRD-PARTY-LICENSES.txt`.

@@ -4,6 +4,10 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.15.2
+
+- The downloads contain the licences of the libraries in the program.
+
 ## 0.15.1
 
 - `mato -w` sets the document again when its `.bib` file changes, too, and no longer

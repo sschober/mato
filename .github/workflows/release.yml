@@ -70,6 +70,7 @@ jobs:
         run: |
           mkdir "mato-$TARGET"
           cp "target/$TARGET/release/mato" LICENSE README.md CHANGELOG.md "mato-$TARGET"
+          python3 .github/third-party.py "$TARGET" >"mato-$TARGET/THIRD-PARTY-LICENSES.txt"
           tar -czf "mato-$TARGET.tar.gz" "mato-$TARGET"
           file "mato-$TARGET/mato"
       # what a reader of the README does: unpack, get the fonts, set a page
