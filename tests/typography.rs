@@ -74,6 +74,12 @@ fn typography() {
          hyphenated {hy:.1}%, runs of 3+ {}, near a word's edge {edge:.1}% of them, inside a compound's part {}; short last lines {short:.1}% of {} paragraphs; rivers {}",
         t.justified, t.hyphen_runs, t.weak_hyphens, t.paragraphs, t.rivers
     );
+    // the limits are those of the whole bench: the few lines of the public
+    // part alone say little
+    if t.justified < 1000 {
+        eprintln!("typography: too few lines to judge, limits not checked");
+        return;
+    }
     let limits = [
         ("lines beyond 1.25x (%)", o125, LIMIT_125),
         ("lines beyond 1.6x (%)", o16, LIMIT_16),

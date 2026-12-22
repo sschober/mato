@@ -22,7 +22,19 @@ cargo test --release
 `tests/bench/`. After an intended change, `UPDATE_GOLDEN=1 cargo test
 --release --test docs` (or `--test bench`) writes the new state; look at the
 diff before you commit it. The bench and the typography tests need the
-fonts (`mato fonts install`).
+fonts (`mato fonts install`). The typography test judges the line breaking of
+a large bench that is not public; without it, it only prints its numbers.
+
+GitHub runs these tests for every push (`.github/workflows/ci.yml`).
+
+## Making a release
+
+1. Raise the version in `Cargo.toml` and write its part of `CHANGELOG.md`.
+2. `docs/site/build.sh --pictures`, if what the pictures show has changed.
+3. `git tag v0.14.0 && git push origin v0.14.0`, with the new version.
+
+The tag starts `.github/workflows/release.yml`: it runs the tests, builds `mato`
+for Linux and macOS and publishes the release with the changelog's text.
 
 [doc/internals.md](doc/internals.md) explains how mato is built.
 

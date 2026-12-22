@@ -2,7 +2,13 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
+  # a release runs these tests first (release.yml)
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -11,17 +17,30 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --all-targets
       # the library tests and the reference outputs of the docs need no
-      # fonts; the bench and the typography tests set pages and need the
-      # fonts in mato's data directory (mato fonts install)
+      # fonts
       - name: Library tests
         run: cargo test --release --lib
       - name: Docs reference outputs
         run: cargo test --release --test docs
       - name: The mato command runs
         run: ./target/release/mato --help && ./target/release/mato lint docs/tutorial/tutorial.md
+
+  # the bench sets pages and needs the fonts in mato's data directory
+  pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Fonts
+        run: ./target/release/mato fonts install
+      - name: Pages as they were set before
+        run: cargo test --release --test bench

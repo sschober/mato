@@ -12,17 +12,41 @@ Markdown.
 
 ## Install
 
-You need [Rust](https://rustup.rs), `curl` and `unzip`.
+Take the program for your computer from the [latest
+release](https://github.com/sschober/mato/releases/latest):
+
+| Computer | File |
+|---|---|
+| Mac with an Apple chip | `mato-aarch64-apple-darwin.tar.gz` |
+| Mac with an Intel chip | `mato-x86_64-apple-darwin.tar.gz` |
+| Linux, x86-64 | `mato-x86_64-unknown-linux-musl.tar.gz` |
+| Linux, ARM64 | `mato-aarch64-unknown-linux-musl.tar.gz` |
+
+In a terminal, here for a Mac with an Apple chip:
+
+```sh
+curl -LO https://github.com/sschober/mato/releases/latest/download/mato-aarch64-apple-darwin.tar.gz
+tar -xzf mato-aarch64-apple-darwin.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo mv mato-aarch64-apple-darwin/mato /usr/local/bin/
+```
+
+Or build it yourself with [Rust](https://rustup.rs):
 
 ```sh
 cargo install --git https://github.com/sschober/mato matoset
+```
+
+Then
+
+```sh
 mato fonts install
 mato hello.md
 ```
 
-The first line installs the command `mato`, the second fetches the free fonts
-its styles use, and the third writes `hello.pdf`. With `mato -w hello.md` the
-PDF follows every time you save.
+The first line fetches the free fonts mato's styles use (with `curl` and
+`unzip`), the second writes `hello.pdf`. With `mato -w hello.md` the PDF follows
+every time you save.
 
 ## Write
 

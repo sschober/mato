@@ -1,5 +1,6 @@
-/* The diary's page with English text, and Iosevka for code. */
+/* The diary's page with English text, in fonts that
+   `mato fonts install` downloads. */
 @import "diary";
 
 :root { --lang: en; }
-code  { font-family: "Iosevka Curly Slab", "IBM Plex Mono"; }
+code  { font-family: "IBM Plex Mono"; }
