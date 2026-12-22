@@ -1,4 +1,4 @@
-# The Tomato
+# The Tomato 🍅
 
 %For two hundred years much of Europe grew the tomato and
 did not dare to eat it. In 1597 John Gerard found the whole
