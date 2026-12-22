@@ -130,6 +130,11 @@ blockquote {
   border-left: 3px solid var(--rule); color: var(--muted);
 }
 
+/* title and author, for the styles that show them */
+.title-page { display: none; }
+.title-page p { margin: 0; text-indent: 0; }
+.title-page p + p { font-size: 1rem; margin: 0.5em 0 2em; }
+
 figure { margin: 1.5em 0; text-align: center; }
 figure img { max-width: 100%; height: auto; }
 figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-top: 0.4em; }
@@ -455,6 +460,7 @@ document.fonts.ready.then(() => {
 </script>
 </head>
 <body>
+<header class="title-page"><p>A mato tutorial</p></header>
 <article>
 <p><h1 class="heading-1">A mato tutorial</h1><span class="vspace"></span>
 <span class="chapter-mark" style="color:var(--mato_dark_blue)">m</span><span class="chapter-watermark" aria-hidden="true">m</span>
@@ -599,6 +605,9 @@ paragraph indent. The same sheet dresses the page <code>mato html</code> writes.
 <p>mato also looks in <code>~/.config/mato/style.css</code>, and <code>--style FILE</code> names
 another one. The style sheet reference in <code>docs/style.md</code> lists
 everything it can set.
+</p>
+<p>There is a style for slides, too: <code>mato --style slides talk.md</code> starts a
+new one at every heading of level one.
 <h2 class="heading-2">A diary entry</h2><span class="vspace"></span>
 </p>
 <p>Everything together, as the diary uses it:

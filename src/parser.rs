@@ -831,7 +831,8 @@ impl Parser<'_> {
             self.consume(b'!');
             self.consume(b'[');
             let caption = self.parse_complete_until(b"|]");
-            let mut size_spec = image_size(lit("100"), lit("100"));
+            // none given: the style's, else 100x100
+            let mut size_spec = empty();
             if self.current_char == b'|' {
                 self.consume(b'|');
                 size_spec = self.parse_image_size();
@@ -1438,7 +1439,7 @@ mod tests {
     fn image_basic() {
         assert_eq!(
             parse_to_ast("![caption](path/to/img.png)"),
-            "Document(Image(Literal(\"caption\"), Literal(\"path/to/img.png\"), ImageSizeSpec(Literal(\"100\"), Literal(\"100\"))))"
+            "Document(Image(Literal(\"caption\"), Literal(\"path/to/img.png\"), Empty))"
         );
     }
 

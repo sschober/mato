@@ -55,6 +55,46 @@ pub struct PageStyle {
     pub ragged: bool,
     /// blank grid lines between paragraphs
     pub para_space: i32,
+    /// what stands in the page's margins; None: the page number, "-3-",
+    /// centered below the text
+    pub margin_boxes: Option<Vec<MarginBox>>,
+    /// a page of its own for the document's title and author
+    pub title_page: Option<TitlePage>,
+    /// how wide diagrams and images without a size are set (None: a diagram
+    /// at Pikchr's scale, an image 100 points square) ...
+    pub image_width: Option<i32>,
+    /// ... and how high at most
+    pub image_height: Option<i32>,
+}
+
+/// a line in the page's margin (CSS's `@bottom-right` and so on)
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarginBox {
+    /// above the text, not below it
+    pub top: bool,
+    /// 0 left, 1 center, 2 right
+    pub side: u8,
+    /// empty: nothing
+    pub content: Vec<Content>,
+    /// None: the text's
+    pub size: Option<i32>,
+    pub color: Option<(u16, u16, u16)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Content {
+    Text(String),
+    /// the page's number
+    Page,
+    /// the number of pages
+    Pages,
+}
+
+/// the title is set in the first heading's font
+#[derive(Debug, Clone)]
+pub struct TitlePage {
+    pub size: i32,
+    pub color: Option<(u16, u16, u16)>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,11 +114,13 @@ pub struct HeadingStyle {
     pub space_after: i32,
     /// a rule below; the diary's date heading has one
     pub rule: bool,
+    /// it starts a new page
+    pub new_page: bool,
 }
 
 impl HeadingStyle {
     fn new(face: Face, size: i32, caps: bool, tracking: i32, rule: bool) -> HeadingStyle {
-        HeadingStyle { face, size, caps, tracking, family: None, color: None, space_before: None, space_after: 0, rule }
+        HeadingStyle { face, size, caps, tracking, family: None, color: None, space_before: None, space_after: 0, rule, new_page: false }
     }
 }
 
@@ -130,6 +172,10 @@ impl PageStyle {
             german_quotes: true,
             ragged: false,
             para_space: 0,
+            margin_boxes: None,
+            title_page: None,
+            image_width: None,
+            image_height: None,
         }
     }
 
@@ -299,6 +345,8 @@ pub struct DrawnLabel {
 /// the file cannot be embedded, which keeps the space but draws nothing
 #[derive(Clone)]
 struct Image {
+    /// its size is the style's, so it may be made smaller to fit
+    shrinks: bool,
     path: Option<Pic>,
     w: i32,
     h: i32,
@@ -845,8 +893,19 @@ impl<'a> Collector<'a> {
             _ => (String::new(), String::new()),
         };
         let pts = |v: &str| v.parse::<f64>().ok().filter(|v| *v > 0.0).map(|v| (v * PT as f64).round() as i32);
-        let (w, h) = (pts(&w).unwrap_or(100 * PT), pts(&h).unwrap_or(100 * PT));
         let file = text(path);
+        // without a size of its own as the style wants it, in the picture's
+        // proportions
+        let fit = || {
+            let st = &self.r.style;
+            let width = f64::from(st.image_width?.min(st.line_length()));
+            let (pw, ph) = crate::pdf::picture_size(&file)?;
+            let k = (width / pw).min(st.image_height.map_or(f64::MAX, |m| f64::from(m) / ph));
+            Some(((pw * k).round() as i32, (ph * k).round() as i32))
+        };
+        let fitted = if pts(&w).is_none() && pts(&h).is_none() { fit() } else { None };
+        let shrinks = fitted.is_some();
+        let (w, h) = fitted.unwrap_or((pts(&w).unwrap_or(100 * PT), pts(&h).unwrap_or(100 * PT)));
         let path = if !file.to_lowercase().ends_with(".pdf") {
             self.warnings.push(format!("image {file}: only PDF and SVG can be embedded, space left empty"));
             None
@@ -867,7 +926,7 @@ impl<'a> Collector<'a> {
             let st = self.style(Face::I, self.r.style.label_size());
             self.r.plain_line(&chars, st)
         };
-        Image { path, w, h, label }
+        Image { shrinks, path, w, h, label }
     }
 
     fn builder(&mut self) -> &mut ParaBuilder<'a> {
@@ -1130,7 +1189,16 @@ impl<'a> Collector<'a> {
                 }
                 let (w, h) = crate::diagram::size_pt(svg);
                 let ll = f64::from(self.r.style.line_length()) / f64::from(PT);
-                let k = if w > ll { ll / w } else { 1.0 };
+                let mut k = if w > ll { ll / w } else { 1.0 };
+                let st = &self.r.style;
+                if let Some(width) = st.image_width {
+                    // up to that width, its labels no larger than the text
+                    let pt = |v: i32| f64::from(v) / f64::from(PT);
+                    k = (pt(width).min(ll) / w).min(2.0 * pt(st.size) / crate::diagram::LABEL_SIZE);
+                    if let Some(max) = st.image_height {
+                        k = k.min(pt(max) / h);
+                    }
+                }
                 let (w, h) = ((w * k * f64::from(PT)).round() as i32, (h * k * f64::from(PT)).round() as i32);
                 let path = match crate::diagram::drawing(svg) {
                     Ok(d) => Some(Pic::Drawing(std::rc::Rc::new(self.drawn(&d, k)))),
@@ -1139,7 +1207,7 @@ impl<'a> Collector<'a> {
                         None
                     }
                 };
-                self.blocks.push(Block::Image(Image { path, w, h, label: None }));
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: None }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.after_block = true;
@@ -1408,6 +1476,11 @@ impl Pages<'_> {
 
     /// does an image fit with its top on grid line `n`?
     fn image_fits(&self, img: &Image, n: i32) -> bool {
+        img.h <= self.image_room(img, n)
+    }
+
+    /// the height an image may have with its top on grid line `n`
+    fn image_room(&self, img: &Image, n: i32) -> i32 {
         let label = if img.label.is_some() { self.s.label_lead() } else { 0 };
         // measured: it fits when the text after it, placed as after a
         // deferred float, could still take the page's last line
@@ -1415,7 +1488,7 @@ impl Pages<'_> {
         if !self.notes.is_empty() {
             limit = limit.min(self.trap());
         }
-        self.s.grid(n) + img.h + IMG_SHIM_DEFERRED + label <= limit
+        limit - self.s.grid(n) - IMG_SHIM_DEFERRED - label
     }
 
     /// draw an image with its top on grid line `n`; returns the grid line
@@ -1498,8 +1571,10 @@ impl Renderer {
                     rule_space |= prev_rule;
                     // a list right below a heading starts on the next
                     // line, as text does
-                    let after_heading = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space)).is_some_and(|b| matches!(b, Block::Heading { .. }));
-                    if after_heading && matches!(blocks.get(bi + 1), Some(Block::Para { item: Some(_), .. })) {
+                    let heading = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space)).and_then(|b| if let Block::Heading { level, .. } = b { Some(*level) } else { None });
+                    let list = matches!(blocks.get(bi + 1), Some(Block::Para { item: Some(_), .. }));
+                    // and on a slide everything does
+                    if heading.is_some_and(|l| list || s.headings[(l as usize).min(2)].new_page) {
                         continue;
                     }
                     // the page is full: the blank line goes to the top of
@@ -1516,7 +1591,19 @@ impl Renderer {
                     // starts on line 3, whatever its level; no blank line
                     // right after the date heading's rule
                     let hs = &s.headings[(*level as usize).min(2)];
-                    let before = if first_block {
+                    if hs.new_page {
+                        if first_block {
+                            // every such page starts on the same line
+                            (p.n, p.top_n) = (0, 0);
+                        }
+                        // images that did not fit get a page of their own
+                        while !p.at_top() {
+                            p.new_page();
+                        }
+                    }
+                    let before = if hs.new_page {
+                        hs.space_before.unwrap_or(0)
+                    } else if first_block {
                         2
                     } else if p.at_top() || prev_rule {
                         0
@@ -1529,12 +1616,14 @@ impl Renderer {
                     let step = ((hsize * 115 / 100 + s.leading - 1) / s.leading).max(1);
                     let lines = breaker.break_paragraph(items, ll, 0, (0, 0));
                     let rule = i32::from(hs.rule);
-                    // the heading only stays if 4 more lines fit
-                    let need = before + lines.len() as i32 * step + rule + hs.space_after + 4;
+                    // the heading only stays if 4 more lines fit (2 on a
+                    // page as low as a slide)
+                    let more = if lpp < 16 { 2 } else { 4 };
+                    let need = before + lines.len() as i32 * step + rule + hs.space_after + more;
                     if !p.at_top() && !p.fits(p.n + need - 1, 0) {
                         p.new_page();
                     }
-                    if !p.at_top() || first_block {
+                    if !p.at_top() || first_block || hs.new_page {
                         p.n += before;
                     }
                     // the bookmark: a destination at the line above the
@@ -1749,6 +1838,14 @@ impl Renderer {
                     if std::mem::take(&mut rule_space) {
                         p.n -= 1;
                     }
+                    // one sized by the style is made up to half smaller
+                    let room = p.image_room(img, p.n);
+                    let mut img = img.clone();
+                    if img.shrinks && img.h > room && img.h <= 2 * room {
+                        img.w = (i64::from(img.w) * i64::from(room) / i64::from(img.h)) as i32;
+                        img.h = room;
+                    }
+                    let img = &img;
                     // a float that does not fit waits for the next page;
                     // on an empty page it goes in anyway
                     if p.at_top() || p.image_fits(img, p.n) {
@@ -1928,6 +2025,61 @@ impl Renderer {
         ]
     }
 
+    /// what stands in the margins of page `n` of `total`
+    fn margin_marks(&self, n: usize, total: usize) -> Vec<Mark> {
+        let s = &self.style;
+        let Some(boxes) = &s.margin_boxes else { return self.folio(n) };
+        let line = |b: &MarginBox| {
+            let text: String = b
+                .content
+                .iter()
+                .map(|c| match c {
+                    Content::Text(t) => t.clone(),
+                    Content::Page => n.to_string(),
+                    Content::Pages => total.to_string(),
+                })
+                .collect();
+            let st = Style { font: F_R, size: b.size.unwrap_or(s.size) };
+            let line = self.plain_line(&text.chars().map(InChar::Char).collect::<Vec<_>>(), st)?;
+            let x = s.left + (s.line_length() - line.width) * i32::from(b.side) / 2;
+            let y = if b.top { s.top - 12 * PT } else { s.paper_height - s.bottom + 18 * PT };
+            Some(Mark::Line { y, x, line, color: b.color })
+        };
+        boxes.iter().filter_map(line).collect()
+    }
+
+    /// the title and the author on a page of their own, a little above its
+    /// middle; None without a title
+    fn title_page(&self, look: &TitlePage, meta: &[(String, String)]) -> Option<Vec<Mark>> {
+        let s = &self.style;
+        let of = |key: &str| meta.iter().rfind(|(k, _)| k == key).map(|(_, v)| v.trim()).filter(|v| !v.is_empty());
+        let set = |text: &str, face: Face, size: i32, fam: usize| {
+            let mut c = Collector::new(self);
+            c.fam_base = fam;
+            c.cur = Some(ParaBuilder::new(&self.fonts, None));
+            c.walk(&Tree::Literal(text.into()), face, size);
+            let items = c.cur.take().map(|b| b.finish().0).unwrap_or_default();
+            Breaker::default().break_ragged(&items, s.line_length())
+        };
+        let title = set(of("title")?, s.headings[0].face, look.size, self.heading_fam[0]);
+        let author = of("author").map(|a| set(a, Face::R, s.size, 0)).unwrap_or_default();
+        let lead = look.size * 115 / 100;
+        let gap = if author.is_empty() { 0 } else { s.leading / 2 };
+        let height = lead * title.len() as i32 + gap + s.leading * author.len() as i32;
+        let mut y = s.top + ((s.paper_height - s.top - s.bottom - height) * 45 / 100).max(0);
+        let mut marks = Vec::new();
+        for line in title {
+            y += lead;
+            marks.push(Mark::Line { y, x: s.left, line, color: look.color });
+        }
+        y += gap;
+        for line in author {
+            y += s.leading;
+            marks.push(Mark::Line { y, x: s.left, line, color: None });
+        }
+        Some(marks)
+    }
+
     /// the typography debug view's levers: for a paragraph with a line
     /// whose spaces stretch beyond 1.6x, the words whose leaving out helps
     /// most, set again without each in turn. A hint where to shorten or
@@ -1984,7 +2136,17 @@ impl Renderer {
 
     /// the set pages as a document: with the page numbers, the debug
     /// view's marks and the document info
-    fn document(&self, pages: Vec<Vec<Mark>>, meta: &[(String, String)]) -> Document {
+    fn document(&self, mut pages: Vec<Vec<Mark>>, meta: &[(String, String)]) -> Document {
+        let title_page = self.style.title_page.as_ref().and_then(|t| self.title_page(t, meta));
+        let titled = title_page.is_some();
+        if let Some(marks) = title_page {
+            // a document that is nothing but its title
+            if pages.iter().all(Vec::is_empty) {
+                pages.clear();
+            }
+            pages.insert(0, marks);
+        }
+        let total = pages.len();
         let mut report = Vec::new();
         let typo = TypoDebug::new(self.typo, &pages, &self.fonts, &mut report);
         if typo.is_some() {
@@ -1996,7 +2158,9 @@ impl Renderer {
             .enumerate()
             .map(|(pn, mut marks)| {
                 let overlay = typo.as_ref().map(|t| t.draw(&marks)).unwrap_or_default();
-                marks.extend(self.folio(pn + 1));
+                if pn > 0 || !titled {
+                    marks.extend(self.margin_marks(pn + 1, total));
+                }
                 Page { marks, overlay }
             })
             .collect();

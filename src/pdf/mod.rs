@@ -17,6 +17,13 @@ use crate::typeset::{Document, Line, Link, Mark, PGlyph, Page, Pic, Rgb, Seg, Sh
 use fixpoint::FixPoint;
 use navigation::{fmt_milli, pdf_name, text_plain, text_string, Dest, Outline};
 
+/// the size of a PDF's first page, for a picture
+pub fn picture_size(path: &str) -> Option<(f64, f64)> {
+    let (_, b) = reader::embed_first_page(&mut document::Document::default(), path).ok()?;
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    (w > 0.0 && h > 0.0).then_some((w, h))
+}
+
 /// a link's area reaches this much beyond its text on every side
 const LINK_PAD: i32 = 2 * PT;
 

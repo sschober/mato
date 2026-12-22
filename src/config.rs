@@ -12,6 +12,8 @@ pub struct Config {
     /// language
     pub lang: String,
     pub skip_preamble: bool,
+    /// the web page's style sheet; None: the one next to the source
+    pub css: Option<String>,
 }
 
 impl Config {
@@ -22,6 +24,7 @@ impl Config {
             dump_dot_file: false,
             lang: String::new(),
             skip_preamble: false,
+            css: None,
         }
     }
 

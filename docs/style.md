@@ -37,6 +37,7 @@ h2   { color: var(--accent); }
 | `editorial` | a magazine page, Alegreya flush left, big red title, wide note margin |
 | `letter` | an A4 letter in Source Serif, flush left, a blank line between paragraphs |
 | `notes` | compact A5 notes in IBM Plex Sans, flush left |
+| `slides` | 16:9 slides in IBM Plex Sans, a new one at every `#`, see [below](#slides) |
 
 `mato styles show modern` prints one. There are two ways to make it your own:
 start your sheet with `@import "modern";` and write only what differs, or
@@ -50,12 +51,14 @@ the last declaration wins.
 | Selector | Properties |
 |---|---|
 | `:root` | `--lang: en` or `de` (hyphenation and quotes); `--name: COLOR` names a color |
-| `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides |
+| `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides; margin boxes, see [below](#page-numbers-headers-and-footers) |
 | `body` | `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens` |
-| `h1` `h2` `h3` | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`) |
+| `h1` `h2` `h3` | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each) |
 | `code` | `font-family`, `font-size`, `font-weight` |
 | `a` | `color` |
+| `img` | `width` and `max-height` of diagrams and of images without a size of their own |
+| `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size` and `color` of the title |
 | `.note` | margin notes, `####` notes and chapter marks: `font` and its parts, `width`, `margin` (its left value is the gap to the text) |
 
 - `text-align` is `justify` or `left`. Flush left text is broken with care
@@ -90,6 +93,57 @@ Vertical space therefore counts in whole lines: `margin: 1lh 0 0` is a blank lin
 between paragraphs, and other values are rounded to lines. A large heading
 takes as many lines as it needs. The line height itself grows by a hair until
 the last line of a full page sits exactly on the bottom margin.
+
+## Page numbers, headers and footers
+
+Without a word about it, the page number stands centered below the text. The
+margin boxes of CSS put something else there: `@top-left`, `@top-center`,
+`@top-right`, `@bottom-left`, `@bottom-center` and `@bottom-right`, inside
+`@page`:
+
+```css
+@page {
+  @top-left     { content: "On tools"; font-size: 8pt; color: gray; }
+  @bottom-right { content: counter(page) " / " counter(pages); }
+}
+```
+
+`content` is text in quotes, `counter(page)`, `counter(pages)`, or `none`. As
+soon as there is a margin box, the default page number is gone, so
+`@page { @bottom-center { content: none; } }` leaves the pages without
+numbers. A title page has none in any case.
+
+## Slides
+
+`mato --style slides talk.md` makes slides, 16 by 9 centimetres, which any PDF
+viewer shows full screen:
+
+````markdown
+---
+title: Setting pages
+author: A. Writer
+---
+
+# Why
+
+- plain text in
+- a page out
+
+# How
+
+```pikchr
+box "Markdown" fit; arrow; box "PDF" fit
+```
+````
+
+`title` and `author` become the title slide, every `#` starts a new slide with
+its title in the same place, and `//pagebreak` starts one without a title. Diagrams
+and images are as wide as the slide allows; `![…|200x120](…)` sets a size
+instead. What does not fit goes on to the next slide.
+
+Each of these is a line in the style sheet, so your own can do the same: the
+chapters of a book, for example, start on new pages with
+`h1 { break-before: page; }`.
 
 ## The HTML page
 

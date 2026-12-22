@@ -87,7 +87,7 @@ author: Sven Schober
 
 A meta data block is a `---` line, then `key: value` lines, then a closing
 `---` line. `title` and `author` become the PDF's document properties, and
-`title` the title of the HTML page. Other keys are left alone.
+`title` the title of the HTML page. Some styles set them on a title page. Other keys are left alone.
 
 A `---` line that is not followed by such a block is an em dash, and
 `mato lint` warns about it.
@@ -100,7 +100,7 @@ A `---` line that is not followed by such a block is an em dash, and
 ```
 
 The optional `|WIDTHxHEIGHT` gives the size in points (the default is
-100x100). The image is centered, with the caption below it in small grey
+100x100, unless the [style sheet](style.md) says otherwise). The image is centered, with the caption below it in small grey
 italics. When it does not fit on the page, it goes to the top of the next one
 and the text after it fills the page. mato embeds PDF (the first page) and
 SVG; other formats leave the space empty, with a warning. HTML

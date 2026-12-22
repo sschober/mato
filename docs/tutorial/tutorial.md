@@ -167,6 +167,9 @@ mato also looks in `~/.config/mato/style.css`, and `--style FILE` names
 another one. The style sheet reference in `docs/style.md` lists
 everything it can set.
 
+There is a style for slides, too: `mato --style slides talk.md` starts a
+new one at every heading of level one.
+
 ## A diary entry
 
 Everything together, as the diary uses it:

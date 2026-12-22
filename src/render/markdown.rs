@@ -480,7 +480,9 @@ impl Render for Renderer {
             Tree::MetaDataBlock(b_exp) => format!("---\n{}---\n\n", self.render(*b_exp)),
             Tree::MetaDataItem(key, value) => format!("{key}: {value}\n"),
             Tree::Image(b1, b2, b3) => {
-                let s = format!("![{}|{}]({})", Self::unwrapped(*b1), Self::unwrapped(*b3), Self::unwrapped(*b2));
+                let size = Self::unwrapped(*b3);
+                let bar = if size.is_empty() { "" } else { "|" };
+                let s = format!("![{}{bar}{size}]({})", Self::unwrapped(*b1), Self::unwrapped(*b2));
                 self.put(s)
             }
             Tree::Color(b_exp) => format!("\\{{{}}}", self.render(*b_exp)),

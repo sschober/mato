@@ -8,12 +8,14 @@
 //! | selector | properties |
 //! |---|---|
 //! | `:root` | `--lang`, `--name: COLOR` (named colors, for `var()` and the document) |
-//! | `@page` | `size`, `margin` |
+//! | `@page` | `size`, `margin`; in it `@bottom-right` and the other five corners: `content`, `font-size`, `color` |
 //! | `body` | `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
 //! | `p` | `text-indent`, `margin`, `text-align`, `hyphens` |
-//! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` |
+//! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom`, `break-before` |
 //! | `code` | `font-family`, `font-size` |
 //! | `a` | `color` |
+//! | `img` | `width`, `max-height` (images without a size, and diagrams) |
+//! | `.title-page` | `display`, `font-size`, `color` (title and author on a page of their own) |
 //! | `.note` | `font…`, `width`, `margin` (the gap to the text) |
 //!
 //! There is no cascade beyond "the last one wins". `@import "modern"`
@@ -26,7 +28,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::font::Font;
-use crate::typeset::{Face, PageStyle, PT};
+use crate::typeset::{Content, Face, MarginBox, PageStyle, TitlePage, PT};
 
 /// basic units per inch
 const INCH: f64 = 72_000.0;
@@ -34,6 +36,9 @@ const INCH: f64 = 72_000.0;
 const DEFAULT: &str = include_str!("../styles/default.css");
 
 type Rgb = (u16, u16, u16);
+
+/// the margin boxes mato knows, `top` first, left to right
+const BOXES: [&str; 6] = ["@top-left", "@top-center", "@top-right", "@bottom-left", "@bottom-center", "@bottom-right"];
 
 /// what the style sheets set
 pub struct Setup {
@@ -267,18 +272,35 @@ impl Reader {
             if head.starts_with("@font-face") || head.starts_with("@supports") || head.starts_with("@keyframes") {
                 continue;
             }
+            if BOXES.contains(&head) {
+                self.warnings.push(format!("{at}: '{head}' belongs into @page {{ … }}"));
+                continue;
+            }
             self.block(sheet, head, body, line_at(start), &at);
         }
     }
 
     fn block(&mut self, sheet: &Sheet, head: &str, body: &str, line: usize, at: &str) {
-        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | ".note");
+        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | ".title-page" | ".note") || BOXES.contains(s);
         let selectors: Vec<&str> = split_outside(head, &[',']);
         for s in selectors.iter().filter(|s| !known(s)) {
             self.warnings.push(format!("{at}: '{s}' means nothing in the PDF (for the web alone: @media screen {{ … }})"));
         }
         let mut pos = 0;
         while pos < body.len() {
+            // a margin box within @page
+            if head == "@page" && body[pos..].trim_start().starts_with('@') {
+                if let Some(i) = find_outside(&body[pos..], &['{', ';']).filter(|i| body[pos + i..].starts_with('{')) {
+                    let line_at = |p: usize| line + body[..p].matches('\n').count();
+                    let name = body[pos..pos + i].trim();
+                    let start = pos + i + 1;
+                    let len = block_end(&body[start..]).unwrap_or(body.len() - start);
+                    let at = format!("{}:{}", sheet.name, line_at(start));
+                    self.block(sheet, name, &body[start..start + len], line_at(start), &at);
+                    pos = (start + len + 1).min(body.len());
+                    continue;
+                }
+            }
             let end = find_outside(&body[pos..], &[';']).map_or(body.len(), |i| pos + i);
             let d = &body[pos..end];
             let lead = d.len() - d.trim_start().len();
@@ -710,6 +732,8 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     let lh = st.leading;
     let space = Rel { em: size, percent: None, lh: Some(lh) };
 
+    let mut show_title = false;
+    let mut title = TitlePage { size: size * 2, color: None };
     let mut code = (st.family.clone(), Face::R);
     let mut note = (st.family.clone(), Face::R);
     for d in &decls {
@@ -788,6 +812,17 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                     }
                     "margin-top" => length(v, space).and_then(|l| lines(l, lh)).map(|n| h.space_before = Some(n)).is_some(),
                     "margin-bottom" => length(v, space).and_then(|l| lines(l, lh)).map(|n| h.space_after = n).is_some(),
+                    "break-before" => match v {
+                        "page" | "always" => {
+                            h.new_page = true;
+                            true
+                        }
+                        "auto" => {
+                            h.new_page = false;
+                            true
+                        }
+                        _ => false,
+                    },
                     "border-bottom" => {
                         h.rule = !matches!(v, "none" | "0");
                         true
@@ -808,6 +843,44 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                 _ => false,
             },
             ("a", "color") => color(v).map(|c| st.link_color = c).is_some(),
+            ("img", "width" | "max-height") => {
+                let percent = (d.prop == "width").then(|| st.line_length());
+                let l = match v {
+                    "auto" | "none" => Some(None),
+                    _ => length(v, Rel { percent, ..space }).filter(|l| *l > 0).map(Some),
+                };
+                match l {
+                    Some(l) if d.prop == "width" => st.image_width = l,
+                    Some(l) => st.image_height = l,
+                    None => {}
+                }
+                l.is_some()
+            }
+            (".title-page", "display") => {
+                show_title = v != "none";
+                true
+            }
+            (".title-page", "font-size") => length(v, Rel { percent: Some(size), ..em }).filter(|s| *s > 0).map(|s| title.size = s).is_some(),
+            (".title-page", "color") => color(v).map(|c| title.color = Some(c)).is_some(),
+            (b, prop) if BOXES.contains(&b) => {
+                let i = BOXES.iter().position(|x| *x == b).unwrap_or(0) as u8;
+                let (top, side) = (i < 3, i % 3);
+                let boxes = st.margin_boxes.get_or_insert_with(Vec::new);
+                let at = boxes.iter().position(|b| (b.top, b.side) == (top, side)).unwrap_or_else(|| {
+                    boxes.push(MarginBox { top, side, content: Vec::new(), size: None, color: None });
+                    boxes.len() - 1
+                });
+                let b = &mut boxes[at];
+                match prop {
+                    "content" => content(v).map(|c| b.content = c).is_some(),
+                    "font-size" => length(v, Rel { percent: Some(size), ..em }).filter(|s| *s > 0).map(|s| b.size = Some(s)).is_some(),
+                    "color" => color(v).map(|c| b.color = Some(c)).is_some(),
+                    _ => {
+                        unsupported(d, &mut warnings);
+                        true
+                    }
+                }
+            }
             (".note", "font-family") => family(v).map(|f| note.0 = f).is_some(),
             (".note", "font-weight") => weight(v).map(|b| note.1 = with_weight(note.1, b)).is_some(),
             (".note", "font-style") => slant(v).map(|i| note.1 = with_slant(note.1, i)).is_some(),
@@ -827,9 +900,26 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     for h in &mut st.headings {
         h.family = h.family.take().filter(|f| *f != st.family);
     }
+    st.title_page = show_title.then_some(title);
     st.code_font = face_name(&code.0, code.1);
     st.note_font = face_name(&note.0, note.1);
     Ok(Setup { style: st, line_height, lang: language.into(), warnings })
+}
+
+/// `"Page " counter(page) " of " counter(pages)`, or `none`
+fn content(v: &str) -> Option<Vec<Content>> {
+    if matches!(v, "none" | "normal") {
+        return Some(Vec::new());
+    }
+    words(v)
+        .into_iter()
+        .map(|w| match w {
+            "counter(page)" => Some(Content::Page),
+            "counter(pages)" => Some(Content::Pages),
+            _ if w.len() > 1 && w.starts_with(['"', '\'']) => Some(Content::Text(unquote(w).into())),
+            _ => None,
+        })
+        .collect()
 }
 
 fn unsupported(d: &Decl, warnings: &mut Vec<String>) {
@@ -921,12 +1011,33 @@ pub fn write(s: &Setup) -> String {
         .map_or_else(|| format!("{} {}", show_len(st.paper_width), show_len(st.paper_height)), |p| p.0.to_ascii_uppercase());
     let _ = writeln!(
         o,
-        "@page {{\n  size: {paper};\n  margin: {} {} {} {};\n}}\n",
+        "@page {{\n  size: {paper};\n  margin: {} {} {} {};",
         show_len(st.top),
         show_len(st.right),
         show_len(st.bottom),
         show_len(st.left)
     );
+    for b in st.margin_boxes.iter().flatten() {
+        let parts: Vec<String> = b
+            .content
+            .iter()
+            .map(|c| match c {
+                Content::Text(t) => format!("\"{t}\""),
+                Content::Page => "counter(page)".into(),
+                Content::Pages => "counter(pages)".into(),
+            })
+            .collect();
+        let name = BOXES[usize::from(b.side) + if b.top { 0 } else { 3 }];
+        let _ = write!(o, "  {name} {{ content: {};", if parts.is_empty() { "none".into() } else { parts.join(" ") });
+        if let Some(s) = b.size {
+            let _ = write!(o, " font-size: {};", show_pt(s));
+        }
+        if let Some(c) = b.color {
+            let _ = write!(o, " color: {};", show_color(c));
+        }
+        o.push_str(" }\n");
+    }
+    o.push_str("}\n\n");
     let _ = writeln!(o, "body {{\n  font: {}/{} {};", show_pt(st.size), show_pt(s.line_height), css_family(&st.family));
     if st.hyphenation_file.is_none() {
         o.push_str("  hyphens: none;\n");
@@ -953,6 +1064,9 @@ pub fn write(s: &Setup) -> String {
         let _ = writeln!(o, "  text-transform: {};", if h.caps { "uppercase" } else { "none" });
         let _ = writeln!(o, "  letter-spacing: {};", if h.tracking == 0 { "normal".into() } else { show_pt(h.tracking) });
         let _ = writeln!(o, "  border-bottom: {};", if h.rule { "0.5pt solid" } else { "none" });
+        if h.new_page {
+            o.push_str("  break-before: page;\n");
+        }
         if let Some(c) = h.color {
             let _ = writeln!(o, "  color: {};", show_color(c));
         }
@@ -976,6 +1090,23 @@ pub fn write(s: &Setup) -> String {
     };
     let _ = writeln!(o, "code {{\n{}  font-size: {}%;\n}}\n", face(split_face(&st.code_font)), st.code_size);
     let _ = writeln!(o, "a {{\n  color: {};\n}}\n", show_color(st.link_color));
+    if let Some(t) = &st.title_page {
+        let _ = writeln!(o, ".title-page {{\n  display: block;\n  font-size: {};", show_pt(t.size));
+        if let Some(c) = t.color {
+            let _ = writeln!(o, "  color: {};", show_color(c));
+        }
+        o.push_str("}\n\n");
+    }
+    if st.image_width.is_some() || st.image_height.is_some() {
+        o.push_str("@media print {\n  img {");
+        if let Some(w) = st.image_width {
+            let _ = write!(o, " width: {};", if w == st.line_length() { "100%".into() } else { show_pt(w) });
+        }
+        if let Some(h) = st.image_height {
+            let _ = write!(o, " max-height: {};", show_pt(h));
+        }
+        o.push_str(" }\n}\n\n");
+    }
     let _ = writeln!(o, "/* notes in the margin */\n.note {{\n{}  font-size: {};\n}}\n", face(split_face(&st.note_font)), show_pt(st.size + st.note_size));
     let _ = writeln!(o, "@media print {{\n  .note {{\n    width: {};\n    margin: 0 {};\n  }}\n}}", show_len(st.note_width), show_pt(st.note_gutter));
     o
@@ -1009,6 +1140,24 @@ mod tests {
         let got = one(&write(&want));
         assert_eq!(format!("{:?}", got.style), format!("{:?}", want.style));
         assert_eq!(got.lang, "den");
+    }
+
+    #[test]
+    fn slides_and_margin_boxes() {
+        let s = one("@page { size: A5; @bottom-right { content: \"Seite \" counter(page) \"/\" counter(pages); color: red }\n margin: 2cm; }\n\
+                     h1 { break-before: page } .title-page { display: block; font-size: 200% }\nimg { width: 50%; max-height: 3cm }");
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        let boxes = s.style.margin_boxes.unwrap();
+        assert_eq!(boxes.len(), 1);
+        assert_eq!((boxes[0].top, boxes[0].side, boxes[0].content.len()), (false, 2, 4));
+        assert_eq!(s.style.left, 56_693);
+        assert!(s.style.headings[0].new_page && !s.style.headings[1].new_page);
+        assert_eq!(s.style.title_page.unwrap().size, 22 * PT);
+        assert_eq!(s.style.image_width, Some((421_000 - 2 * 56_693) / 2));
+        // none: no page number; elsewhere than in @page: a warning
+        assert!(one("@page { @bottom-center { content: none } }").style.margin_boxes.unwrap()[0].content.is_empty());
+        assert_eq!(one("@page { }\n@top-left { content: \"x\" }").warnings.len(), 1);
+        assert_eq!(one("@page { @top-left { content: url(x) } }").warnings.len(), 1);
     }
 
     #[test]

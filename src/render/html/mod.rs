@@ -68,6 +68,7 @@ pub struct Renderer<'a> {
     footnotes: Vec<String>,
     footnote_counter: usize,
     title: Option<String>,
+    author: Option<String>,
     config: &'a Config,
 }
 
@@ -76,6 +77,7 @@ pub fn new(config: &Config) -> Renderer<'_> {
         footnotes: Vec::new(),
         footnote_counter: 0,
         title: None,
+        author: None,
         config,
     }
 }
@@ -343,6 +345,8 @@ impl Renderer<'_> {
             Tree::MetaDataItem(key, value) => {
                 if key.eq_ignore_ascii_case("title") {
                     self.title = Some(value);
+                } else if key.eq_ignore_ascii_case("author") {
+                    self.author = Some(value);
                 }
                 String::new()
             }
@@ -615,7 +619,9 @@ impl Renderer<'_> {
         // wrap the whole thing in one opening/closing tag pair to balance it.
         let article_body = Self::hoist_sidenotes(&format!("<p>{body}</p>"));
 
-        let preamble_css = if self.config.skip_preamble {
+        let preamble_css = if let Some(css) = &self.config.css {
+            css.clone()
+        } else if self.config.skip_preamble {
             String::new()
         } else {
             // the PDF's style sheet; `preamble.css` is its name from when the
@@ -644,6 +650,11 @@ impl Renderer<'_> {
             format!("<section class=\"footnotes\"><ol>{items}</ol></section>")
         };
 
+        // shown when the style sheet says `.title-page { display: block }`
+        let title_page = self.title.as_ref().map_or_else(String::new, |t| {
+            let author = self.author.as_ref().map_or_else(String::new, |a| format!("<p>{}</p>", escape_html(a)));
+            format!("<header class=\"title-page\"><p>{}</p>{author}</header>\n", escape_html(t))
+        });
         let title = self.title.clone().unwrap_or_else(|| "mato document".to_string());
         // mato's -l/--lang values ("den", "en", ...) aren't valid HTML lang
         // attribute values -- map the ones actually in use, fall back to
@@ -659,7 +670,7 @@ impl Renderer<'_> {
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
              <title>{title}</title>\n<style>\n{DEFAULT_CSS}\n</style>\n\
              <style>\n{preamble_css}\n</style>\n\
-             {JUSTIF_SCRIPT}\n</head>\n<body>\n<article>\n{article_body}\n{footnotes_html}\n\
+             {JUSTIF_SCRIPT}\n</head>\n<body>\n{title_page}<article>\n{article_body}\n{footnotes_html}\n\
              </article>\n</body>\n</html>\n",
             title = escape_html(&title),
         )

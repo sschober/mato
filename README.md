@@ -59,12 +59,17 @@ themselves.
 
 ## Styles
 
-mato comes with nine page styles. `mato styles` lists them; pick one with
+mato comes with nine page styles, and one for slides. `mato styles` lists them; pick one with
 `mato --style modern doc.md`:
 
 ![The nine styles: classic, book, diary, modern, swiss, technical, editorial, letter, notes](assets/styles.png)
 
-`mato styles samples DIR` sets this sample page in each style.
+`mato styles samples DIR` sets a sample page in each style.
+
+`mato --style slides talk.md` makes slides: a title slide from the document's
+`title` and `author`, then a new one at every `#`.
+
+![Slides set by mato](assets/slides.png)
 
 ## Page setup
 

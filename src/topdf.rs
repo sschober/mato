@@ -123,6 +123,10 @@ impl Job {
             config.source_file = self.input.clone();
             config.lang = self.setup()?.lang;
             config.skip_preamble = self.no_style;
+            if !self.styles.is_empty() {
+                let css: Result<Vec<String>, String> = self.styles.iter().map(|s| css::inline_imports(&Sheet::named(s)?)).collect();
+                config.css = Some(css?.join("\n"));
+            }
             let mut render: Box<dyn Render + '_> = Box::new(html::new(&config));
             Ok(transform(&mut render, &mut create_html_chain(true), &config, &self.text()?))
         })

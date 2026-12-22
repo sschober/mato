@@ -27,6 +27,7 @@ pub const STYLES: &[Style] = &[
     style!("editorial"),
     style!("letter"),
     style!("notes"),
+    style!("slides"),
 ];
 
 impl Style {

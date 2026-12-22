@@ -4,6 +4,19 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.3.1
+
+- **Slides:** `mato --style slides talk.md`, 16:9, with a title slide and a new
+  slide at every `#`.
+
+- New in style sheets, for slides and for everything else: `break-before: page`
+  for headings, headers, footers and page numbers in the margin boxes of
+  `@page` (`@bottom-right { content: counter(page); }`), `.title-page`,
+  and `img { width; max-height }` for diagrams and images without a size.
+
+- Fixed: `mato html --style NAME` took only the language from the style.
+  `mato fmt` no longer writes `|100x100` into images without a size.
+
 ## 0.3.0
 
 mato stands on its own now: nothing of groff is left in it, neither its file
