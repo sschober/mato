@@ -323,7 +323,7 @@ def github(work, docs, assets):
     shutil.rmtree(pics, ignore_errors=True)
     pics.mkdir(parents=True)
     out = ["# Showcase", "", "What you write, and what mato sets. The sources are in [showcase/](showcase); this page is",
-           "made from them by `docs/site/pictures.sh`.", ""]
+           "made from them by `docs/site/build.sh --pictures`.", ""]
     for b, title, note, text, msgs in snippets(work / "showcase"):
         shutil.copy(work / "showcase" / f"{b}.png", pics / f"{b}.png")
         note = re.sub(r"</?code>", "`", note)
@@ -338,7 +338,7 @@ def github(work, docs, assets):
 if __name__ == "__main__":
     work, out = Path(sys.argv[1]), Path(sys.argv[2])
     VERSION = sys.argv[3] if len(sys.argv) > 3 else "mato"
-    if out.name == "assets":  # pictures.sh
+    if out.name == "assets":  # build.sh --pictures
         github(work, DOCS, out)
         sys.exit()
     FOOT = FOOT.format(version=html.escape(VERSION))

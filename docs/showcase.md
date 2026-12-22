@@ -1,7 +1,7 @@
 # Showcase
 
 What you write, and what mato sets. The sources are in [showcase/](showcase); this page is
-made from them by `docs/site/pictures.sh`.
+made from them by `docs/site/build.sh --pictures`.
 
 ## Paragraphs
 
