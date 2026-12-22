@@ -19,6 +19,8 @@ Three kinds are enough to begin with:
 | San Marzano |  100 g | sauce      |
 | Beefsteak   |  450 g | sandwiches |
 
+Whichever you choose, three rules hold:
+
 1. Never put them in the refrigerator.
 2. Salt them **before** the oil.
 3. Keep the stalks: that is where the smell is.

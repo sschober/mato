@@ -294,7 +294,7 @@ def index(work, out):
 </div>
 <div class="set">
 <div class="pick" role="group" aria-label="Style of the page">{pick}</div>
-<a class="page" href="hero/classic.pdf"><img src="hero/classic.webp" alt="The text beside it, set by mato in the style classic" width="1300" height="1560"></a>
+<a class="page" href="hero/classic.pdf"><img src="hero/classic.webp" alt="The text beside it, set by mato in the style classic" width="1300" height="1664"></a>
 </div>
 </section>
 <main class="start">

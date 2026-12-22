@@ -47,7 +47,7 @@ done
 cp -r "$docs/site/hero" "$work"
 hero() {
     # the same small sheet for all, or an A4 page would be shown too small
-    printf '@import "%s";\n:root { --lang: en; }\n@page { size: 150mm 180mm; margin: 14mm 36mm 14mm 16mm; }\n' "$1" >"$1.css"
+    printf '@import "%s";\n:root { --lang: en; }\n@page { size: 150mm 192mm; margin: 14mm 36mm 14mm 16mm; }\n' "$1" >"$1.css"
     timeout 60 "$mato" --style "$1.css" tomato.md -o "$1.pdf" 2>/dev/null
     pdftoppm -r 300 -scale-to-x 1300 -scale-to-y -1 -f 1 -l 1 -singlefile -png "$1.pdf" "$1"
     magick "$1.png" -quality 88 "$1.webp"
@@ -80,7 +80,7 @@ END
       sed 's/&/\&amp;/g; s/</\&lt;/g' "$work/hero/tomato.md"
       echo '</code></pre><div class="set"><img src="hero/book.webp" style="display:block"></div></section>'
     } >"$work/readme.html"
-    chromium --headless --disable-gpu --hide-scrollbars --user-data-dir="$work/profile" --window-size=1240,750 \
+    chromium --headless --disable-gpu --hide-scrollbars --user-data-dir="$work/profile" --window-size=1240,796 \
         --force-device-scale-factor=1.5 --virtual-time-budget=4000 --screenshot="$work/readme.png" "file://$work/readme.html" 2>/dev/null
     magick "$work/readme.png" -strip +dither -colors 96 "PNG8:$out/hero.png"
     # the sample page in every style
