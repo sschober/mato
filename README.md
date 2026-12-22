@@ -68,6 +68,7 @@ GitHub. For the page there is more:
 | `[@knuth1981, p. 3]` | a citation, from a `.bib` file |
 | `//bibliography` | the list of works cited |
 
+- All of this is on the [documentation pages](https://sschober.github.io/mato/), too.
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full
   page; here it is [as mato sets it](docs/tutorial/tutorial.pdf).
 - The [showcase](docs/showcase.md) has a picture of every feature.

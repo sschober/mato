@@ -1,0 +1,64 @@
+# The documentation pages, built by docs/site/build.sh and published at
+# https://sschober.github.io/mato/. Every branch builds them, main publishes.
+# (Once, in the repository's settings: Pages, Source: GitHub Actions.)
+name: Site
+
+on:
+  push:
+    branches: ['**']
+    paths: ['docs/**', 'src/**', 'styles/**', 'assets/*.svg', 'Cargo.*', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build mato
+        run: cargo build --release
+      - name: Programs and fonts the pages need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils imagemagick webp fonts-noto-color-emoji
+          ./target/release/mato fonts install
+          # ImageMagick 6 has no command "magick"
+          if ! command -v magick; then
+            printf '#!/bin/sh\ncase $1 in identify) exec "$@";; *) exec convert "$@";; esac\n' | sudo tee /usr/local/bin/magick
+            sudo chmod +x /usr/local/bin/magick
+          fi
+      # build.sh keeps mato's warnings to itself; a character or a font that
+      # is missing here should not go unseen
+      - name: Nothing is missing
+        run: |
+          for f in docs/site/hero/tomato.md docs/tutorial/tutorial.md; do
+            ./target/release/mato "$f" -o /tmp/page.pdf 2>&1 | tee -a /tmp/said
+          done
+          ! grep -v ' in [0-9]* ms$' /tmp/said
+      - name: Build the pages
+        run: docs/site/build.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/site/out
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    # the newer pages win, but a publication under way is finished
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy
