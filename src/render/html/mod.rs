@@ -12,9 +12,8 @@
 use std::fmt::Write as _;
 
 use crate::config::Config;
-use crate::{locate_and_load_preamble, syntax::DocType, Render, Tree};
+use crate::{css, die, locate, syntax::DocType, Render, Tree};
 
-const PREAMBLE_FILE_NAME: &str = "preamble.css";
 const DEFAULT_CSS: &str = include_str!("default.css");
 
 /// Justif (https://justif.lyall.co) -- Knuth-Plass justification and
@@ -260,7 +259,7 @@ impl Renderer<'_> {
             // branch also never uses `name` (no NAMED id support for this
             // level there either) -- dropped here to match.
             Tree::Heading(b, 3, _) => {
-                format!("<span class=\"left-label\">{}</span>", self.render_inner(*b))
+                format!("<span class=\"note left-label\">{}</span>", self.render_inner(*b))
             }
             Tree::Heading(b, level, name) => {
                 let tag = match level {
@@ -282,8 +281,8 @@ impl Renderer<'_> {
             }
             // a color is a name (`\{mdg}`) before what it colors, not a
             // parent of it; the chapter mark and the margin note read it
-            // with `leading_color` and resolve it through preamble.css's
-            // `--mato-<name>`, as groff does through `.NEWCOLOR`. Anywhere
+            // with `leading_color` and resolve it through the style sheet's
+            // `--<name>`. Anywhere
             // else it colors nothing (matolint warns).
             Tree::Color(_) => String::new(),
             // mom.rs's own ChapterMark arm produces two visually distinct
@@ -303,7 +302,7 @@ impl Renderer<'_> {
                 let letter = self.render_inner(*b);
                 match color {
                     Some(color_name) => format!(
-                        "<span class=\"chapter-mark\" style=\"color:var(--mato-{name})\">{letter}</span>\
+                        "<span class=\"chapter-mark\" style=\"color:var(--{name})\">{letter}</span>\
                          <span class=\"chapter-watermark\" aria-hidden=\"true\">{letter}</span>",
                         name = escape_attr(&color_name),
                     ),
@@ -365,10 +364,10 @@ impl Renderer<'_> {
                 let content = self.render_inner(*b);
                 match color {
                     Some(name) => format!(
-                        "<span class=\"sidenote\" style=\"color:var(--mato-{})\">{content}</span>",
+                        "<span class=\"note sidenote\" style=\"color:var(--{})\">{content}</span>",
                         escape_attr(&name)
                     ),
-                    None => format!("<span class=\"sidenote\">{content}</span>"),
+                    None => format!("<span class=\"note sidenote\">{content}</span>"),
                 }
             }
             Tree::HyperRef(text, url) => {
@@ -481,9 +480,9 @@ impl Renderer<'_> {
     /// -- an acceptable trade for a floated margin note, and it's what
     /// keeps justif's own justification from breaking instead.
     fn hoist_sidenotes(html: &str) -> String {
-        const ASIDE_OPEN: &str = "<span class=\"sidenote\">";
+        const ASIDE_OPEN: &str = "<span class=\"note sidenote\">";
         const ASIDE_CLOSE: &str = "</span>";
-        const LABEL_OPEN: &str = "<span class=\"left-label\">";
+        const LABEL_OPEN: &str = "<span class=\"note left-label\">";
         const LABEL_CLOSE: &str = "</span>";
         const VSPACE: &str = "<span class=\"vspace\"></span>";
         const P_OPEN: &str = "<p>";
@@ -682,7 +681,13 @@ impl Renderer<'_> {
         let preamble_css = if self.config.skip_preamble {
             String::new()
         } else {
-            locate_and_load_preamble(self.config, PREAMBLE_FILE_NAME, "")
+            // the PDF's style sheet; `preamble.css` is its name from when the
+            // PDF had none
+            ["style.css", "preamble.css"]
+                .iter()
+                .find_map(|n| locate(&self.config.source_file, n))
+                .map(|p| css::Sheet::file(&p).and_then(|s| css::inline_imports(&s)).unwrap_or_else(|e| die!("{e}")))
+                .unwrap_or_default()
         };
 
         let footnotes_html = if self.footnotes.is_empty() {

@@ -1,7 +1,14 @@
-/* HTML sibling of preamble.mom -- same fonts, same NEWCOLOR palette,
-   translated to CSS. Picked up automatically by matohtml the same way
-   preamble.mom is picked up by matogrout (see locate_and_load_preamble in
-   mato/src/lib.rs -- same sibling-file lookup, different file name). */
+/* The diary's page with English text, and Iosevka for code. */
+@import "diary";
+
+:root { --lang: en; }
+code  { font-family: "Iosevka Curly Slab", "IBM Plex Mono"; }
+
+/* the HTML page */
+@media screen {
+p { text-indent: 0; }
+h1, h2, h3 { text-transform: none; }
+.note { line-height: inherit; }
 
 /* Self-hosted (same /fonts/ nginx alias -> /srv/www/fonts/ as Iosevka
    below) rather than the Google Fonts CDN -- the CDN URLs are versioned
@@ -37,27 +44,18 @@
 }
 
 :root {
-  --mato-grey: #dddddd;
-  --mato-darkgrey: #888888;
-  --mato-lightgrey: #eeeeee;
-  --mato-mato_dark_red: #A62E44;    --mato-mdr: #A62E44;
-  --mato-mato_dark_blue: #127CA6;   --mato-mdb: #127CA6;
-  --mato-mato_dark_green: #86A614;  --mato-mdg: #86A614;
-  --mato-mato_dark_yellow: #D99518; --mato-mdy: #D99518;
-  --mato-mato_dark_brown: #A67449;
-
   --text: #2b2620;
   --muted: #6b6255;
   --bg: #fdfaf3;
-  --link: var(--mato-mdb);
+  --link: var(--mdb);
   --rule: #d8d0bf;
   /* mom's watermark is always plain 'lightgrey' (#eeeeee) on white paper --
-     matches --mato-lightgrey exactly, and reads as subtle against a light
+     matches --lightgrey exactly, and reads as subtle against a light
      --bg. On a dark --bg that same #eeeeee would glow instead of sitting
      quietly behind the text, so this is themed independently of --rule
      rather than reusing it (see the dark blocks below and .chapter-watermark
      further down). */
-  --watermark-color: var(--mato-lightgrey);
+  --watermark-color: var(--lightgrey);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -87,9 +85,9 @@
   --text: #2b2620;
   --muted: #6b6255;
   --bg: #fdfaf3;
-  --link: var(--mato-mdb);
+  --link: var(--mdb);
   --rule: #d8d0bf;
-  --watermark-color: var(--mato-lightgrey);
+  --watermark-color: var(--lightgrey);
 }
 
 body {
@@ -246,4 +244,5 @@ p:not(:has(.dropcap)):not(.after-label) { text-indent: 1.5em; }
 
 code, pre, .language-npm, pre code {
   font-family: 'Iosevka Curly Slab', ui-monospace, monospace;
+}
 }

@@ -10,6 +10,7 @@
 use std::fs;
 
 use crate::config::Config;
+use crate::css::{self, Sheet};
 use crate::render::grout;
 use crate::{create_default_chain, transform, Render};
 
@@ -19,17 +20,14 @@ pub struct Job {
     pub input: String,
     /// the PDF to write; None: the grout is returned instead
     pub pdf_out: Option<String>,
-    /// the page setup; None: `preamble.mom` next to the input, else
-    /// ~/.config/mato/preamble.mom, else the diary's built-in setup
-    pub preamble_file: Option<String>,
-    /// the page setup itself (mom syntax), instead of any file; `mato
-    /// --style` passes a style here
-    pub preamble_text: Option<String>,
-    pub no_preamble: bool,
-    /// the setup when no preamble file is found (mom syntax, as a
-    /// `preamble.mom`); None: the diary's (`grout::PageStyle::diary`).
-    /// The `mato` program passes `NEUTRAL_PREAMBLE`
-    pub default_preamble: Option<String>,
+    /// style sheets, each a built-in style's name or a file, the later on
+    /// top of the earlier. Empty: `style.css` next to the input, else
+    /// ~/.config/mato/style.css, else mato's defaults
+    pub styles: Vec<String>,
+    /// mato's defaults, whatever files there are
+    pub no_style: bool,
+    /// `en` or `de`, whatever the style sheet says
+    pub lang: Option<String>,
     /// the typography debug view: None off, Some(false) on, Some(true)
     /// with kerns (`grout::typo_from_env` reads MATO_DEBUG_TYPO)
     pub typo: Option<bool>,
@@ -39,29 +37,12 @@ pub struct Job {
 pub struct Output {
     /// the grout, when there was no `pdf_out`
     pub grout: Option<String>,
-    /// warnings about the preamble
+    /// warnings about the style sheet
     pub warnings: Vec<String>,
     /// the typography debug view's summary, one line each (empty when
     /// the view is off)
     pub typography: Vec<String>,
 }
-
-/// the page setup of the `mato` program when there is no `preamble.mom`:
-/// A4, Alegreya with IBM Plex Mono for code (both downloaded by
-/// `mato fonts install`), English hyphenation and quotes. (`matogrout` and the diary keep
-/// the diary's A5 setup.) `--lang de` swaps the last two lines.
-pub const NEUTRAL_PREAMBLE: &str = "\
-.PAPER A4
-.L_MARGIN 1.25i
-.R_MARGIN 1.25i
-.T_MARGIN 1i
-.B_MARGIN 1i
-.PT_SIZE 11
-.AUTOLEAD 2
-.CODE_FAMILY IBMPlexMono
-.hla en
-.hpf hyphen.en
-";
 
 impl Job {
     /// a job for `input` writing `pdf`
@@ -88,34 +69,37 @@ impl Job {
         })
     }
 
+    /// the page setup from the style sheets
+    pub fn setup(&self) -> Result<css::Setup, String> {
+        let lang = self.lang.as_deref();
+        if !self.styles.is_empty() {
+            let sheets: Vec<Sheet> = self.styles.iter().map(|s| Sheet::named(s)).collect::<Result<_, _>>()?;
+            return css::read(&sheets, lang);
+        }
+        if self.no_style {
+            return css::read(&[], lang);
+        }
+        if let Some(p) = crate::locate(&self.input, "style.css") {
+            return css::read(&[Sheet::file(&p)?], lang);
+        }
+        // what mato read before it had style sheets
+        if let Some(p) = crate::locate(&self.input, "preamble.mom") {
+            let mom = fs::read_to_string(&p).map_err(|e| format!("cannot read '{}': {e}", p.display()))?;
+            let mut setup: css::Setup = grout::preamble::parse(&mom).into();
+            setup.warnings.insert(0, format!("{0} is in the old format; 'mato styles convert {0} > style.css' makes a style sheet of it", p.display()));
+            return Ok(setup);
+        }
+        css::read(&[], lang)
+    }
+
     fn set(&self) -> Result<Output, String> {
         let mut result = Output::default();
         let mut config = Config::default();
         config.source_file = self.input.clone();
-        config.lang = "den".into();
-        config.skip_preamble = self.no_preamble;
-        let mut text_preamble = match (&self.preamble_text, &self.preamble_file) {
-            (Some(t), _) => t.clone(),
-            (None, Some(f)) => fs::read_to_string(f).map_err(|e| format!("cannot read preamble '{f}': {e}"))?,
-            (None, None) => crate::locate_and_load_preamble(&config, "preamble.mom", ""),
-        };
-        // `.STYLE NAME`: a built-in style, changed by the lines after it
-        text_preamble = crate::styles::expand(&text_preamble)?;
-        if text_preamble.trim().is_empty() && !self.no_preamble {
-            if let Some(d) = &self.default_preamble {
-                text_preamble = d.clone();
-            }
-        }
-        let style = if text_preamble.trim().is_empty() {
-            grout::PageStyle::diary()
-        } else {
-            let setup = grout::preamble::parse(&text_preamble);
-            result.warnings.extend(setup.warnings.iter().map(|w| w.to_string()));
-            if let Some(l) = setup.lang {
-                config.lang = l;
-            }
-            setup.style
-        };
+        let setup = self.setup()?;
+        result.warnings = setup.warnings;
+        config.lang = setup.lang;
+        let style = setup.style;
         let mut chain = create_default_chain(&config, true);
         let mut renderer = grout::new(style)?;
         renderer.typo = self.typo;

@@ -1,0 +1,11 @@
+/* book: an A5 reading page in Source Serif, generous leading */
+@page { size: A5; margin: 0.8in 0.9in 0.9in 0.7in; }
+
+body { font: 10pt/13pt "Source Serif 4"; }
+p    { text-indent: 1.2em; }
+
+h1 { font-size: 14pt; font-style: italic; font-weight: normal; text-transform: none; border-bottom: none; margin-bottom: 1lh; }
+h2 { font-size: 9pt; font-weight: normal; text-transform: uppercase; letter-spacing: 2pt; }
+h3 { font-size: 9pt; font-style: italic; font-weight: normal; }
+
+.note { font: 8pt "Source Serif 4"; }

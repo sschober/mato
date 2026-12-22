@@ -1,0 +1,13 @@
+/* swiss: a strict grid in Inter, wide left margin, hierarchy by weight alone */
+@page { size: A4; margin: 1in 1in 1in 2.4in; }
+
+body { font: 9.5pt/13.5pt Inter; }
+p    { margin: 1lh 0 0; text-indent: 0; text-align: left; }
+a    { color: black; }
+
+h1 { font-size: 19.5pt; font-weight: bold; text-transform: none; border-bottom: none; margin-bottom: 2lh; }
+h2 { font-size: 9.5pt; font-weight: bold; text-transform: none; letter-spacing: normal; margin-top: 2lh; }
+h3 { font-size: 8.5pt; font-weight: normal; font-style: normal; }
+
+.note { font: 8.5pt Inter; }
+@media print { .note { width: 9pc; } }

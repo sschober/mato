@@ -1,7 +1,7 @@
 //! matogrout: typeset a mato markdown file directly to groff
 //! intermediate output (grout), without troff/mom.
 //!
-//! usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble] [--debug-typo[=kern]] [-v]
+//! usage: matogrout <file.md> [-o out.pdf] [-w] [--style NAME|file.css | --no-style] [--debug-typo[=kern]] [-v]
 //!
 //! without -o the grout goes to stdout; with -o it becomes the given PDF
 //! file (`mato::gropdf`, in-process). Fonts and hyphenation patterns
@@ -12,9 +12,9 @@
 //! `-w` sets the file again after every write to it (needs `-o`): the
 //! preview pane of `matoedit`.
 //!
-//! The page setup (paper, margins, fonts, sizes, colors) comes from the
-//! same `preamble.mom` the groff back-end uses: next to the input file,
-//! else ~/.config/mato/preamble.mom, else the diary's built-in setup.
+//! The page setup (paper, margins, fonts, sizes, colors) comes from a style
+//! sheet (`mato::css`): `style.css` next to the input file, else
+//! ~/.config/mato/style.css, else mato's defaults.
 use std::io::Write;
 use std::time::Instant;
 
@@ -37,8 +37,8 @@ pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => job.pdf_out = it.next().cloned(),
-            "--preamble" => job.preamble_file = it.next().cloned(),
-            "--no-preamble" => job.no_preamble = true,
+            "--style" => job.styles.extend(it.next().cloned()),
+            "--no-style" => job.no_style = true,
             "-w" | "--watch" => watch = true,
             // the typography debug view (see `grout::TypoDebug`)
             "--debug-typo" => job.typo = Some(false),
@@ -79,7 +79,7 @@ pub fn cli(argv: Vec<String>) -> std::io::Result<()> {
     }
 }
 
-const USAGE: &str = "usage: matogrout <file.md> [-o out.pdf] [-w] [--preamble file.mom | --no-preamble] [--debug-typo[=kern]] [-v]";
+const USAGE: &str = "usage: matogrout <file.md> [-o out.pdf] [-w] [--style NAME|file.css | --no-style] [--debug-typo[=kern]] [-v]";
 
 /// the job, with its messages on stderr and the grout (without -o) on stdout
 fn run(job: &Job) -> Result<(), String> {

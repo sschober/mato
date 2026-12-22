@@ -1,6 +1,6 @@
 //! The bench: grout measured against troff-kp, without troff.
 //!
-//! A fixture directory holds documents (`NAME.md`), their `preamble.mom`,
+//! A fixture directory holds documents (`NAME.md`), their `style.css`,
 //! optionally `lang` (the hyphenation language, default `den`) and, per
 //! document, `NAME.ref.lines`: troff-kp's output lines, frozen once by
 //! `tests/bench/freeze.sh`. The test sets every document with grout,
@@ -46,7 +46,7 @@ fn fixture_dirs() -> Vec<PathBuf> {
         .filter_map(|r| std::fs::read_dir(r).ok())
         .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.join("preamble.mom").is_file())
+        .filter(|p| p.join("style.css").is_file() || p.join("preamble.mom").is_file())
         .collect();
     dirs.sort();
     dirs
@@ -54,20 +54,16 @@ fn fixture_dirs() -> Vec<PathBuf> {
 
 /// set a document as matogrout does, with the directory's preamble
 fn typeset(md: &Path, lang: &str) -> String {
-    let dir = md.parent().unwrap();
     let mut config = Config::default();
     config.source_file = md.to_string_lossy().into_owned();
     config.lang = lang.into();
-    let setup = grout::preamble::parse(&std::fs::read_to_string(dir.join("preamble.mom")).unwrap());
-    if let Some(l) = setup.lang {
-        config.lang = l;
-    }
+    let setup = mato::topdf::Job { input: config.source_file.clone(), ..Default::default() }.setup().unwrap();
+    config.lang = setup.lang;
     let mut chain = create_default_chain(&config, true);
     // troff's own line breaking: the bench measures everything else
     let mut style = setup.style;
     style.troff_breaking = true;
-    // the frozen troff output has mom's default (English) quotes; the
-    // preambles predate .SMARTQUOTES DE
+    // the frozen troff output has mom's default (English) quotes
     style.german_quotes = false;
     let renderer = grout::new(style).unwrap();
     let mut render: Box<dyn Render + '_> = Box::new(renderer);

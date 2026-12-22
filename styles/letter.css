@@ -1,0 +1,12 @@
+/* letter: an A4 letter in Source Serif, flush left, a blank line between paragraphs */
+@page { size: A4; margin: 4.5cm 2cm 2.5cm 2.5cm; }
+
+body { font: 11pt/14pt "Source Serif 4"; }
+p    { margin: 1lh 0 0; text-indent: 0; text-align: left; }
+
+h1, h2, h3 { font-size: 11pt; text-transform: none; letter-spacing: normal; }
+h1, h2 { font-weight: bold; }
+h1 { border-bottom: none; }
+h3 { font-style: italic; font-weight: normal; }
+
+.note { font: 9pt "Source Serif 4"; }

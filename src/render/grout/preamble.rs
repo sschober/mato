@@ -1,5 +1,6 @@
-//! Reads the page setup for grout from a mom preamble (`preamble.mom`),
-//! the same file the groff back-end uses, so one preamble serves both.
+//! Reads the mom preambles (`preamble.mom`) mato used before it had style
+//! sheets (`css`): for `mato styles convert`, and for a document that still
+//! has only such a file.
 //!
 //! Only the macros that matter for grout's layout are interpreted; known
 //! macros without effect here are skipped quietly, anything else gives a
@@ -7,6 +8,7 @@
 //! (`PageStyle::diary()`), except the right margin: without `.PAGE` or
 //! `.R_MARGIN` it is 1i on whatever paper the preamble chose.
 use super::{Face, PageStyle, PT};
+use crate::css::fit_line_height as adjust_lead;
 
 /// basic units per inch
 const INCH: f64 = 72_000.0;
@@ -69,31 +71,20 @@ fn delta(s: &str) -> Option<i32> {
     length(s.trim_start_matches('+'), 'p', 0)
 }
 
-/// mom's TRAPS: with PRINTSTYLE TYPESET the document lead grows by single
-/// units until the last line of the page sits on the bottom margin
-pub fn adjust_lead(lead: i32, paper_height: i32, top: i32, bottom: i32) -> i32 {
-    let depth = paper_height - bottom - lead;
-    let mut lines = 1;
-    while top + lead * lines < depth {
-        lines += 1;
-    }
-    lines -= 1;
-    if lines <= 0 {
-        return lead;
-    }
-    let mut adj = 1;
-    while top + (lead + adj) * lines <= depth {
-        adj += 1;
-    }
-    lead + adj
-}
-
 /// what a preamble sets, applied to the diary defaults
 pub struct Setup {
     pub style: PageStyle,
+    /// the lead before it is fitted to the page
+    pub lead: i32,
     /// mato's hyphenation language (`.hla`), if set
     pub lang: Option<String>,
     pub warnings: Vec<String>,
+}
+
+impl From<Setup> for crate::css::Setup {
+    fn from(s: Setup) -> Self {
+        crate::css::Setup { style: s.style, line_height: s.lead, lang: s.lang.unwrap_or_else(|| "den".into()), warnings: s.warnings }
+    }
 }
 
 pub fn parse(text: &str) -> Setup {
@@ -442,6 +433,7 @@ pub fn parse(text: &str) -> Setup {
     st.german_quotes = quotes.unwrap_or_else(|| lang.as_deref().is_none_or(|l| l.starts_with("de")));
     Setup {
         style: st,
+        lead: base,
         lang,
         warnings,
     }

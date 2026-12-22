@@ -6,13 +6,18 @@
 <title>A mato tutorial</title>
 <style>
 /* Built-in fallback stylesheet for `matohtml`, used when no sibling
-   `preamble.css` is found next to the source file (mirrors how the groff
-   renderer falls back to default-preamble.mom). Deliberately generic --
-   documents that care about matching a specific PDF look (fonts, colors,
-   heading styles) should ship their own preamble.css, the same way they'd
-   ship a preamble.mom for the groff/PDF side. */
+   `style.css` is found next to the source file. Deliberately generic;
+   a document's own style.css, the one its PDF is set with, comes on top. */
 
 :root {
+  /* the colors a document can name, as in styles/default.css */
+  --grey: #dddddd; --darkgrey: #888888; --lightgrey: #eeeeee;
+  --mato_dark_red: #A62E44;    --mdr: #A62E44;
+  --mato_dark_blue: #127CA6;   --mdb: #127CA6;
+  --mato_dark_green: #86A614;  --mdg: #86A614;
+  --mato_dark_yellow: #D99518; --mdy: #D99518;
+  --mato_dark_brown: #A67449;
+
   --text: #1a1a1a;
   --muted: #666;
   --bg: #fff;
@@ -92,7 +97,7 @@ body {
      in an absolute unit -- .dropcap (below) needs this number directly to
      size its float to exactly N lines, which `line-height` alone can't do
      once it's also being used to size the glyph (see .dropcap for why).
-     Preamble.css should override this alongside its own font-size/line-height
+     A style.css should override this alongside its own font-size/line-height
      if it sets different values, the same way it already overrides
      .dropcap's/​.chapter-mark's fonts -- otherwise the wrap math silently
      goes back to matching *this* generic body, not theirs. */
@@ -266,10 +271,31 @@ article { position: relative; z-index: 0; }
 
 </style>
 <style>
-/* HTML sibling of preamble.mom -- same fonts, same NEWCOLOR palette,
-   translated to CSS. Picked up automatically by matohtml the same way
-   preamble.mom is picked up by matogrout (see locate_and_load_preamble in
-   mato/src/lib.rs -- same sibling-file lookup, different file name). */
+/* The diary's page with English text, and Iosevka for code. */
+/* diary: mato's own A5 page, Alegreya with Grenze Gotisch margin notes (German) */
+:root { --lang: de; }
+
+@page { size: A5; margin: 0.75in 75.4pt 0.75in 1in; }
+
+body { font: 11pt/13pt Alegreya; }
+p    { text-indent: 1.5em; }
+
+h1 { font-size: 10pt; font-weight: normal; text-transform: uppercase; border-bottom: 0.5pt solid; }
+h2 { font-size: 7pt; font-weight: bold; text-transform: uppercase; letter-spacing: 2pt; }
+h3 { font-size: 10pt; font-style: italic; font-weight: normal; }
+
+.note { font: 10pt "Grenze Gotisch"; }
+@media print { .note { width: 4pc; } }
+
+
+:root { --lang: en; }
+code  { font-family: "Iosevka Curly Slab", "IBM Plex Mono"; }
+
+/* the HTML page */
+@media screen {
+p { text-indent: 0; }
+h1, h2, h3 { text-transform: none; }
+.note { line-height: inherit; }
 
 /* Self-hosted (same /fonts/ nginx alias -> /srv/www/fonts/ as Iosevka
    below) rather than the Google Fonts CDN -- the CDN URLs are versioned
@@ -305,27 +331,18 @@ article { position: relative; z-index: 0; }
 }
 
 :root {
-  --mato-grey: #dddddd;
-  --mato-darkgrey: #888888;
-  --mato-lightgrey: #eeeeee;
-  --mato-mato_dark_red: #A62E44;    --mato-mdr: #A62E44;
-  --mato-mato_dark_blue: #127CA6;   --mato-mdb: #127CA6;
-  --mato-mato_dark_green: #86A614;  --mato-mdg: #86A614;
-  --mato-mato_dark_yellow: #D99518; --mato-mdy: #D99518;
-  --mato-mato_dark_brown: #A67449;
-
   --text: #2b2620;
   --muted: #6b6255;
   --bg: #fdfaf3;
-  --link: var(--mato-mdb);
+  --link: var(--mdb);
   --rule: #d8d0bf;
   /* mom's watermark is always plain 'lightgrey' (#eeeeee) on white paper --
-     matches --mato-lightgrey exactly, and reads as subtle against a light
+     matches --lightgrey exactly, and reads as subtle against a light
      --bg. On a dark --bg that same #eeeeee would glow instead of sitting
      quietly behind the text, so this is themed independently of --rule
      rather than reusing it (see the dark blocks below and .chapter-watermark
      further down). */
-  --watermark-color: var(--mato-lightgrey);
+  --watermark-color: var(--lightgrey);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -355,9 +372,9 @@ article { position: relative; z-index: 0; }
   --text: #2b2620;
   --muted: #6b6255;
   --bg: #fdfaf3;
-  --link: var(--mato-mdb);
+  --link: var(--mdb);
   --rule: #d8d0bf;
-  --watermark-color: var(--mato-lightgrey);
+  --watermark-color: var(--lightgrey);
 }
 
 body {
@@ -515,6 +532,7 @@ p:not(:has(.dropcap)):not(.after-label) { text-indent: 1.5em; }
 code, pre, .language-npm, pre code {
   font-family: 'Iosevka Curly Slab', ui-monospace, monospace;
 }
+}
 
 </style>
 <script type="module">
@@ -538,7 +556,7 @@ document.fonts.ready.then(() => {
 <body>
 <article>
 <p><h1 class="heading-1">A mato tutorial</h1><span class="vspace"></span>
-<span class="chapter-mark" style="color:var(--mato-mato_dark_blue)">m</span><span class="chapter-watermark" aria-hidden="true">m</span>
+<span class="chapter-mark" style="color:var(--mato_dark_blue)">m</span><span class="chapter-watermark" aria-hidden="true">m</span>
 <span class="dropcap" style="--dropcap-lines:2">m</span>ato turns a small Markdown dialect into typeset PDF and into HTML. You
 write plain text with a few marks in it, and mato sets it with real
 typography: justified lines broken as whole paragraphs, hyphenation,
@@ -611,7 +629,7 @@ caret and the note in parentheses:
 The note goes to the bottom of the page, and it may contain other
 markup and even parentheses of its own.
 </p>
-<p class="has-sidenote"><span class="sidenote">Like this one.</span> A note in the margin is written with <code>&gt;(...)</code>. It
+<p class="has-sidenote"><span class="note sidenote">Like this one.</span> A note in the margin is written with <code>&gt;(...)</code>. It
 appears in the right margin next to the line where it was written.
 <h2 class="heading-2">Headings and links</h2><span class="vspace"></span>
 </p>

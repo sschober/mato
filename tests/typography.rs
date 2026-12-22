@@ -23,21 +23,17 @@ fn dirs() -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join("preamble.mom").is_file())
+        .filter(|p| p.join("style.css").is_file() || p.join("preamble.mom").is_file())
         .collect();
     out.sort();
     out
 }
 
 fn stats_of(md: &Path) -> TypoStats {
-    let dir = md.parent().unwrap();
     let mut config = Config::default();
     config.source_file = md.to_string_lossy().into_owned();
-    config.lang = std::fs::read_to_string(dir.join("lang")).map(|l| l.trim().to_string()).unwrap_or_else(|_| "den".into());
-    let setup = grout::preamble::parse(&std::fs::read_to_string(dir.join("preamble.mom")).unwrap());
-    if let Some(l) = setup.lang {
-        config.lang = l;
-    }
+    let setup = mato::topdf::Job { input: config.source_file.clone(), ..Default::default() }.setup().unwrap();
+    config.lang = setup.lang;
     let mut chain = create_default_chain(&config, true);
     let renderer = grout::new(setup.style).unwrap();
     let stats = renderer.stats.clone();

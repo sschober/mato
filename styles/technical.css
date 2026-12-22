@@ -1,0 +1,13 @@
+/* technical: IBM Plex Serif text, Plex Sans headings, Plex Mono code */
+@page { size: A4; margin: 0.9in 1.8in 0.9in 1.2in; }
+
+body { font: 10pt/14pt "IBM Plex Serif"; }
+p    { margin: 1lh 0 0; text-indent: 0; }
+code { font-size: 90%; }
+
+h1, h2, h3 { font-family: "IBM Plex Sans"; font-weight: bold; text-transform: none; }
+h1 { font-size: 18pt; border-bottom: none; margin-bottom: 1lh; }
+h2 { font-size: 11pt; letter-spacing: normal; }
+h3 { font-size: 9pt; font-style: italic; }
+
+.note { font: 8pt "IBM Plex Sans"; }

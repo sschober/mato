@@ -18,6 +18,7 @@ use crate::process::{canonicalize, chain, code_block, image_converter};
 pub mod afm;
 pub mod bincache;
 pub mod config;
+pub mod css;
 pub mod data;
 pub mod diagram;
 pub mod fontinstall;
@@ -98,56 +99,28 @@ pub fn create_html_chain(replace_numerals: bool) -> Chain<'static> {
 
 const MATO_CONFIG_DIR_NAME: &str = "mato";
 
-/// locates and reads a preamble file.
-///
-/// algorithm for locating:
-///
-/// 1. a *sibbling* file, located side-by-side the input file is searched, named `name`
-/// 2. if not found, a user-wide configuration under $XDG_CONFIG_HOME/mato/`name` is searched
-/// 3. if not found, the `default_preamble` string is returned
+/// the file `name` that goes with a document: next to it, else the user's
+/// own in `$XDG_CONFIG_HOME/mato` (`~/.config/mato`)
+pub fn locate(source_file: &str, name: &str) -> Option<PathBuf> {
+    let config_home = env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|x| !x.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var("HOME").ok().map(|h| Path::new(&h).join(".config")));
+    let own = config_home.map(|c| c.join(MATO_CONFIG_DIR_NAME).join(name));
+    let found = [Some(parent_dir(source_file).join(name)), own].into_iter().flatten().find(|p| p.is_file());
+    m_dbg!("{name}: {found:?}");
+    found
+}
+
+/// the text of `locate`'s file, else `default_preamble`
 pub fn locate_and_load_preamble(config: &Config, name: &str, default_preamble: &str) -> String {
     if config.skip_preamble {
-        return "".to_string();
+        return String::new();
     }
-    let sibbling_preamble = crate::parent_dir(&config.source_file).join(name);
-    if sibbling_preamble.as_path().is_file() {
-        m_dbg!("found sibbling preamble: {}", sibbling_preamble.display());
-        fs::read_to_string(&sibbling_preamble)
-            .unwrap_or_else(|e| die!("cannot read preamble '{}': {e}", sibbling_preamble.display()))
-    } else {
-        // no sibbling preamble
-        // 1. try XDG_CONFIG_HOME
-        let config_home = match env::var("XDG_CONFIG_HOME") {
-            Ok(xdg_config_home) => {
-                m_dbg!("XDG_CONFIG_HOME = {}", xdg_config_home);
-                xdg_config_home
-            }
-            Err(_) => {
-                m_dbg!("XDG_CONFIG_HOME not set");
-                // 2. try $HOME/.config
-                match env::var("HOME") {
-                    Ok(home_path) => format!("{home_path}/.config"),
-                    Err(_) => "".to_string(),
-                }
-            }
-        };
-        if !config_home.is_empty() {
-            // construct mato config path
-            let mato_config_path = Path::new(&config_home).join(MATO_CONFIG_DIR_NAME);
-            if mato_config_path.exists() {
-                m_dbg!("found mato config path {:?}: ", mato_config_path);
-                let user_peamble_path = mato_config_path.join(name);
-                if user_peamble_path.exists() {
-                    m_dbg!("found user preamble: {:?}", user_peamble_path);
-                    return fs::read_to_string(&user_peamble_path)
-                        .unwrap_or_else(|e| die!("cannot read preamble '{}': {e}", user_peamble_path.display()));
-                }
-            } else {
-                m_dbg!("mato config path not found: {:?}", mato_config_path);
-            }
-        }
-        m_dbg!("preamble:\t\tbuilt-in");
-        default_preamble.to_owned()
+    match locate(&config.source_file, name) {
+        Some(p) => fs::read_to_string(&p).unwrap_or_else(|e| die!("cannot read '{}': {e}", p.display())),
+        None => default_preamble.to_owned(),
     }
 }
 

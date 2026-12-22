@@ -1,0 +1,5 @@
+/* The diary's page with English text, and Iosevka for code. */
+@import "diary";
+
+:root { --lang: en; }
+code  { font-family: "Iosevka Curly Slab", "IBM Plex Mono"; }

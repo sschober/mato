@@ -1,0 +1,14 @@
+/* modern: IBM Plex Sans, flush left, space between paragraphs, a red accent */
+:root { --accent: #B0412E; }
+
+@page { size: A4; margin: 1.1in 2.2in 1in 1.4in; }
+
+body { font: 10pt/15pt "IBM Plex Sans"; }
+p    { margin: 1lh 0 0; text-indent: 0; text-align: left; }
+a    { color: var(--accent); }
+
+h1 { font-size: 24pt; font-weight: bold; text-transform: none; border-bottom: none; margin-bottom: 1lh; }
+h2 { font-size: 12pt; font-weight: bold; text-transform: uppercase; letter-spacing: 2pt; color: var(--accent); }
+h3 { font-size: 9pt; font-weight: bold; font-style: normal; }
+
+.note { font: 8pt "IBM Plex Sans"; }

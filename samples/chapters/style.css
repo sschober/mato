@@ -1,0 +1,83 @@
+:root {
+  --lang: de;
+  --darkgrey: #888888;
+  --lightgrey: #EEEEEE;
+  --mato_dark_red: #A62E44;
+  --mdr: #A62E44;
+  --mato_dark_blue: #127CA6;
+  --mdb: #127CA6;
+  --mato_dark_green: #86A614;
+  --mdg: #86A614;
+  --mato_dark_yellow: #D99518;
+  --mdy: #D99518;
+  --mato_dark_brown: #A67449;
+  --grey: #DDDDDD;
+}
+
+@page {
+  size: A5;
+  margin: 0.75in 75.4pt 0.75in 1in;
+}
+
+body {
+  font: 11pt/13pt "Minion Pro";
+}
+
+p {
+  margin: 0;
+  text-indent: 16.5pt;
+  text-align: justify;
+}
+
+h1 {
+  font-family: "Minion Pro";
+  font-size: 10pt;
+  font-weight: normal;
+  font-style: normal;
+  text-transform: uppercase;
+  letter-spacing: normal;
+  border-bottom: 0.5pt solid;
+}
+
+h2 {
+  font-family: "Minion Pro";
+  font-size: 7pt;
+  font-weight: normal;
+  font-style: normal;
+  text-transform: uppercase;
+  letter-spacing: 2pt;
+  border-bottom: none;
+}
+
+h3 {
+  font-family: "Minion Pro";
+  font-size: 10pt;
+  font-weight: normal;
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: normal;
+  border-bottom: none;
+}
+
+code {
+  font-family: "Iosevka Curly Slab";
+  font-size: 80%;
+}
+
+a {
+  color: rgb(0% 30% 90%);
+}
+
+/* notes in the margin */
+.note {
+  font-family: "Minion Pro";
+  font-style: italic;
+  font-size: 10pt;
+}
+
+@media print {
+  .note {
+    width: 48pt;
+    margin: 0 11pt;
+  }
+}

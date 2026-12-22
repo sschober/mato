@@ -7,7 +7,7 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
-use mato::topdf::{Job, NEUTRAL_PREAMBLE};
+use mato::topdf::Job;
 use mato::watch;
 
 // the single programs, each with its `cli(argv)`
@@ -42,21 +42,23 @@ mod lint;
 const USAGE: &str = "\
 mato - typesets Markdown into PDF
 
-usage: mato <file.md> [-o out.pdf] [-w] [--style NAME] [--lang en|de] [--preamble file.mom | --no-preamble]
+usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de]
        mato <command> [arguments]
 
   <file.md>         writes <file>.pdf next to it (-o: another name)
   -w, --watch       sets the file again whenever it is saved
-  --style NAME      a built-in page style (mato styles lists them); with
-                    --preamble, that file's lines change the style
-  --lang en|de      hyphenation and quotes (default en; a preamble.mom decides itself)
-  --preamble FILE   page setup in mom syntax (default: preamble.mom next to the file,
-                    else ~/.config/mato/preamble.mom, else A4 with mato's fonts)
+  --style STYLE     a built-in page style (mato styles lists them) or a style
+                    sheet; again for one that changes the first. Without it:
+                    style.css next to the file, else ~/.config/mato/style.css,
+                    else A4 with mato's fonts
+  --no-style        mato's defaults, whatever style.css there is
+  --lang en|de      hyphenation and quotes (default: the style's, English)
 
 commands:
   styles            lists the page styles; styles show NAME prints one as a
-                    preamble.mom to start from; styles samples [DIR] sets
-                    a sample page in each (DIR/NAME.pdf)
+                    style.css to start from; styles samples [DIR] sets a
+                    sample page in each (DIR/NAME.pdf); styles convert
+                    preamble.mom makes a style sheet of an old preamble
   check             is everything installed that mato needs?
   fonts install     installs the fonts and hyphenation patterns
   html <file.md>    HTML on stdout
@@ -125,18 +127,27 @@ fn main() -> ExitCode {
 /// `mato <file.md>`: the PDF
 fn pdf(args: &[String]) -> ExitCode {
     let mut job = Job { typo: mato::render::grout::typo_from_env(), ..Job::default() };
-    let mut lang = "en".to_string();
-    let mut style = None;
     let mut input = None;
     let mut watch = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => job.pdf_out = it.next().cloned(),
-            "--preamble" => job.preamble_file = it.next().cloned(),
-            "--no-preamble" => job.no_preamble = true,
-            "--style" | "-s" => style = it.next().cloned(),
-            "--lang" | "-l" => lang = it.next().cloned().unwrap_or_default(),
+            "--no-style" => job.no_style = true,
+            "--style" | "-s" => match it.next() {
+                Some(s) => job.styles.push(s.clone()),
+                None => {
+                    eprintln!("mato: --style wants a name ({}) or a file", mato::styles::names());
+                    return ExitCode::from(2);
+                }
+            },
+            "--lang" | "-l" => match it.next().map(String::as_str) {
+                Some(l @ ("en" | "de")) => job.lang = Some(l.into()),
+                l => {
+                    eprintln!("mato: --lang wants en or de, not '{}'", l.unwrap_or(""));
+                    return ExitCode::from(2);
+                }
+            },
             "-w" | "--watch" => watch = true,
             "--debug-typo" => job.typo = Some(false),
             "--debug-typo=kern" => job.typo = Some(true),
@@ -159,33 +170,11 @@ fn pdf(args: &[String]) -> ExitCode {
         eprintln!("mato: '{input}' is neither a file nor a command (mato help)");
         return ExitCode::from(2);
     }
-    let german = match lang.as_str() {
-        "en" => false,
-        "de" | "den" => true,
-        other => {
-            eprintln!("mato: --lang wants en or de, not '{other}'");
+    for st in &job.styles {
+        if let Err(e) = mato::css::Sheet::named(st) {
+            eprintln!("mato: {e}");
             return ExitCode::from(2);
         }
-    };
-    let lang_of = |p: &str| if german { mato::styles::german(p) } else { p.to_string() };
-    job.default_preamble = Some(lang_of(NEUTRAL_PREAMBLE));
-    if let Some(name) = style {
-        let Some(st) = mato::styles::get(&name) else {
-            eprintln!("mato: no style '{name}' (there are {})", mato::styles::names());
-            return ExitCode::from(2);
-        };
-        // the style, then the lines of --preamble that change it
-        let mut text = lang_of(st.preamble);
-        if let Some(f) = job.preamble_file.take() {
-            match std::fs::read_to_string(&f) {
-                Ok(t) => text.push_str(&t),
-                Err(e) => {
-                    eprintln!("mato: cannot read preamble '{f}': {e}");
-                    return ExitCode::FAILURE;
-                }
-            }
-        }
-        job.preamble_text = Some(text);
     }
     let out = job.pdf_out.clone().unwrap_or_else(|| pdf_name(&input));
     job.pdf_out = Some(out.clone());
@@ -241,12 +230,12 @@ fn styles(args: &[String]) -> ExitCode {
             for s in STYLES {
                 println!("{:<10} {}", s.name, s.summary());
             }
-            println!("\nmato --style NAME doc.md; 'mato styles show NAME > preamble.mom' to change one");
+            println!("\nmato --style NAME doc.md; 'mato styles show NAME > style.css' to change one");
             ExitCode::SUCCESS
         }
         Some("show") => match args.get(1).and_then(|n| get(n)) {
             Some(s) => {
-                print!("{}", s.preamble);
+                print!("{}", s.css);
                 ExitCode::SUCCESS
             }
             None => {
@@ -268,11 +257,10 @@ fn styles(args: &[String]) -> ExitCode {
             let mut failed = false;
             for s in STYLES {
                 let out = dir.join(format!("{}.pdf", s.name));
-                let preamble = s.preamble.to_string();
                 let job = Job {
                     input: md.to_string_lossy().into_owned(),
                     pdf_out: Some(out.to_string_lossy().into_owned()),
-                    preamble_text: Some(preamble),
+                    styles: vec![s.name.into()],
                     ..Job::default()
                 };
                 match job.run() {
@@ -286,8 +274,27 @@ fn styles(args: &[String]) -> ExitCode {
             let _ = std::fs::remove_file(&md);
             if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
+        Some("convert") => {
+            let Some(f) = args.get(1) else {
+                eprintln!("mato: styles convert preamble.mom");
+                return ExitCode::from(2);
+            };
+            let mom = match std::fs::read_to_string(f) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("mato: cannot read '{f}': {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let setup: mato::css::Setup = mato::render::grout::preamble::parse(&mom).into();
+            for w in &setup.warnings {
+                eprintln!("mato: {w}");
+            }
+            print!("{}", mato::css::write(&setup));
+            ExitCode::SUCCESS
+        }
         Some(other) => {
-            eprintln!("mato: styles [show NAME | samples [DIR]], not '{other}'");
+            eprintln!("mato: styles [show NAME | samples [DIR] | convert preamble.mom], not '{other}'");
             ExitCode::from(2)
         }
     }

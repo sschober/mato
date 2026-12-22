@@ -1,0 +1,12 @@
+/* notes: compact A5 notes in IBM Plex Sans, flush left */
+@page { size: A5; margin: 0.6in 1.1in 0.6in 0.6in; }
+
+body { font: 9pt/13pt "IBM Plex Sans"; }
+p    { margin: 1lh 0 0; text-indent: 0; text-align: left; }
+
+h1, h2 { font-weight: bold; text-transform: none; letter-spacing: normal; }
+h1 { font-size: 13pt; border-bottom: none; }
+h2 { font-size: 9pt; }
+h3 { font-size: 8pt; font-style: italic; font-weight: normal; }
+
+.note { font: 7pt "IBM Plex Sans"; }
