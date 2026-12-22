@@ -208,18 +208,14 @@ impl Renderer<'_> {
                 format!("<code>{s}</code>")
             }
             Tree::Diagram(svg) => format!("<figure class=\"diagram\">{}</figure>", crate::diagram::for_html(&svg)),
-            // Level 3 (####) is not a heading but a small label in the left
-            // margin beside the paragraph that follows, without a
-            // heading's vertical space and without an anchor.
-            Tree::Heading(b, 3, _) => {
-                format!("<span class=\"note left-label\">{}</span>", self.render_inner(*b))
-            }
             Tree::Heading(b, level, name) => {
                 let tag = match level {
                     0 => "h1",
                     1 => "h2",
                     2 => "h3",
-                    _ => "h4",
+                    3 => "h4",
+                    4 => "h5",
+                    _ => "h6",
                 };
                 let id = if name.is_empty() {
                     String::new()
@@ -302,7 +298,7 @@ impl Renderer<'_> {
             // tag either way, so it renders identically.
             // a color at the start of a note colors it, as in the PDF
             Tree::LeftSidenote(b) => {
-                format!("<span class=\"note left-label here\">{}</span>", without_tags(&self.render_inner(*b)))
+                format!("<span class=\"note left-label\">{}</span>", without_tags(&self.render_inner(*b)))
             }
             Tree::RightSidenote(b) => {
                 let color = leading_color(&b);
@@ -442,13 +438,8 @@ impl Renderer<'_> {
     /// zero or one (just its own drop cap, if any) regardless of whether
     /// it also carries a sidenote.
     ///
-    /// Also marks (but doesn't need to hoist -- it's already correctly
-    /// positioned as a preceding sibling straight out of the renderer,
-    /// see the Heading match arm's `level == 3` case) whichever paragraph
-    /// follows a `.left-label`: the exact same justif blindness applies
-    /// to a float on either side (see JUSTIF_SCRIPT's `.has-sidenote`
-    /// exclusion for why this matters, and the gap it silently left
-    /// otherwise).
+    /// A `.left-label` moves to the start of its paragraph, too, whose tag
+    /// then says so (see JUSTIF_SCRIPT's `.has-sidenote` exclusion).
     ///
     /// Has to be a plain string splice done on the fully-rendered body,
     /// not a tree restructure -- the flat `</p>\n<p>`-marker paragraph
@@ -463,14 +454,11 @@ impl Renderer<'_> {
         const ASIDE_CLOSE: &str = "</span>";
         const LABEL_OPEN: &str = "<span class=\"note left-label\">";
         const LABEL_CLOSE: &str = "</span>";
-        // `<(…)`: like a label, but found in the paragraph it belongs to
-        const HERE_OPEN: &str = "<span class=\"note left-label here\">";
-        const VSPACE: &str = "<span class=\"vspace\"></span>";
         const P_OPEN: &str = "<p>";
         const P_OPEN_SIDENOTE: &str = "<p class=\"has-sidenote\">";
         // Also excludes text-indent (preamble.css) -- unlike a right
         // sidenote (which can land mid-paragraph anywhere, indent status
-        // unaffected), a paragraph right after a #### label is always a
+        // unaffected), a paragraph with a left label is always a
         // section-opener the same way one right after a real heading is,
         // and the PDF does not indent those either.
         const P_OPEN_LABEL: &str = "<p class=\"has-sidenote after-label\">";
@@ -486,39 +474,20 @@ impl Renderer<'_> {
         let mut cur_p_start: Option<usize> = None;
         let mut cur_p_has_sidenote = false;
         // True when the currently-open paragraph's tag was already
-        // written marked up front (because a .left-label preceded it --
-        // see pending_label below), as opposed to plain P_OPEN needing a
+        // marked because of a .left-label in it, as opposed to plain P_OPEN needing a
         // later replace_range if a sidenote also lands in it. Guards that
         // replace_range: it hardcodes P_OPEN.len() as the byte range to
         // replace, which would corrupt an already-longer marked tag if a
         // paragraph gets marked both ways (a rare but real case -- a
         // labeled paragraph that also contains a sidenote).
         let mut cur_p_already_marked = false;
-        // Holds a .left-label's markup (plus an immediately-following
-        // .vspace, if present) between being found and being emitted.
-        // Unlike a sidenote, which is found *inside* the paragraph it
-        // gets hoisted backward out of, a label is found still sitting
-        // inside the *previous* paragraph: the parser only emits a
-        // paragraph break *after* a heading, never before one (see the
-        // Heading match arm in mod.rs / parse_heading in parser.rs), so
-        // in the flat markup a label immediately follows the prior
-        // paragraph's last sentence with no "</p>\n<p>" between them at
-        // all. It has to be pulled out of there and held until the next
-        // "<p>" this loop opens -- the paragraph it actually labels --
-        // not just copied through in place (an earlier version of this
-        // did exactly that, on the mistaken assumption the label was
-        // already correctly positioned; a user report and a look at the
-        // actual generated markup proved otherwise: the label rendered
-        // floated a full line too high, aligned with the wrong
-        // paragraph, because it genuinely was inside the wrong one).
-        let mut pending_label: Option<String> = None;
         let mut rest = html;
         // Where each marker next occurs in `html` (usize::MAX: no more),
         // searched again only once the loop has passed it. Searching the
         // rest for all three every round made a document of many
         // paragraphs without margin notes quadratic.
-        const MARKERS: [&str; 4] = [P_OPEN, ASIDE_OPEN, LABEL_OPEN, HERE_OPEN];
-        let mut next = [0usize; 4];
+        const MARKERS: [&str; 3] = [P_OPEN, ASIDE_OPEN, LABEL_OPEN];
+        let mut next = [0usize; 3];
         let mut searched = false;
 
         loop {
@@ -529,14 +498,13 @@ impl Renderer<'_> {
                 }
             }
             searched = true;
-            let [next_p, next_aside, next_label, next_here] = next.map(|n| (n != usize::MAX).then(|| n - off));
+            let [next_p, next_aside, next_label] = next.map(|n| (n != usize::MAX).then(|| n - off));
             // Whichever of the three markers comes first in the remaining
             // text wins this iteration.
             let mut candidates = [
                 (0u8, next_p),
                 (1u8, next_aside),
                 (2u8, next_label),
-                (3u8, next_here),
             ];
             candidates.sort_by_key(|&(_, p)| p.unwrap_or(usize::MAX));
             let (kind, pos) = match candidates[0] {
@@ -562,28 +530,22 @@ impl Renderer<'_> {
                 // earlier one.
                 cur_p_start = Some(out.len());
                 cur_p_has_sidenote = false;
-                if let Some(label) = pending_label.take() {
-                    out.push_str(P_OPEN_LABEL);
-                    out.push_str(&label);
-                    cur_p_already_marked = true;
-                } else {
-                    out.push_str(P_OPEN);
-                    cur_p_already_marked = false;
-                }
+                out.push_str(P_OPEN);
+                cur_p_already_marked = false;
                 insert_at = Some(out.len());
                 rest = &rest[pos + P_OPEN.len()..];
-            } else if kind == 3 {
+            } else if kind == 2 {
                 let after = &rest[pos..];
                 let (Some(end), Some(start)) = (after.find(LABEL_CLOSE), cur_p_start) else {
                     out.push_str(after);
                     break;
                 };
                 // to the paragraph's start, whose tag says so
-                let label = format!("{LABEL_OPEN}{}", &after[HERE_OPEN.len()..end + LABEL_CLOSE.len()]);
+                let label = after[..end + LABEL_CLOSE.len()].to_string();
                 // text after a heading, a list … has no paragraph of its
                 // own yet: the note opens one, not to stand beside the one before
                 let since = &out[start..];
-                let block_end = ["</h1>", "</h2>", "</h3>", "</ul>", "</ol>", "</pre>", "</table>", "</figure>", "<hr>"]
+                let block_end = ["</h1>", "</h2>", "</h3>", "</h4>", "</h5>", "</h6>", "</ul>", "</ol>", "</pre>", "</table>", "</figure>", "<hr>"]
                     .iter()
                     .filter_map(|t| since.rfind(t).map(|i| i + t.len()))
                     .max()
@@ -616,25 +578,6 @@ impl Renderer<'_> {
                 out.insert_str(at, &label);
                 insert_at = Some(at + label.len());
                 rest = after[end + LABEL_CLOSE.len()..].trim_start_matches(if out.ends_with(&label) { [' ', '\n'] } else { ['\0'; 2] });
-            } else if kind == 2 {
-                // .left-label: pull it (and a directly-following .vspace,
-                // if present -- the parser inserts one after every
-                // heading unconditionally; harmless to carry along since
-                // it has no CSS height of its own, cleaner than leaving
-                // an orphaned empty div behind in the wrong paragraph)
-                // out of its current position entirely, and hold it for
-                // the next paragraph this loop opens.
-                let after = &rest[pos..];
-                let Some(close_rel) = after.find(LABEL_CLOSE) else {
-                    out.push_str(after);
-                    break;
-                };
-                let mut end = close_rel + LABEL_CLOSE.len();
-                if after[end..].starts_with(VSPACE) {
-                    end += VSPACE.len();
-                }
-                pending_label = Some(after[..end].to_string());
-                rest = &after[end..];
             } else {
                 let after = &rest[pos..];
                 let Some(close_rel) = after.find(ASIDE_CLOSE) else {
@@ -685,12 +628,6 @@ impl Renderer<'_> {
             if let Some(start) = cur_p_start {
                 out.replace_range(start..start + P_OPEN.len(), P_OPEN_SIDENOTE);
             }
-        }
-        // A label with no following paragraph at all (shouldn't happen --
-        // wrap_document always closes with a final "</p>" -- but don't
-        // silently drop real content if it somehow does).
-        if let Some(label) = pending_label {
-            out.push_str(&label);
         }
         out
     }

@@ -16,7 +16,6 @@ mato, or nothing:
 | Markdown | in mato |
 |---|---|
 | `*text*` | **bold**, not italic; italic is `_text_` |
-| `####` | a note in the left margin, not a heading |
 | a blank line and more text in a list item | the text after it is no longer in the item; code blocks and nested lists in items work |
 | code by indentation | not known: put it between lines of three backticks or `~~~` |
 | HTML | text, but for `<br>` and `<!-- comments -->` |
@@ -48,7 +47,7 @@ A blank line directly before a heading starts no extra paragraph.
 | `#` | heading 1, in the default style with a rule under it |
 | `##` | heading 2 |
 | `###` | heading 3 |
-| `####` | a note in the left margin, next to the following paragraph; better write `<(…)`, `####` is to become a heading |
+| `####`, `#####`, `######` | headings 4 to 6: they look like heading 3 in the PDF, and are nested deeper in its bookmarks |
 
 A line underlined with `===` or `---` (three or more) is a heading 1 or 2, too.
 

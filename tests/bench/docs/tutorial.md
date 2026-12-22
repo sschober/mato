@@ -92,6 +92,8 @@ markup and even parentheses of its own.
 
 >(Like this one.) A note in the margin is written with `>(...)`. It
 appears in the right margin next to the line where it was written.
+`<(...)` puts one into the left margin, beside the first line of its
+paragraph; it may stand on a line of its own above it.
 
 ## Headings and links
 
@@ -99,12 +101,9 @@ appears in the right margin next to the line where it was written.
 # Level one
 ## Level two
 ### Level three
-#### A note in the left margin
 ```
 
-Levels one to three are headings. Level four is special: it puts a short
-note into the left margin, next to the following paragraph. The diary
-uses it for the time of day.
+There are six levels, as in Markdown; four to six look like three.
 
 A heading can carry an anchor, `## Where to go/where/`, and a link can
 point to it: `[see below](#where)`. Links to the web work as in
@@ -182,14 +181,12 @@ Everything together, as the diary uses it:
 
 ## Sunday
 
-#### Morning
-
+<(Morning)
 %Slept long, then a walk along the river^(The one behind the
 old mill, not the canal.). >(Cold, 2 °C) The fog stayed until
 noon.
 
-#### Evening
-
+<(Evening)
 Read about {pdf} fonts and _why_ small caps need their own
 glyphs.
 ```

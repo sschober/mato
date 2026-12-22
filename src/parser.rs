@@ -368,6 +368,13 @@ impl Parser<'_> {
         level
     }
 
+    /// one to six `#` and a space: `#tag` is text, as in Markdown
+    pub(crate) fn heading_at(&self, pos: usize) -> bool {
+        let line = self.input.get(pos..).unwrap_or_default();
+        let n = line.iter().take(7).take_while(|&&c| c == b'#').count();
+        (1..=6).contains(&n) && matches!(line.get(n), None | Some(b' ' | b'\t' | b'\n'))
+    }
+
     /// parse markdown headings of unspecified level:
     ///
     /// `# heading` is a level 1 heading,
@@ -382,7 +389,7 @@ impl Parser<'_> {
         if self.at_end() {
             return result;
         }
-        if self.peek(2, b'#') && level != 2 {
+        if self.heading_at(self.current_position + 2) {
             // this heading is followed by another heading, so we slurp away the newline
             // so that there is not too much vertical white space in between them
             self.consume(b'\n');
@@ -948,7 +955,7 @@ impl Parser<'_> {
             let expr = match self.current_char {
                 _ if more.is_some() => more.unwrap_or_else(empty),
                 b'-' => self.parse_mdb_or_list_or_lit(),
-                b'#' if self.line_start() => self.parse_heading(),
+                b'#' if self.line_start() && self.heading_at(self.current_position) => self.parse_heading(),
                 b'*' if self.line_start() && self.peek(1, b' ') => self.parse_list(0),
                 b'*' => self.parse_bold(),
                 b'_' => self.parse_symmetric(Tree::Italic, "italic"),
@@ -971,7 +978,7 @@ impl Parser<'_> {
                 b'\n' => {
                     // if the blank line is followed by a heading do not insert a paragraph
                     if self.peek(1, b'\n') {
-                        if self.peek(2, b'#') {
+                        if self.heading_at(self.current_position + 2) {
                             // a heading follows
                             self.consume(b'\n');
                             self.consume(b'\n');

@@ -43,7 +43,7 @@ pub struct PageStyle {
     pub note_size: i32,
     pub note_width: i32,
     pub note_gutter: i32,
-    /// heading levels 0..2
+    /// heading levels 0..2; `####` and below look like the last
     pub headings: [HeadingStyle; 3],
     /// named colors, 16 bit RGB
     pub colors: Vec<(String, (u16, u16, u16))>,
@@ -352,7 +352,7 @@ enum Block {
     /// `quote`: how many quotations it is in; `joined`: it goes on after a
     /// line break in the one above
     Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem>, quote: i32, joined: bool },
-    /// a left margin note (mato's level 3 heading), level with the next line
+    /// a left margin note, level with the next line
     LeftNote { items: Vec<Item> },
     /// `title` and `name` for the PDF bookmark
     Heading { level: u8, items: Vec<Item>, title: String, name: String },
@@ -789,7 +789,6 @@ struct Collector<'a> {
     /// left ones that came after its first word
     left_notes: Vec<Vec<Item>>,
     /// a left margin note eats the VSpace the parser puts after headings
-    skip_vspace: bool,
     /// a right margin note was just closed: a source line break right
     /// after it ends the paragraph and leaves a blank line
     after_note: bool,
@@ -843,7 +842,6 @@ impl<'a> Collector<'a> {
             footnotes: Vec::new(),
             notes: Vec::new(),
             left_notes: Vec::new(),
-            skip_vspace: false,
             after_note: false,
             no_indent: false,
             at_para_break: false,
@@ -1293,12 +1291,6 @@ impl<'a> Collector<'a> {
                     None => self.warnings.push(format!("no glyph for drop cap {}", *c)),
                 }
             }
-            Tree::Heading(b, level, _name) if *level >= 3 => {
-                self.end_para();
-                let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size, Vec::new(), (3, 3));
-                self.blocks.push(Block::LeftNote { items });
-                self.skip_vspace = true;
-            }
             Tree::Heading(b, level, _name) => {
                 self.end_para();
                 let _name = &*_name;
@@ -1325,9 +1317,6 @@ impl<'a> Collector<'a> {
             }
             Tree::VSpace() => {
                 self.end_para();
-                if std::mem::take(&mut self.skip_vspace) {
-                    return;
-                }
                 self.blocks.push(Block::Space);
             }
             Tree::Footnote(b) => {

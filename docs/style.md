@@ -54,7 +54,7 @@ the last declaration wins.
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
 | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens` |
-| `h1` `h2` `h3` | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each) |
+| `h1` `h2` `h3` (also for `####` and below) | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each) |
 | `code` | `font-family`, `font-size`, `font-weight` |
 | `a` | `color` |
 | `img` | `width` and `max-height` of diagrams and of images without a size of their own |
@@ -62,7 +62,7 @@ the last declaration wins.
 | `li::marker` | `color` of a list's bullets |
 | `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size`, `width`, `color`, `background` |
 | `.section-page` | the same for a page with nothing but a heading, where headings start new pages |
-| `.note` | margin notes, `####` notes and chapter marks: `font` and its parts, `width`, `margin` (its left value is the gap to the text) |
+| `.note` | margin notes and chapter marks: `font` and its parts, `width`, `margin` (its left value is the gap to the text) |
 
 - `text-align` is `justify` or `left`. Flush left text is broken with care
   for an even right edge.

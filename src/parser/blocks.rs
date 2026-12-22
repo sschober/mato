@@ -311,7 +311,7 @@ impl<'a> Parser<'a> {
     fn after_blank(&self) -> bool {
         let Some(end) = self.current_position.checked_sub(1) else { return true };
         let start = memchr::memrchr(b'\n', &self.input[..end]).map_or(0, |i| i + 1);
-        start == end || self.input[start] == b'#'
+        start == end || self.heading_at(start)
     }
 
     /// parses a text of its own with this parser's definitions; it starts
@@ -953,6 +953,11 @@ mod tests {
         has("Title\n===\n\ntext", &["Heading(L(\"Title\"), 0, \"\")", "VSpace"]);
         has("---\ntitle: x\n---\ntext", &["MetaDataItem"]);
         has("# a `b`", &["InlineCode(L(\"b\"))"]);
+        has("#### a\n\n###### b\n\nc", &["Heading(L(\"a\"), 3", "Heading(L(\"b\"), 5"]);
+        for text in ["#tag", "a\n\n#tag b", "a\n#1 b", "####### a"] {
+            hasnt(text, "Heading");
+        }
+        has("a\n\n#tag", &["Paragraph"]);
         hasnt("issue #12", "Heading");
     }
 

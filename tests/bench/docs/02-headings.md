@@ -6,8 +6,8 @@
 
 #### Level four
 
-A level-four heading is a note in the left margin, next to the
-paragraph that follows it. The diary uses it for the time of day.
+Levels four to six look like level three, but are nested deeper
+in the bookmarks of the PDF.
 
 ## Continuous Integration / Continuous Deployment
 

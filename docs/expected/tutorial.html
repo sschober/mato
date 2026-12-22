@@ -106,11 +106,12 @@ body {
 
 p { margin: 0 0 1em; text-align: justify; hyphens: auto; }
 
-h1, h2, h3, h4 { font-weight: 700; line-height: 1.25; margin: 1.6em 0 0.5em; }
+h1, h2, h3, h4, h5, h6 { font-weight: 700; line-height: 1.25; margin: 1.6em 0 0.5em; }
 h1 { font-size: 1.8em; border-bottom: 1px solid var(--rule); padding-bottom: 0.2em; }
 h2 { font-size: 1.4em; }
 h3 { font-size: 1.15em; font-style: italic; font-weight: 400; }
 h4 { font-size: 1em; }
+h5, h6 { font-size: 0.9em; }
 
 code, pre { font-family: ui-monospace, 'Cascadia Code', monospace; }
 code { background: color-mix(in srgb, var(--text) 8%, transparent); padding: 0.1em 0.35em; border-radius: 3px; font-size: 0.9em; }
@@ -178,7 +179,7 @@ figcaption { font-size: 0.85em; color: var(--muted); font-style: italic; margin-
   }
 }
 
-/* `####` (heading level 3): a small label floated in
+/* `<(…)`: a small label floated in
    the left margin beside the paragraph it introduces, mirroring
    .sidenote's own right-margin placement but flipped: float left,
    negative *left* margin to bleed into the left gutter, positive right
@@ -547,17 +548,16 @@ markup and even parentheses of its own.
 </p>
 <p class="has-sidenote"><span class="note sidenote">Like this one.</span> A note in the margin is written with <code>&gt;(...)</code>. It
 appears in the right margin next to the line where it was written.
+<code>&lt;(...)</code> puts one into the left margin, beside the first line of its
+paragraph; it may stand on a line of its own above it.
 <h2 class="heading-2">Headings and links</h2><span class="vspace"></span>
 </p>
 <p><pre><code># Level one
 ## Level two
 ### Level three
-#### A note in the left margin
 </code></pre>
 </p>
-<p>Levels one to three are headings. Level four is special: it puts a short
-note into the left margin, next to the following paragraph. The diary
-uses it for the time of day.
+<p>There are six levels, as in Markdown; four to six look like three.
 </p>
 <p>A heading can carry an anchor, <code>## Where to go/where/</code>, and a link can
 point to it: <code>[see below](#where)</code>. Links to the web work as in
@@ -628,14 +628,12 @@ new one at every heading of level one.
 
 ## Sunday
 
-#### Morning
-
+&lt;(Morning)
 %Slept long, then a walk along the river^(The one behind the
 old mill, not the canal.). &gt;(Cold, 2 °C) The fog stayed until
 noon.
 
-#### Evening
-
+&lt;(Evening)
 Read about {pdf} fonts and _why_ small caps need their own
 glyphs.
 </code></pre>
