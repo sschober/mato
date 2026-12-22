@@ -14,8 +14,8 @@ use std::rc::Rc;
 use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
 use hyph::Hyphenator;
-pub use para::{Fonts, Line, Link, PGlyph, Rgb};
-use para::{Breaker, InChar, Item, ParaBuilder, Style, NOKERN, SHY};
+pub use para::{Fonts, InChar, Style, Line, Link, PGlyph, Rgb};
+use para::{Breaker, Item, ParaBuilder, NOKERN, SHY};
 
 /// the unit of every measure here: a thousandth of a point
 pub const PT: i32 = 1000;
@@ -1384,7 +1384,11 @@ impl<'a> Collector<'a> {
                 let plain = self.r.fonts.glyph(self.style(face, size), &InChar::Char(*c));
                 match self.r.fonts.glyph(st, &InChar::Char(*c)) {
                     Some(glyph) => self.dropcap = Some(DropCap { glyph, ch: *c, lines: *lines as usize, plain }),
-                    None => self.warnings.push(format!("no glyph for drop cap {}", *c)),
+                    // an ordinary letter, perhaps from another font
+                    None => {
+                        let st = self.style(face, size);
+                        self.builder().push_char(InChar::Char(*c), st);
+                    }
                 }
             }
             Tree::Heading(b, level, _name) => {
@@ -1482,8 +1486,15 @@ impl<'a> Collector<'a> {
                 let mut src = String::new();
                 code_text(body, &mut src);
                 let st = self.style(Face::Code, size);
-                let lines = src.strip_suffix('\n').unwrap_or(&src).split('\n').map(|l| self.r.code_line(l, st)).collect();
+                let lines = src.strip_suffix('\n').unwrap_or(&src).split('\n').collect::<Vec<_>>();
                 let inset = self.in_item.as_ref().map_or(0, |i| i.text_x);
+                let s = &self.r.style;
+                // (in a field there is as much room on the right as on the
+                // left)
+                let room = s.line_length() - inset - if s.code_background.is_some() { s.leading } else { s.para_indent };
+                let mut warnings = Vec::new();
+                let lines = lines.into_iter().flat_map(|l| self.r.code_lines(l, st, room, &mut warnings)).collect();
+                self.warnings.extend(warnings);
                 self.blocks.push(Block::Code { lines, inset });
                 self.after_heading = false;
                 self.eat_linebreak = true;
@@ -2459,7 +2470,7 @@ impl Renderer {
 
     /// one line of a code block, set as it is: every space a word space
     /// of the code font, `'` and `"` straight
-    fn code_line(&self, src: &str, st: Style) -> Line {
+    fn code_line(&self, src: &str, st: Style, warnings: &mut Vec<String>) -> Line {
         let mut b = ParaBuilder::new(&self.fonts, None);
         let sw = self.fonts.space_width(st);
         for c in src.chars() {
@@ -2470,7 +2481,8 @@ impl Renderer {
                 c => b.push_char(InChar::Char(c), st),
             }
         }
-        let (items, _) = b.finish();
+        let (items, w) = b.finish();
+        warnings.extend(w);
         let mut x = 0;
         let mut glyphs = Vec::new();
         for it in items {
@@ -2490,6 +2502,79 @@ impl Renderer {
             *gx -= x0;
         }
         Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None, dbg: None, expand: 0 }
+    }
+
+    /// a line of a code block, over several lines where it is wider than
+    /// `room`: broken after a space, else after a sign, else anywhere. The
+    /// lines after the first are indented a little more and start with a
+    /// grey arrow, which is not part of the text when it is copied.
+    fn code_lines(&self, src: &str, st: Style, room: i32, warnings: &mut Vec<String>) -> Vec<Line> {
+        let whole = |s: &[char], w: &mut Vec<String>| self.code_line(&s.iter().collect::<String>(), st, w);
+        let sw = self.fonts.space_width(st).max(1);
+        let chars: Vec<char> = src.trim_end().chars().collect();
+        // (a glyph is rarely narrower than half a space: a short line is
+        // set once only)
+        let first = self.code_line(src, st, warnings);
+        if first.x0 + first.width <= room || first.glyphs.is_empty() {
+            return vec![first];
+        }
+        // the end of a line that starts at `from` and has room `w`
+        let fits = |from: usize, w: i32| {
+            let ok = |n: usize| {
+                let l = whole(&chars[from..from + n], &mut Vec::new());
+                l.x0 + l.width <= w
+            };
+            let left = chars.len() - from;
+            let mut hi = 64.min(left);
+            while hi < left && ok(hi) {
+                hi = (2 * hi).min(left);
+            }
+            if ok(hi) {
+                return chars.len();
+            }
+            // ok(lo), not ok(hi)
+            let mut lo = 0;
+            while hi - lo > 1 {
+                let mid = (lo + hi) / 2;
+                if ok(mid) { lo = mid } else { hi = mid }
+            }
+            let n = lo.max(1);
+            let line = &chars[from..from + n];
+            // not so early that half the line stays empty
+            let after = |p: &dyn Fn(char) -> bool| line.iter().rposition(|&c| p(c)).map(|i| i + 1).filter(|&i| i > n / 2);
+            let space = |c: char| c == ' ' || c == '\t';
+            // the line may end right before a space, too
+            let end = if chars.get(from + n).is_some_and(|&c| space(c)) { Some(n) } else { None };
+            from + end.or_else(|| after(&space)).or_else(|| after(&|c| ",;:|&=(){}[]/\\-_.+".contains(c))).unwrap_or(n)
+        };
+        let indent = (first.x0 + 2 * sw).min(room / 2) / sw * sw;
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < chars.len() {
+            let start = if at == 0 { 0 } else { indent + 2 * sw };
+            let end = fits(at, room - start);
+            let mut line = whole(&chars[at..end], &mut Vec::new());
+            if at > 0 {
+                let arrow = whole(&['\u{21AA}'], &mut Vec::new());
+                let from = 2 * sw + line.x0;
+                for (x, _) in &mut line.glyphs {
+                    *x += from;
+                }
+                for (_, mut g) in arrow.glyphs.into_iter().take(1) {
+                    g.color = Some((0x8888, 0x8888, 0x8888));
+                    line.glyphs.insert(0, (0, g));
+                    line.actual = Some((1, String::new()));
+                }
+                line.x0 = indent;
+                line.width += from;
+            }
+            out.push(line);
+            at = end;
+            while chars.get(at) == Some(&' ') {
+                at += 1;
+            }
+        }
+        out
     }
 
     /// a single unbroken line of plain text
@@ -3438,6 +3523,29 @@ mod tests {
         // the text after it: one and a half lines below the last code
         // line, without the first-line indent
         assert_eq!(at(&out, "Later."), (s.grid(7), s.left));
+    }
+
+    #[test]
+    fn long_code_lines_go_on_below() {
+        let Some(mut r) = diary() else { return };
+        let long = format!("  f({}, last)\n{}\nend\n", "argument, ".repeat(12), "x".repeat(300));
+        let out = r.typeset(&Tree::CodeBlock(Box::new(Tree::Empty()), Box::new(Tree::PreformattedLiteral(long.clone()))));
+        let right = r.style.left + r.style.line_length();
+        let mut text = String::new();
+        let mut lines = 0;
+        for m in out.pages.iter().flat_map(|p| &p.marks) {
+            let Mark::Line { x, line, .. } = m else { continue };
+            let own = line.actual.as_ref().map_or(0, |a| a.0);
+            let part: String = line.glyphs[own..].iter().map(|(_, g)| out.fonts.text_of(g)).collect();
+            if !part.is_empty() && !part.starts_with('-') {
+                assert!(x + line.x0 + line.width <= right, "{part}");
+                text += &part;
+                lines += 1;
+            }
+        }
+        // all of it is there, in more lines than it was written in
+        assert!(text.starts_with(&long.replace([' ', '\n'], "")), "{text}");
+        assert!(lines > 6, "{lines}");
     }
 
     #[test]

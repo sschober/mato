@@ -60,7 +60,13 @@ struct Writer<'a> {
     dests: Vec<Dest>,
     outlines: Vec<Outline>,
     warnings: Vec<String>,
+    /// the emoji embedded, by font and glyph
+    pictures: HashMap<(usize, usize), Option<Embedded>>,
 }
+
+/// a picture's object, its size there, and its place (see
+/// `fallback::Picture`)
+type Embedded = (usize, [f64; 4], [i32; 4]);
 
 /// the document as PDF, and what went wrong with its pictures
 pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
@@ -78,6 +84,7 @@ pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
         dests: Vec::new(),
         outlines: Vec::new(),
         warnings: Vec::new(),
+        pictures: HashMap::new(),
     };
     for p in &src.pages {
         w.write_page(p);
@@ -360,6 +367,44 @@ impl Writer<'_> {
         self.text().add_without_move(&code);
     }
 
+    /// a glyph of a color font: its picture, and unseen on top of it a
+    /// letter that stands for its text, to be found and copied
+    fn emoji(&mut self, g: &PGlyph, x: i32, y: i32) {
+        let fonts = self.src.fonts.clone();
+        let key = (g.font, g.glyph);
+        if !self.pictures.contains_key(&key) {
+            let font = fonts.get(g.font);
+            let made = crate::fallback::picture(font, font.glyphs[g.glyph].id)
+                .and_then(|p| reader::embed_first_page(&mut self.out, &p.path).map(|(obj, b)| (obj, b, p.at)));
+            let made = made.map_err(|e| self.warnings.push(format!("{}: {e}", fonts.text_of(g)))).ok();
+            self.pictures.insert(key, made);
+        }
+        let y = y + g.rise;
+        if let Some((obj, b, at)) = self.pictures[&key] {
+            let [dx, up, w, h] = at.map(|v| (i64::from(v) * i64::from(g.size) / 1000) as i32);
+            self.go(x + dx, y - up - h);
+            let (w, h) = (self.fp(w), self.fp(h));
+            let page = self.page();
+            let idx = page.xobjects.len();
+            page.xobjects.push(obj);
+            let gr = &mut page.graphics;
+            gr.place_xobject(idx, gr.cur_x, gr.cur_y.sub(h), w, h, b[2] - b[0], b[3] - b[1]);
+        }
+        let st = crate::typeset::Style { font: 0, size: g.size };
+        let Some(letter) = fonts.glyph(st, &crate::typeset::InChar::Char('o')) else { return };
+        self.select(&letter);
+        self.go(x, y);
+        let stretch = self.text().hscale;
+        self.text().new_line();
+        self.text().hscale = f64::from(g.w) / f64::from(letter.w.max(1));
+        self.text().raw_op(&format!("/Span <</ActualText <FEFF{}>>> BDC 3 Tr", hex(fonts.text_of(g))));
+        self.out.require_version((1, 5));
+        self.text().flush_pos();
+        self.glyph(&letter);
+        self.text().raw_op("0 Tr EMC");
+        self.text().hscale = stretch;
+    }
+
     fn set_color(&mut self, c: Option<Rgb>) {
         match c {
             Some(c) => self.text().set_fill_color(color(c)),
@@ -481,6 +526,15 @@ impl Writer<'_> {
                 flush!();
             } else if !run.is_empty() {
                 track = Some(g.track);
+            }
+            if self.src.fonts.get(g.font).pictures {
+                if !run.is_empty() {
+                    flush!();
+                }
+                self.emoji(g, gx, y);
+                self.set_y(yf);
+                run_end = i32::MIN;
+                continue;
             }
             self.select(g);
             if g.rise != 0 {

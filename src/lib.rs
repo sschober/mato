@@ -24,6 +24,7 @@ pub mod css;
 pub mod data;
 pub mod diagram;
 pub mod escapes;
+pub mod fallback;
 pub mod font;
 pub mod fontinstall;
 pub mod lint;
@@ -243,7 +244,7 @@ mod tests {
         use crate::render::{html, markdown};
         let mut config = Config::default();
         config.skip_preamble = true;
-        for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000), "@x ".repeat(30_000), "[@x; ".repeat(30_000), "@x [".repeat(30_000), format!("[{}@x]", "@x;".repeat(30_000)), "[@x] ".repeat(30_000)] {
+        for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000), "@x ".repeat(30_000), "http://a.b ".repeat(30_000), "[@x; ".repeat(30_000), "@x [".repeat(30_000), format!("[{}@x]", "@x;".repeat(30_000)), "[@x] ".repeat(30_000)] {
             let _ = lint::lint(&run);
             let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
             transform(&mut r, &mut create_html_chain(&config, true), &config, &run);

@@ -4,6 +4,17 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.14.0
+
+- **Missing characters** come from another font of the system instead of being left
+  out: emoji (in color), arrows, Greek, Cyrillic, Chinese and Japanese. See
+  [docs/syntax.md](docs/syntax.md#characters-the-font-does-not-have).
+- **Long lines of code** go on in the next line instead of off the page.
+- German web pages have German quotation marks, „so“, as the PDF does.
+- A line with thousands of citations or bare addresses no longer takes seconds.
+- For programs that link mato: `PGlyph` has the new field `text`, `Config`
+  `german_quotes`, `Font` `pictures`.
+
 ## 0.13.0
 
 - **Numbered figures and tables:** `![A page/page/](page.svg)` is “Figure 1: A page”,

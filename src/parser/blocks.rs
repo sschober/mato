@@ -928,6 +928,18 @@ impl<'a> Parser<'a> {
         self.written(Tree::Cite(Box::new(lit(sign).cat(rest)), raw.to_string()), start)
     }
 
+    /// whether running text from `start` ends here, before a bare address
+    /// or a citation
+    pub(super) fn at_url(&self, start: usize) -> bool {
+        let at = self.current_position;
+        match self.current_char {
+            b'@' | b'h' if at <= start || self.part == Part::LinkText || self.in_link => false,
+            b'@' => self.citation_end(at).is_some(),
+            b'h' => self.url_end(at).is_some(),
+            _ => false,
+        }
+    }
+
     /// running text from `start` to here stops before a bare address or a
     /// citation
     pub(super) fn stop_before_url(&mut self, start: usize) {

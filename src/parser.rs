@@ -596,7 +596,11 @@ impl Parser<'_> {
         }
         let start = self.current_position;
         loop {
-            let _ = self.parse_raw_until(&stops);
+            // no further than the next address or citation: a line with
+            // thousands of them was read to its end for each
+            while !self.at_end() && !stops.contains(&self.current_char) && !self.at_url(start) {
+                self.advance();
+            }
             let soft = (self.current_char == b'!' && !self.peek(1, b'['))
                 || (matches!(self.current_char, b'\\' | b'<' | b'~') && !self.is_mark());
             if self.at_end() || !soft || break_chars.contains(&self.current_char) {

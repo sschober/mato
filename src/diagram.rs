@@ -83,7 +83,7 @@ pub fn for_html(svg: &str) -> String {
 
 /// the system's fonts, found once: SVG text names its font by family, as
 /// it did through rsvg-convert and fontconfig
-fn fonts() -> Arc<usvg::fontdb::Database> {
+pub(crate) fn fonts() -> Arc<usvg::fontdb::Database> {
     static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
     FONTS
         .get_or_init(|| {

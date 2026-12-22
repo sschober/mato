@@ -147,7 +147,12 @@ centered like an image, at Pikchr's scale and at most as wide as the line,
 labels in the text font (`mono` ones in the code font), inline SVG in HTML. A block Pikchr cannot draw stays
 code, with a warning that points into it. The text inside other blocks is
 kept as it is, backticks included, in the code font, indented by the
-paragraph indent. Lines are not broken.
+paragraph indent.
+
+A line too long for the page goes on in the next one, indented a little more
+and marked with a small grey arrow, which is not copied along with the code. The
+line is broken at a space if there is one, else after a sign such as `/` or `,`.
+On a web page the block scrolls instead.
 
 ### Meta data block
 
@@ -366,6 +371,19 @@ and they may contain balanced parentheses: `^(see (p. 3) there)`.
 **Old-style figures.** Digits in running text use the font's old-style
 figures automatically. Headings and code are left as they are and show
 the font's default figures.
+
+### Characters the font does not have
+
+An emoji, an arrow or a Greek word that the style's font lacks comes from another
+font installed on the computer: `🍅`, `⇒`, `λόγος`, `日本`. mato first looks in the
+same typeface, then for one that goes with the text, and always takes the same one.
+Emoji are in color where the computer has a color font for them (Noto Color Emoji,
+Apple Color Emoji); flags, skin tones and families are one picture. Chinese and
+Japanese text breaks between characters.
+
+A character no font has is left out, and mato says so. So are Arabic, Hebrew,
+Thai and the scripts of India, whose letters join, stack or run from right to left,
+which mato cannot do. A web page leaves all this to the browser.
 
 ## Errors
 

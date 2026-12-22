@@ -124,6 +124,7 @@ impl Job {
             config.source_file = self.input.clone();
             let setup = self.setup()?;
             config.lang = setup.lang;
+            config.german_quotes = setup.style.german_quotes;
             config.numbered_citations = setup.numbered_citations;
             config.skip_preamble = self.no_style;
             if !self.styles.is_empty() {

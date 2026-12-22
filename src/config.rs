@@ -11,6 +11,8 @@ pub struct Config {
     pub dump_dot_file: bool,
     /// language
     pub lang: String,
+    /// quotation marks as in German, „…“, on a web page
+    pub german_quotes: bool,
     pub skip_preamble: bool,
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
@@ -25,6 +27,7 @@ impl Config {
             watch: false,
             dump_dot_file: false,
             lang: String::new(),
+            german_quotes: false,
             skip_preamble: false,
             css: None,
             numbered_citations: false,

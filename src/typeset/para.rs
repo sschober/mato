@@ -42,6 +42,9 @@ pub struct PGlyph {
     /// a typed ASCII character: such glyphs next to each other go into
     /// the PDF as one string, the others each at its own place
     pub simple: bool,
+    /// the text it stands for, where the font does not say: a glyph from
+    /// another font than the document's
+    pub text: Option<Rc<str>>,
 }
 
 /// where a link leads
@@ -108,8 +111,13 @@ pub struct Style {
 /// rarely needs bold italic or the code face
 pub struct Fonts {
     names: Vec<String>,
+    /// the document's, then those that characters missing in them came
+    /// from
     cells: Vec<std::cell::OnceCell<std::sync::Arc<Font>>>,
 }
+
+/// how many fonts a document takes missing characters from
+const FALLBACKS: usize = 40;
 
 impl Fonts {
     /// checks that every font file exists; loads nothing yet
@@ -117,7 +125,7 @@ impl Fonts {
         for n in names {
             Font::locate(n)?;
         }
-        Ok(Fonts { names: names.to_vec(), cells: names.iter().map(|_| std::cell::OnceCell::new()).collect() })
+        Ok(Fonts { names: names.to_vec(), cells: (0..names.len() + FALLBACKS).map(|_| std::cell::OnceCell::new()).collect() })
     }
 
     pub fn get(&self, i: usize) -> &Font {
@@ -174,7 +182,15 @@ impl Fonts {
             weak: false,
             strike: false,
             simple: false,
+            text: None,
         }
+    }
+
+    /// what the style's font does not have, from another font
+    fn fallback(&self, st: Style, text: &str) -> Option<PGlyph> {
+        let (font, glyph) = crate::fallback::find(self.get(st.font), text)?;
+        let at = (self.names.len()..self.cells.len()).find(|&i| std::sync::Arc::ptr_eq(self.cells[i].get_or_init(|| font.clone()), &font))?;
+        Some(PGlyph { text: Some(text.into()), ..self.indexed(Style { font: at, size: st.size }, glyph) })
     }
 
     /// the kern between two glyphs next to each other
@@ -191,8 +207,8 @@ impl Fonts {
     }
 
     /// the text a glyph stands for
-    pub fn text_of(&self, g: &PGlyph) -> &str {
-        self.get(g.font).texts.get(g.glyph)
+    pub fn text_of<'a>(&'a self, g: &'a PGlyph) -> &'a str {
+        g.text.as_deref().unwrap_or_else(|| self.get(g.font).texts.get(g.glyph))
     }
 
     fn hyphen(&self, st: Style) -> Option<PGlyph> {
@@ -238,6 +254,14 @@ pub struct ParaBuilder<'a> {
 
 fn is_letter(c: &InChar) -> bool {
     matches!(c, InChar::Char(ch) if ch.is_alphabetic())
+}
+
+/// the character, unless it is a glyph by name
+fn plain_char(c: &InChar) -> Option<char> {
+    match c {
+        InChar::Char(c) | InChar::Exact(c) | InChar::OldStyle(c) => Some(*c),
+        InChar::Glyph(_) => None,
+    }
 }
 
 fn breaks_after(c: &InChar) -> bool {
@@ -374,6 +398,20 @@ impl<'a> ParaBuilder<'a> {
         Some((found.glyph, found.letters.len()))
     }
 
+    /// an emoji made of several characters at the start of `word`, and how
+    /// many they are
+    fn emoji(&self, word: &[(InChar, Style)]) -> Option<(PGlyph, usize)> {
+        // (looked at for every letter: most are no emoji)
+        let next = plain_char(&word.get(1)?.0)?;
+        if u32::from(next) < 0x200D || word[1].1 != word[0].1 {
+            return None;
+        }
+        let chars: Vec<char> = word.iter().take(40).map_while(|(c, _)| plain_char(c)).collect();
+        let n = crate::fallback::emoji_len(&chars);
+        (n > 1).then_some(())?;
+        Some((self.fonts.fallback(word[0].1, &chars[..n].iter().collect::<String>())?, n))
+    }
+
     fn flush_word(&mut self) {
         let mut weak_at = Vec::new();
         if self.word.is_empty() {
@@ -436,11 +474,21 @@ impl<'a> ParaBuilder<'a> {
                 i += 1;
                 continue;
             }
+            if let (Some(a), Some(b)) = (i.checked_sub(1).and_then(|k| plain_char(&word[k].0)), plain_char(c)) {
+                // (a hair of space, for a line to be justified by)
+                if crate::fallback::breaks_between(a, b) {
+                    self.items.push(Item::Space(st.size / 20));
+                }
+            }
             let mut consumed = 1;
-            let mut glyph = self.ligature(&word, i, Some(&points)).map(|(g, n)| {
+            let emoji = self.emoji(&word[i..]).map(|(g, n)| {
+                consumed = n;
+                g
+            });
+            let mut glyph = emoji.or_else(|| self.ligature(&word, i, Some(&points)).map(|(g, n)| {
                 consumed = n;
                 self.fonts.indexed(*st, g)
-            });
+            }));
             // a contextual form: a letter shaped for the one after it
             // (Alegreya narrows f before t, f, l and others), as HarfBuzz
             // would set it; across a hyphenation point too, as the
@@ -453,7 +501,7 @@ impl<'a> ParaBuilder<'a> {
                     });
                 }
             }
-            let glyph = glyph.or_else(|| self.fonts.glyph(*st, c));
+            let glyph = glyph.or_else(|| self.fonts.glyph(*st, c)).or_else(|| self.fonts.fallback(*st, plain_char(c)?.encode_utf8(&mut [0; 4])));
             match glyph {
                 Some(mut g) => {
                     (g.color, g.link, g.strike) = colors[i].clone();
@@ -470,11 +518,14 @@ impl<'a> ParaBuilder<'a> {
                     self.items.push(Item::G(g.clone()));
                     prev = Some(g);
                 }
+                // (they only choose or join emoji)
+                None if matches!(c, InChar::Char('\u{FE0E}' | '\u{FE0F}' | '\u{200D}')) => {}
                 None => {
                     self.warnings.push(match c {
                         InChar::Glyph(n) => format!("{} has no glyph {n}", self.fonts.get(st.font).name),
                         InChar::Char(ch) | InChar::Exact(ch) | InChar::OldStyle(ch) => {
-                            format!("{} has no {ch} (U+{:04X})", self.fonts.get(st.font).name, *ch as u32)
+                            let why = if crate::fallback::settable(*ch) { "no other font either" } else { "mato cannot set it from another font" };
+                            format!("{} has no {ch} (U+{:04X}), {why}: left out", self.fonts.get(st.font).name, *ch as u32)
                         }
                     });
                 }
@@ -1212,7 +1263,7 @@ mod tests {
     #[test]
     fn a_very_long_word() {
         use super::*;
-        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true };
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, text: None };
         let mut items = Vec::new();
         for letters in [2, 5_000, 2, 2, 2, 2, 2, 2, 2, 2] {
             items.extend((0..letters).map(|_| Item::G(g.clone())));

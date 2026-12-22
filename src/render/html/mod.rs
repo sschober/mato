@@ -323,7 +323,10 @@ impl Renderer<'_> {
                 "<span class=\"dropcap\" style=\"--dropcap-lines:{lines}\">{}</span>",
                 escape_html(&c.to_string())
             ),
-            Tree::Quote(b) => format!("&ldquo;{}&rdquo;", self.render_inner(*b)),
+            Tree::Quote(b) => {
+                let (open, close) = if self.config.german_quotes { ("&bdquo;", "&ldquo;") } else { ("&ldquo;", "&rdquo;") };
+                format!("{open}{}{close}", self.render_inner(*b))
+            }
             Tree::Footnote(b) => {
                 self.footnote_counter += 1;
                 let n = self.footnote_counter;
@@ -826,6 +829,17 @@ mod tests {
     #[test]
     fn small_caps_escapes_become_letters() {
         assert_eq!(super::render_literal_text("\\[K.sc]\\[a.sc]p & x"), "Kap &amp; x");
+    }
+
+    #[test]
+    fn quotation_marks_of_the_language() {
+        let mut config = crate::config::Config::default();
+        for (german, want) in [(false, "&ldquo;Ja&rdquo;"), (true, "&bdquo;Ja&ldquo;")] {
+            config.german_quotes = german;
+            let mut r: Box<dyn crate::Render + '_> = Box::new(super::new(&config));
+            let html = crate::transform(&mut r, &mut crate::process::code_block::CodeBlockProcessor {}, &config, "Er sagte \"Ja\" dazu.");
+            assert!(html.contains(want), "{html}");
+        }
     }
 
     #[test]

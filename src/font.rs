@@ -107,6 +107,8 @@ pub struct Font {
     pub ps_name: String,
     /// CFF outlines, else TrueType
     pub cff: bool,
+    /// a color font: a glyph is a picture (see `mato::fallback`)
+    pub pictures: bool,
     /// the face in a collection
     pub index: u32,
     pub bbox: [i32; 4],
