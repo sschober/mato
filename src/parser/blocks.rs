@@ -117,11 +117,19 @@ struct Marker {
     number: u32,
     /// from the line's start to the item's text
     len: usize,
+    /// no text after it
+    empty: bool,
 }
 
 impl Marker {
     fn ordered(&self) -> bool {
         matches!(self.kind, b'.' | b')')
+    }
+
+    /// may a list below a line of text start with it? (`in` / `2008. Then`
+    /// goes on.)
+    fn follows_text(&self) -> bool {
+        !self.empty && (!self.ordered() || self.number == 1)
     }
 }
 
@@ -132,16 +140,32 @@ fn marker(line: &str) -> Option<Marker> {
     let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
     let c = *rest.get(digits)?;
     let fits = if digits == 0 { matches!(c, b'-' | b'*' | b'+') } else { digits <= 6 && matches!(c, b'.' | b')') };
-    if !fits || rest.get(digits + 1) != Some(&b' ') {
+    if !fits || !matches!(rest.get(digits + 1), None | Some(&b' ')) {
         return None;
     }
     let number = line[indent..indent + digits].parse().unwrap_or(0);
-    Some(Marker { indent, kind: c, number, len: indent + digits + 2 })
+    // more than four spaces are not the marker's
+    let spaces = rest[digits + 1..].iter().take_while(|c| **c == b' ').count();
+    let empty = indent + digits + 1 + spaces == b.len();
+    let spaces = if spaces > 4 || empty { 1 } else { spaces };
+    Some(Marker { indent, kind: c, number, len: indent + digits + 1 + spaces, empty })
 }
 
 /// a numbered item's marker: its indent and where its text starts
 pub(crate) fn numbered(line: &str) -> Option<(usize, usize)> {
-    marker(line).filter(Marker::ordered).map(|m| (m.indent, m.len))
+    marker(line).filter(|m| m.ordered() && !m.empty).map(|m| (m.indent, m.len))
+}
+
+/// a line in a list item that starts a block other than code or a list
+fn starts_part(text: &str) -> bool {
+    let hashes = text.bytes().take_while(|c| *c == b'#').count();
+    is_quote(text) || (1..=6).contains(&hashes) && text[hashes..].starts_with(' ') || is_rule(text) || text.starts_with("~~~")
+}
+
+/// what does not go on with the paragraph of a list item above it: a note,
+/// a mark or a large initial, a picture, a comment, a command, a definition
+fn starts_own(text: &str) -> bool {
+    ["%", "<(", ">(", ">>(", "![", "<!--", "//", "[^", "|", "---"].iter().any(|m| text.starts_with(m))
 }
 
 /// `***`, `---`, `___`, also with spaces between
@@ -375,7 +399,7 @@ impl<'a> Parser<'a> {
         }
         if let Some(m) = marker(line) {
             if self.opens_list(&m) {
-                return Some(self.parse_list(0));
+                return Some(self.parse_list());
             }
         }
         // what the next line makes of this one
@@ -492,10 +516,10 @@ impl<'a> Parser<'a> {
     /// happens to start with a number ("in\n2008. Then") goes on with its
     /// paragraph, unless it is the 1 of several.
     fn opens_list(&self, m: &Marker) -> bool {
-        if m.indent > 3 {
+        if m.indent > 3 || m.empty && !self.after_blank() && self.after_list != Some(self.current_position) {
             return false;
         }
-        if m.indent == 0 && !m.ordered() || self.after_blank() {
+        if m.indent == 0 && !m.ordered() || self.after_blank() || self.after_list == Some(self.current_position) {
             return true;
         }
         m.ordered()
@@ -509,32 +533,45 @@ impl<'a> Parser<'a> {
     }
 
     /// the list whose first item starts on this line
-    pub(super) fn parse_list(&mut self, level: u8) -> Tree {
+    pub(super) fn parse_list(&mut self) -> Tree {
+        let start = self.current_position;
+        self.list_as_written = false;
+        let list = self.parse_list_from(0, 0);
+        self.after_list = Some(self.current_position);
+        // `mato fmt` leaves a list with more than lines of text in it alone
+        if std::mem::take(&mut self.list_as_written) { self.written(list, start) } else { list }
+    }
+
+    /// a list at a level; markers less than `base` in belong to one further out
+    fn parse_list_from(&mut self, level: u8, base: usize) -> Tree {
         let Some(first) = marker(self.line_at(self.current_position)) else { return empty() };
         let mut items = empty();
-        let mut fresh = true;
+        let mut last: Option<Marker> = None;
         while !self.at_end() {
-            let here = marker(self.line_at(self.current_position));
-            let Some(m) = here else {
-                // a blank line between numbered items: still one list
-                let next = self.line_at((self.current_position + 1).min(self.input_len));
-                if first.ordered() && self.current_char == b'\n' && marker(next).is_some_and(|m| (m.indent, m.kind) == (first.indent, first.kind)) {
-                    self.advance();
-                    continue;
+            let pos = self.after_blank_lines(self.current_position);
+            let blank = pos > self.current_position;
+            let line = self.line_at(pos);
+            let Some(m) = marker(line) else { break };
+            if let Some(l) = last.filter(|l| m.indent >= if blank { l.len } else { l.indent + 2 } && level < 60) {
+                if blank {
+                    break;
                 }
-                break;
-            };
-            if !fresh && m.indent >= first.indent + 2 && level < 60 {
-                items = items.cat(self.parse_list(level + 1));
+                items = items.cat(self.parse_list_from(level + 1, l.indent + 2));
                 continue;
             }
-            if m.indent < first.indent || m.kind != first.kind || (m.indent == 0 && is_rule(self.line_at(self.current_position))) {
+            if m.indent < base || m.kind != first.kind || is_rule(line.trim_start()) {
                 break;
             }
+            if blank {
+                // the items stand apart
+                self.go_to(pos);
+                items = items.cat(Tree::Paragraph());
+                self.list_as_written = true;
+            }
             items = items.cat(self.parse_item(&m, level));
-            fresh = false;
+            last = Some(m);
         }
-        if fresh {
+        if last.is_none() {
             // a rule that got here: text
             let line = self.line_at(self.current_position);
             self.go_to(self.current_position + line.len());
@@ -544,8 +581,83 @@ impl<'a> Parser<'a> {
         if first.ordered() { Tree::OrderedList(items, level, first.number) } else { Tree::List(items, level) }
     }
 
+    /// the first line from `pos` on that is not empty
+    fn after_blank_lines(&self, mut pos: usize) -> usize {
+        while pos < self.input_len {
+            let line = self.line_at(pos);
+            if !line.trim().is_empty() {
+                return pos;
+            }
+            pos += line.len() + 1;
+        }
+        self.input_len
+    }
+
+    /// where the item that starts on this line ends, and whether it holds
+    /// more than lines of text, code and lists: paragraphs, a quotation ...
+    fn item_end(&mut self, m: &Marker) -> (usize, bool) {
+        let start = self.current_position;
+        let line = self.line_at(start);
+        let text = line.get(m.len..).unwrap_or("");
+        let mut more = starts_part(text) || marker(text).is_some_and(|m| m.follows_text());
+        // a line of a paragraph may go on further left
+        let mut in_text = !text.trim().is_empty() && !starts_part(text);
+        let mut end = (start + line.len() + 1).min(self.input_len);
+        if text.starts_with("```") {
+            (end, in_text) = (self.fence_end(end), false);
+        }
+        let mut pos = end;
+        while pos < self.input_len {
+            let next = self.after_blank_lines(pos);
+            let blank = next > pos;
+            if next >= self.input_len {
+                break;
+            }
+            let line = self.line_at(next);
+            let text = line.trim_start();
+            let indent = line.len() - text.len();
+            let list = marker(line).is_some();
+            if blank || !in_text || starts_part(text) || text.starts_with("```") {
+                // (an item without text ends at a blank line)
+                let nested = list && !blank && indent >= m.indent + 2;
+                if indent < m.len && !nested || blank && end == (start + self.line_at(start).len() + 1).min(self.input_len) && self.line_at(start).len() <= m.len {
+                    break;
+                }
+            } else if list && indent < m.indent + 2 || starts_own(text) && indent < m.len {
+                break;
+            }
+            more |= blank || starts_part(text);
+            pos = (next + line.len() + 1).min(self.input_len);
+            in_text = !starts_part(text) || is_quote(text);
+            if text.starts_with("```") {
+                (pos, in_text) = (self.fence_end(pos), false);
+            }
+            end = pos;
+        }
+        (end, more)
+    }
+
+    /// the end of the code whose fence is above `pos`; `pos` if it has none
+    fn fence_end(&mut self, pos: usize) -> usize {
+        if self.no_fence.is_some_and(|p| pos >= p) {
+            return pos;
+        }
+        let mut at = pos;
+        while at < self.input_len {
+            let line = self.line_at(at);
+            at = (at + line.len() + 1).min(self.input_len);
+            if line.trim_start().starts_with("```") {
+                return at;
+            }
+        }
+        self.no_fence = Some(pos);
+        pos
+    }
+
     fn parse_item(&mut self, m: &Marker, level: u8) -> Tree {
-        self.go_to(self.current_position + m.len);
+        let (end, more) = self.item_end(m);
+        let line_no = self.current_line;
+        self.go_to(self.current_position + m.len.min(self.line_at(self.current_position).len()));
         let mut item = empty();
         for (mark, done) in [("[ ] ", false), ("[x] ", true), ("[X] ", true)] {
             if self.starts(mark) {
@@ -553,6 +665,20 @@ impl<'a> Parser<'a> {
                 item = Tree::Checkbox(done);
                 break;
             }
+        }
+        if more {
+            self.list_as_written = true;
+            let mut text = String::new();
+            for (i, line) in self.slice(self.current_position, end).split('\n').enumerate() {
+                let far = if i == 0 { 0 } else { line.bytes().take(m.len).take_while(|c| *c == b' ').count() };
+                text.push_str(&line[far..]);
+                text.push('\n');
+            }
+            let as_written = self.list_as_written;
+            let body = self.sub(text.trim_end(), Part::Blocks, line_no, 0, m.len);
+            self.list_as_written = as_written;
+            self.go_to(end);
+            return Tree::ListItem(Box::new(item.cat(body)), level);
         }
         let dedent = std::mem::replace(&mut self.dedent, m.len);
         let content = " ".repeat(m.indent + 2);
@@ -565,11 +691,11 @@ impl<'a> Parser<'a> {
                 self.consume(b'\n');
             }
             let line = self.line_at(self.current_position);
-            if self.at_end() || !line.starts_with(&content) || marker(line).is_some() {
+            if self.at_end() || self.current_position >= end || marker(line).is_some_and(|o| o.indent < m.indent + 2 || o.follows_text()) {
                 break;
             }
             // the text under the marker's, however far in
-            let skip = if m.ordered() { line.len() - line.trim_start().len() } else { content.len() };
+            let skip = if m.ordered() || !line.starts_with(&content) { line.len() - line.trim_start().len() } else { content.len() };
             self.go_to(self.current_position + skip);
             item = item.cat(if hard { Tree::HardBreak } else { lit("\n") });
         }
@@ -920,6 +1046,47 @@ mod tests {
         has("- a\n    - far in", &["ListItem(Cat(Empty, L(\"far in\")), 1)"]);
         has("- [ ] a\n- [x] b", &["Checkbox(false)", "Checkbox(true)"]);
         has("- a\n+ b", &["List("]);
+    }
+
+    #[test]
+    fn lists_as_on_github() {
+        let config = crate::config::Config::default();
+        let page = |md: &str| {
+            let mut r: Box<dyn Render + '_> = Box::new(crate::render::html::new(&config));
+            let html = crate::transform(&mut r, &mut crate::process::code_block::CodeBlockProcessor {}, &config, md);
+            let html = html.split("<article>").nth(1).unwrap().split("</article>").next().unwrap().replace('\n', " ");
+            html.replace("</p> <p>", "</p><p>").replace("<p></p>", "").trim().trim_start_matches("<p>").trim_end_matches("</p>").trim().to_string()
+        };
+        for (md, html) in [
+            // two paragraphs in an item
+            ("- a\n\n  b\n- c", "<ul><li><p>a</p><p>b</p></li><li>c</li></ul>"),
+            // a blank line between items: one list
+            ("- a\n\n- b\n\n\n- c", "<ul><li><p>a</p></li><li><p>b</p></li><li><p>c</p></li></ul>"),
+            ("1. a\n\n2. b", "<ol><li><p>a</p></li><li><p>b</p></li></ol>"),
+            // a list below an item is in it
+            ("- a\n  - b\n- c", "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>"),
+            ("- a\n - b\n  - c", "<ul><li>a</li><li>b</li><li>c</li></ul>"),
+            // the item's paragraph goes on without an indent
+            ("- a\nb", "<ul><li>a b</li></ul>"),
+            ("- in\n  2008. Then", "<ul><li>in 2008. Then</li></ul>"),
+            ("- 5. May", "<ul><li>5. May</li></ul>"),
+            ("- a\n-\n- b", "<ul><li>a</li><li></li><li>b</li></ul>"),
+            // another mark, another list
+            ("- a\n+ b", "<ul><li>a</li></ul><ul><li>b</li></ul>"),
+        ] {
+            assert_eq!(page(md), html, "{md:?}");
+        }
+        assert!(page("- a\n\n  > q\n\n  ```\n  x\n    y\n  ```\n- c").contains("<blockquote><p>q</p></blockquote>"));
+        assert!(page("- a\n\n  ```\n  x\n    y\n  ```").contains("<code>x   y </code>"));
+        assert!(!page("- a\n\nb").contains("b</li>"));
+        // mato's own marks end an item
+        for own in ["%Once", "<(n) x", "# h", "> q"] {
+            assert!(page(&format!("- a\n{own}")).contains("<li>a</li></ul>"), "{own}");
+        }
+        // and `mato fmt` leaves them as they are
+        for s in ["- a\n\n  b\n- c\n\nx", "- a\n\n- b\n\nx", "1. a\n\n   - b\n\n     c\n\nx"] {
+            assert_eq!(markdown::Renderer::new().render(Parser::parse(s)), s);
+        }
     }
 
     #[test]

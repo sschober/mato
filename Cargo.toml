@@ -2,7 +2,7 @@
 # the crate is called matoset (`mato` on crates.io is someone else's);
 # the program and the library keep the name mato
 name = "matoset"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "mato: typesets Markdown into PDF itself, with its own line breaking, hyphenation and PDF writer (no TeX, no browser)"
 license = "MIT"

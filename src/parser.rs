@@ -122,6 +122,12 @@ pub struct Parser<'a> {
     hard_break: bool,
     /// how far the text of the list item being read is indented
     dedent: usize,
+    /// where the last list ended: another may start right there
+    after_list: Option<usize>,
+    /// the list being read holds more than lines of text
+    list_as_written: bool,
+    /// from here on no line closes a code block
+    no_fence: Option<usize>,
 }
 
 /// a problem in the input: the parser reports it and goes on
@@ -163,6 +169,9 @@ impl Parser<'_> {
             in_link: false,
             hard_break: false,
             dedent: 0,
+            after_list: None,
+            list_as_written: false,
+            no_fence: None,
         }
     }
 
@@ -706,7 +715,7 @@ impl Parser<'_> {
             }
             Tree::MetaDataBlock(Box::new(items))
         } else if at_line_start && self.peek(1, b' ') {
-            self.parse_list(0)
+            self.parse_list()
         } else if self.peek(1, b'-') && self.peek(2, b'-') {
             self.consume(b'-');
             self.consume(b'-');
@@ -956,7 +965,7 @@ impl Parser<'_> {
                 _ if more.is_some() => more.unwrap_or_else(empty),
                 b'-' => self.parse_mdb_or_list_or_lit(),
                 b'#' if self.line_start() && self.heading_at(self.current_position) => self.parse_heading(),
-                b'*' if self.line_start() && self.peek(1, b' ') => self.parse_list(0),
+                b'*' if self.line_start() && self.peek(1, b' ') => self.parse_list(),
                 b'*' | b'_' => self.parse_emphasis(break_chars, false),
                 b'{' => self.parse_small_caps(),
                 b'`' => self.parse_code(),

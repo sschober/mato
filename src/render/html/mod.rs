@@ -191,7 +191,49 @@ fn escape_attr(s: &str) -> String {
     escape_html(s).replace('"', "&quot;")
 }
 
+fn has_paragraphs(t: &Tree) -> bool {
+    match t {
+        Tree::Paragraph() => true,
+        Tree::Cat(..) => t.cat_parts().into_iter().any(has_paragraphs),
+        _ => false,
+    }
+}
+
 impl Renderer<'_> {
+    /// a list's items: a list below one goes into it, and items that stand
+    /// apart, or hold paragraphs, are paragraphs
+    fn list_items(&mut self, items: Tree) -> String {
+        let parts = items.into_cat_parts();
+        let apart = parts.iter().any(|t| matches!(t, Tree::Paragraph()));
+        let mut out = String::new();
+        for t in parts {
+            match t {
+                Tree::Paragraph() | Tree::Empty() => {}
+                Tree::ListItem(b, _) => {
+                    let paragraphs = apart || has_paragraphs(&b);
+                    let text = self.render_inner(*b);
+                    let text = text.trim_end();
+                    if paragraphs {
+                        out.push_str(&format!("<li><p>{}</p></li>", text.replace("\n</p>", "</p>")).replace("<p></p>", ""));
+                    } else {
+                        out.push_str(&format!("<li>{text}</li>"));
+                    }
+                }
+                list => {
+                    let list = self.render_inner(list);
+                    if out.ends_with("</li>") {
+                        out.truncate(out.len() - "</li>".len());
+                        out.push_str(&list);
+                        out.push_str("</li>");
+                    } else {
+                        out.push_str(&list);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn render_inner(&mut self, exp: Tree) -> String {
         match exp {
             Tree::Document(be) => {
@@ -354,14 +396,14 @@ impl Renderer<'_> {
                 }
                 out
             }
-            Tree::List(b, _level) => format!("<ul>{}</ul>", self.render_inner(*b)),
+            Tree::List(b, _level) => format!("<ul>{}</ul>", self.list_items(*b)),
             Tree::ListItem(b, _level) => match *b {
                 Tree::Empty() => String::new(),
                 other => format!("<li>{}</li>", self.render_inner(other)),
             },
             Tree::OrderedList(b, _, n) => {
                 let start = if n == 1 { String::new() } else { format!(" start=\"{n}\"") };
-                format!("<ol{start}>{}</ol>", self.render_inner(*b))
+                format!("<ol{start}>{}</ol>", self.list_items(*b))
             }
             Tree::Checkbox(done) => format!("<input type=\"checkbox\" disabled{}> ", if done { " checked" } else { "" }),
             // between paragraphs, not in one: the text after it starts its own

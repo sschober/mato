@@ -362,7 +362,8 @@ enum Block {
     Blank,
     ChapterMark { text: Vec<InChar>, color: Option<String> },
     /// a code block, one output line per source line
-    Code { lines: Vec<Line> },
+    /// `inset`: where the text of the list item it is in starts
+    Code { lines: Vec<Line>, inset: i32 },
     /// an image, centered, with its label below
     Image(Image),
     Table { align: Vec<Align>, rows: Vec<Vec<Vec<Item>>> },
@@ -810,6 +811,8 @@ struct Collector<'a> {
     meta: Vec<(String, String)>,
     /// the paragraph being collected is a list item
     item: Option<ListItem>,
+    /// the list item whose further paragraphs these are
+    in_item: Option<ListItem>,
     /// the lists the current item is in
     lists: Vec<OpenList>,
     /// how many quotations the text is in
@@ -852,6 +855,7 @@ impl<'a> Collector<'a> {
             link: None,
             meta: Vec::new(),
             item: None,
+            in_item: None,
             lists: Vec::new(),
             quote: 0,
             strike: false,
@@ -945,6 +949,7 @@ impl<'a> Collector<'a> {
         }
         self.after_heading = false;
         self.eat_linebreak = true;
+                self.item = self.in_item.clone();
         self.after_block = true;
         self.cont_text = true;
     }
@@ -1222,6 +1227,13 @@ impl<'a> Collector<'a> {
                     self.walk(p, face, size);
                 }
             }
+            Tree::Paragraph() if !self.lists.is_empty() => {
+                // between the items of a list, or the paragraphs of one
+                self.end_para();
+                self.blocks.push(Block::Blank);
+                self.at_para_break = false;
+                self.item = self.in_item.clone();
+            }
             Tree::Paragraph() => {
                 self.end_para();
                 self.after_block = false;
@@ -1387,9 +1399,11 @@ impl<'a> Collector<'a> {
                 code_text(body, &mut src);
                 let st = self.style(Face::Code, size);
                 let lines = src.strip_suffix('\n').unwrap_or(&src).split('\n').map(|l| self.r.code_line(l, st)).collect();
-                self.blocks.push(Block::Code { lines });
+                let inset = self.in_item.as_ref().map_or(0, |i| i.text_x);
+                self.blocks.push(Block::Code { lines, inset });
                 self.after_heading = false;
                 self.eat_linebreak = true;
+                self.item = self.in_item.clone();
                 self.after_block = true;
                 self.cont_text = true;
             }
@@ -1423,6 +1437,7 @@ impl<'a> Collector<'a> {
                 self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: None }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
+                self.item = self.in_item.clone();
                 self.after_block = true;
                 self.cont_text = true;
             }
@@ -1436,20 +1451,24 @@ impl<'a> Collector<'a> {
                 self.blocks.push(Block::Image(img));
                 self.after_heading = false;
                 self.eat_linebreak = true;
+                self.item = self.in_item.clone();
                 self.after_block = true;
                 self.cont_text = true;
             }
-            Tree::List(b, level) | Tree::OrderedList(b, level, _) => {
+            Tree::List(b, _) | Tree::OrderedList(b, ..) => {
                 self.end_para();
-                if *level == 0 && was_para_break {
+                let outermost = self.lists.is_empty();
+                if outermost && was_para_break {
                     self.blocks.push(Block::Blank);
                 }
                 self.open_list(b, if let Tree::OrderedList(_, _, n) = t { Some(*n) } else { None }, size);
                 self.walk(b, face, size);
                 self.end_para();
                 self.lists.pop();
-                if *level == 0 {
+                if outermost {
                     self.after_block();
+                } else {
+                    self.item = self.in_item.clone();
                 }
             }
             Tree::BlockQuote(b) => {
@@ -1457,6 +1476,7 @@ impl<'a> Collector<'a> {
                 self.quote += 1;
                 self.cont_text = true;
                 self.at_para_break = false;
+                self.item = self.in_item.clone();
                 self.walk(b, face, size);
                 self.end_para();
                 self.quote -= 1;
@@ -1501,9 +1521,6 @@ impl<'a> Collector<'a> {
             Tree::Source(b, _) => self.walk(b, face, size),
             Tree::ListItem(b, _) => {
                 self.end_para();
-                if matches!(**b, Tree::Empty()) {
-                    return;
-                }
                 let st = self.style(Face::R, size);
                 let space = self.r.fonts.space_width(st);
                 if self.lists.is_empty() {
@@ -1523,12 +1540,20 @@ impl<'a> Collector<'a> {
                     self.warnings.push("no bullet glyph in the text font".into());
                     return;
                 };
-                self.item = Some(ListItem { text_x, bullet_x: text_x - space - line.width, bullet: Bullet::Line(line) });
+                let bullet_x = text_x - space - line.width;
+                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line) });
+                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None });
+                if matches!(**b, Tree::Empty()) {
+                    // the bullet alone
+                    self.text("\u{a0}", face, size);
+                }
                 self.walk(b, face, size);
-                if self.cur.is_none() {
+                if self.cur.is_none() && self.item.as_ref().is_some_and(|i| !matches!(i.bullet, Bullet::None)) {
                     self.builder();
                 }
                 self.end_para();
+                self.item = None;
+                self.in_item = around;
             }
             // title, author, doctype: nothing to set in the diary layout
             Tree::Empty() => {}
@@ -2102,7 +2127,7 @@ impl Renderer {
                         p.n += 1;
                     }
                 }
-                Block::Code { lines } => {
+                Block::Code { lines, inset } => {
                     // a block that fits on the page with a line to spare
                     // below sits half a line lower, between the grid lines;
                     // otherwise its lines run on the grid and across the
@@ -2112,16 +2137,17 @@ impl Renderer {
                         p.n -= 1;
                     }
                     let k = lines.len() as i32;
-                    let mut x = s.left + s.para_indent;
+                    let (left, ll) = (s.left + inset, ll - inset);
+                    let mut x = left + s.para_indent;
                     // the field behind the lines from the first baseline on
                     let field = |y: i32, k: i32| {
                         let fill = s.code_background?;
                         let shape = Shape::rect(0, 0, ll, k * s.leading + s.leading / 3, fill);
                         let path = Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() }));
-                        Some(Mark::Image { y: y - s.leading * 5 / 6, x: s.left, w: ll, h: k * s.leading, path })
+                        Some(Mark::Image { y: y - s.leading * 5 / 6, x: left, w: ll, h: k * s.leading, path })
                     };
                     if s.code_background.is_some() {
-                        x = s.left + s.leading / 2;
+                        x = left + s.leading / 2;
                     }
                     // the block and one more line must end above the
                     // footnotes

@@ -15,7 +15,6 @@ mato, or nothing:
 
 | Markdown | in mato |
 |---|---|
-| a blank line and more text in a list item | the text after it is no longer in the item; code blocks and nested lists in items work |
 | code by indentation | not known: put it between lines of three backticks or `~~~` |
 | HTML | text, but for `<br>` and `<!-- comments -->` |
 | an image within a link | not known |
@@ -82,9 +81,20 @@ bookmarks shown.
 
 An item starts with `- `, `* ` or `+ `, or with a number and `.` or `)`. A list
 counts on from its first number. An item indented by two or more spaces is in
-the one above it. A line indented to the item's text level
-continues the item. Text right after a list, without a blank line, goes
-on without a first-line indent.
+the one above it. The lines below an item go on with its paragraph, indented or
+not, until a blank line or another block. Blank lines between items set them
+apart; it is still one list.
+
+After a blank line, everything indented to the item's text belongs to the item:
+paragraphs, quotations, code between backticks, lists.
+
+```
+1. Pack
+
+   Boots, a map, and something to eat.
+
+2. Climb
+```
 
 A line within a paragraph that happens to start with a number (`2008. Then`)
 stays text: a numbered list starts after a blank line, or with `1.` and `2.`

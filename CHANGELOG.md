@@ -4,6 +4,15 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.8.0
+
+- Lists as on GitHub: an item may hold several paragraphs, quotations, code and
+  lists, all indented under its text; blank lines between items leave one list;
+  the last lines of an item's paragraph need no indent; an item may be empty.
+- A number other than 1 at the start of a line within an item (`2008. Then`) is
+  text.
+- Code in a list item stands under the item's text.
+
 ## 0.7.0
 
 - **`*text*` is italic**, as everywhere in Markdown; it was bold. Bold is
