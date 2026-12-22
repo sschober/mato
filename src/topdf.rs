@@ -103,6 +103,7 @@ impl Job {
         result.warnings.append(&mut typesetter.warnings);
         let (bytes, warnings) = pdf::write(&doc)?;
         result.warnings.extend(warnings);
+        result.warnings = join_missing(result.warnings);
 
         let Some(out) = &self.pdf_out else {
             result.pdf = Some(bytes);
@@ -141,6 +142,36 @@ impl Job {
     }
 }
 
+/// the characters one font does not have in one warning, not in one each:
+/// a word in Hebrew would give half a dozen
+fn join_missing(warnings: Vec<String>) -> Vec<String> {
+    // "FONT has no C (U+XXXX), WHY: left out" (typeset::para)
+    fn parts(w: &str) -> Option<(&str, &str, &str)> {
+        let (font, rest) = w.split_once(" has no ")?;
+        let (ch, why) = rest.split_once("), ")?;
+        (ch.contains(" (U+") && why.ends_with("left out")).then_some((font, ch, why))
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut groups: Vec<(usize, String, String, Vec<String>)> = Vec::new();
+    for w in warnings {
+        match parts(&w) {
+            Some((font, ch, why)) => match groups.iter_mut().find(|g| g.1 == font && g.2 == why) {
+                Some(g) => g.3.push(ch.into()),
+                None => {
+                    groups.push((out.len(), font.into(), why.into(), vec![ch.into()]));
+                    out.push(w);
+                }
+            },
+            None => out.push(w),
+        }
+    }
+    for (at, font, why, chars) in groups.iter().filter(|g| g.3.len() > 1) {
+        let chars: Vec<&str> = chars.iter().filter_map(|c| c.split(' ').next()).collect();
+        out[*at] = format!("{font} has no {}, {why}", chars.join(" "));
+    }
+    out
+}
+
 /// runs `f`; a panic in mato (a broken image, a bug) comes back as an
 /// error, so that it does not end a program that links mato
 fn guarded<T>(input: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
@@ -152,4 +183,18 @@ fn guarded<T>(input: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, S
             .unwrap_or_else(|| "unknown panic".into());
         Err(format!("{input}: {msg}"))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_characters_share_a_warning() {
+        let w = |s: &str| s.to_string();
+        let one = w("AlegreyaR has no ש (U+05E9), no other font either: left out");
+        assert_eq!(join_missing(vec![one.clone()]), [one.clone()]);
+        let all = join_missing(vec![w("image x.jpg: no such file, space left empty"), one, w("unknown color x"), w("AlegreyaR has no ל (U+05DC), no other font either: left out")]);
+        assert_eq!(all, ["image x.jpg: no such file, space left empty", "AlegreyaR has no ש ל, no other font either: left out", "unknown color x"]);
+    }
 }

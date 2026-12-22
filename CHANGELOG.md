@@ -13,6 +13,8 @@ lists the changes that matter to users.
 - German web pages have German quotation marks, „so“, as the PDF does.
 - A line with thousands of citations or bare addresses no longer takes seconds.
 - mato builds on Linux on ARM, too.
+- Warnings say when a picture's file is not there, and name all characters a font
+  does not have in one line.
 - For programs that link mato: `PGlyph` has the new field `text`, `Config`
   `german_quotes`, `Font` `pictures`.
 

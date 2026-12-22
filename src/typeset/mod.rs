@@ -1093,7 +1093,10 @@ impl<'a> Collector<'a> {
         let fitted = if pts(&w).is_none() && pts(&h).is_none() { fit().or_else(photo) } else { None };
         let shrinks = fitted.is_some();
         let (w, h) = fitted.unwrap_or((pts(&w).unwrap_or(100 * PT), pts(&h).unwrap_or(100 * PT)));
-        let path = if !file.to_lowercase().ends_with(".pdf") {
+        let path = if !std::path::Path::new(&file).exists() {
+            self.warnings.push(format!("image {file}: no such file, space left empty"));
+            None
+        } else if !file.to_lowercase().ends_with(".pdf") {
             self.warnings.push(format!("image {file}: only PDF, SVG, PNG and JPEG can be embedded, space left empty"));
             None
         } else {
