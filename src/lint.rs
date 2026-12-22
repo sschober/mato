@@ -90,7 +90,7 @@ impl Walk {
             }
             Tree::ChapterMark(b) | Tree::RightSidenote(b) => self.walk(b, true),
             Tree::CodeBlock(kind, b) if crate::diagram::is_diagram(kind) => self.diagrams.push(crate::diagram::code_source(b)),
-            Tree::Document(_, b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
+            Tree::Document(b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
             | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) => self.walk(b, in_mark),
             Tree::Cat(..) => {

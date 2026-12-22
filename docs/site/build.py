@@ -4,8 +4,8 @@
     build.py WORKDIR OUTDIR VERSION
 
 WORKDIR holds showcase/ and tutorial/ as docs/site/build.sh leaves them
-(sources plus every renderer's output). OUTDIR gets index.html,
-showcase.html, syntax.html and the files they show.
+(sources, HTML, PDFs and pictures of them). OUTDIR gets index.html,
+showcase.html, syntax.html, style.html and the files they show.
 """
 import html
 import re
@@ -20,20 +20,20 @@ SNIPPETS = {
     "01-paragraphs": ("Paragraphs", "A blank line starts a paragraph. Single line breaks are only where the source was wrapped."),
     "02-headings": ("Headings", "Three levels of headings and a fourth that becomes a note in the left margin. A slash inside a heading is text, a trailing <code>/name/</code> is an anchor."),
     "03-emphasis": ("Emphasis, code, quotes, dashes", "Italic, bold, both, code, typographic quotes, en and em dashes."),
-    "04-small-caps": ("Small caps", "Braces set small capitals: capitals stay, lowercase letters become small capitals. troff cannot reach Alegreya's small caps glyphs; mato gives it smaller capitals as a stand-in."),
+    "04-small-caps": ("Small caps", "Braces set small capitals: capitals stay, lowercase letters become small capitals."),
     "05-figures": ("Old-style figures", "Digits in running text become old-style figures. Headings and code are left as they are and show the font's default figures (in Alegreya old-style as well)."),
     "06-footnotes": ("Footnotes", "Written right after the word, numbered and set at the foot of the page. Notes may contain markup and balanced parentheses."),
     "07-margin-notes": ("Margin notes", "A short note in the right margin, next to the line where it was written."),
     "08-drop-caps": ("Drop caps", "A percent sign before the first letter makes a two-line initial, two make it three lines deep."),
     "09-chapter-marks": ("Chapter marks", "A large letter in the right margin and a pale copy of it lower on the page, optionally colored."),
-    "10-links": ("Links", "External links, addresses with parentheses, internal links to anchors. Both PDFs have clickable links in the link color."),
+    "10-links": ("Links", "External links, addresses with parentheses, internal links to anchors. Clickable in the PDF, too."),
     "11-lists": ("Lists", "Items with <code>-</code> or <code>*</code>, nested by indentation."),
     "12-code-blocks": ("Code blocks", "Fenced blocks keep their text as it is."),
-    "13-images": ("Images", "An image with a caption and a size in points, centered as a float. SVG is converted to PDF first."),
-    "14-groff-lines": ("groff lines", "A line starting with <code>//</code> goes to groff unchanged. grout sets the requests that move text; HTML leaves the line out."),
-    "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. HTML takes the title, groff turns every key into a mom macro, and both PDFs show title and author in their document properties."),
-    "17-diagrams": ("Diagrams", "A <code>pikchr</code> code block is drawn as a diagram, by all three renderers, without groff."),
-    "16-errors": ("Mistakes", "A mark without its partner stays text, and every program says where. The parser goes on with the rest."),
+    "13-images": ("Images", "An image with a caption and a size in points, centered; it moves to the next page when it does not fit."),
+    "14-commands": ("Commands", "A line starting with <code>//</code> is a command to the typesetter: a new page, space, lines to keep together. HTML leaves it out."),
+    "15-meta-data": ("Meta data", "A block of <code>key: value</code> lines at the top. The HTML page takes the title, the PDF title and author."),
+    "17-diagrams": ("Diagrams", "A <code>pikchr</code> code block is drawn as a diagram."),
+    "16-errors": ("Mistakes", "A mark without its partner stays text, and mato says where. The parser goes on with the rest."),
 }
 
 HEAD = """<!DOCTYPE html>
@@ -69,7 +69,8 @@ h2 {{ font-family: var(--adv-px); font-weight: 400; font-size: 19px; line-height
 h3 {{ font-weight: 400; font-size: 26px; color: var(--adv-accent); margin: 28px 0 6px; }}
 h4 {{ font-weight: 400; font-size: 23px; margin: 20px 0 4px; }}
 p, li {{ margin: 0 0 12px; }}
-ul {{ padding-left: 26px; list-style: square; }}
+ul, ol {{ padding-left: 26px; }}
+ul {{ list-style: square; }}
 code {{ font-family: var(--adv-font); color: var(--adv-ok); }}
 pre {{ background: var(--adv-panel); border: 2px solid var(--adv-border-dim); border-left: 4px solid var(--adv-border);
        padding: 12px 14px; margin: 0 0 16px; overflow-x: auto; font-size: 20px; line-height: 1.2; }}
@@ -127,7 +128,7 @@ footer {{ margin-top: 48px; padding-top: 16px; border-top: 2px solid var(--adv-b
 </div>
 """
 
-NAV = [("index.html", "Start"), ("tutorial/tutorial.html", "Tutorial"), ("showcase.html", "Showcase"), ("syntax.html", "Syntax")]
+NAV = [("index.html", "Start"), ("tutorial/tutorial.html", "Tutorial"), ("showcase.html", "Showcase"), ("syntax.html", "Syntax"), ("style.html", "Style sheets")]
 
 
 def page(title, current, body, wide=False, attrs=""):
@@ -210,6 +211,18 @@ def markdown(md):
                 i += 1
             out.append("<ul>" + "".join(f"<li>{inline(t)}</li>" for t in items) + "</ul>")
             continue
+        elif re.match(r"^\d+\. ", line):
+            flush()
+            items = []
+            while i < len(lines) and (re.match(r"^\d+\. ", lines[i]) or (items and lines[i].startswith("  "))):
+                m = re.match(r"^\d+\. (.*)", lines[i])
+                if m:
+                    items.append(m.group(1).strip())
+                else:
+                    items[-1] += " " + lines[i].strip()
+                i += 1
+            out.append("<ol>" + "".join(f"<li>{inline(t)}</li>" for t in items) + "</ol>")
+            continue
         elif not line.strip():
             flush()
         else:
@@ -231,7 +244,7 @@ def showcase(work, out):
     src = work / "showcase"
     dst = out / "showcase"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ["preamble.mom", "preamble.css", "drawing.svg", "drawing.pdf"]:
+    for name in ["style.css", "drawing.svg"]:
         if (src / name).exists():
             shutil.copy(src / name, dst / name)
     toc, sections = [], []
@@ -240,42 +253,33 @@ def showcase(work, out):
         title, note = SNIPPETS.get(b, (b, ""))
         sid = b.split("-", 1)[1]
         toc.append(f'<a href="#{sid}">{html.escape(title)}</a>')
-        for ext in [".md", ".html", ".grout.pdf", ".groff.pdf", ".grout.png", ".groff.png"]:
+        for ext in [".md", ".html", ".pdf", ".png"]:
             if (src / (b + ext)).exists():
                 shutil.copy(src / (b + ext), dst / (b + ext))
         source = html.escape(md.read_text())
         panes = [
             f'<div class="pane src"><p class="k"><a href="showcase/{b}.md">{b}.md</a></p><pre><code>{source}</code></pre></div>',
-            f'<div class="pane html"><p class="k"><a href="showcase/{b}.html">matohtml</a></p>'
+            f'<div class="pane pdf"><p class="k"><a href="showcase/{b}.pdf">PDF</a></p>'
+            f'<a href="showcase/{b}.pdf"><img src="showcase/{b}.png" alt="{html.escape(title)}, set by mato" '
+            f'style="max-width: {png_width(src / f"{b}.png") // 2}px" loading="lazy"></a></div>',
+            f'<div class="pane html"><p class="k"><a href="showcase/{b}.html">HTML</a></p>'
             f'<iframe src="showcase/{b}.html" title="{html.escape(title)} in HTML" loading="lazy" onload="fit(this)"></iframe></div>',
         ]
-        for k, prog in [("grout", "matogrout"), ("groff", "groff + mom, for comparison")]:
-            if (src / f"{b}.{k}.png").exists():
-                panes.append(
-                    f'<div class="pane pdf"><p class="k"><a href="showcase/{b}.{k}.pdf">{prog}, PDF</a></p>'
-                    f'<a href="showcase/{b}.{k}.pdf"><img src="showcase/{b}.{k}.png" alt="{html.escape(title)}, set by {prog}" '
-                    f'style="max-width: {png_width(src / f"{b}.{k}.png") // 2}px" loading="lazy"></a></div>'
-                )
-            else:
-                panes.append(f'<div class="pane pdf"><p class="k">{prog}</p><div class="none">no output</div></div>')
-        msgs = []
-        for f in [src / f"{b}.lint", src / f"{b}.grout.warn", src / f"{b}.groff.warn"]:
-            if f.exists():
-                msgs += [l for l in f.read_text().splitlines() if l.strip()]
+        lint = src / f"{b}.lint"
+        msgs = [l for l in lint.read_text().splitlines() if l.strip()] if lint.exists() else []
         warn = f'<div class="warn">{html.escape(chr(10).join(dict.fromkeys(msgs)))}</div>' if msgs else ""
         sections.append(
             f'<section class="feature" id="{sid}"><h2>{html.escape(title)}</h2><p class="note">{note}</p>'
             f'<div class="grid">{"".join(panes)}</div>{warn}</section>'
         )
     body = f"""<h1>Showcase</h1>
-<p class="lead">Every feature of mato's markup, set three ways: as HTML by <code>matohtml</code>, as PDF by mato's own
-typesetter <code>matogrout</code>, and for comparison as PDF through groff and mom, from the source <code>matogro</code> writes. Each source is a file in
-<code>docs/showcase/</code>, with the diary's preamble. Click a page for the PDF.</p>
+<p class="lead">Every feature of mato's markup: the source, the PDF and the HTML page. Each source is a file in
+<code>docs/showcase/</code>, set with the diary's style sheet. Click a page for the PDF.</p>
 <nav class="toc">{"".join(toc)}</nav>
 <div class="views"><span class="k">Show</span>
-<a class="btn on" href="#" data-view="all">All</a><a class="btn" href="#" data-view="html">Source + HTML</a><a class="btn" href="#" data-view="pdf">PDFs</a></div>
+<a class="btn on" href="#" data-view="all">All</a><a class="btn" href="#" data-view="html">Source + HTML</a><a class="btn" href="#" data-view="pdf">Source + PDF</a></div>
 {"".join(sections)}
-<footer>Built by <code>docs/site/build.sh</code> with {html.escape(VERSION)}. Warnings in the yellow boxes are what the programs print on stderr.</footer>
+<footer>Built by <code>docs/site/build.sh</code> with {html.escape(VERSION)}. Warnings in the yellow boxes are what <code>mato lint</code> says.</footer>
 <script>
 function fit(f) {{ try {{ f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + 'px'; }} catch (e) {{}} }}
 const main = document.querySelector('main');
@@ -298,38 +302,37 @@ def tutorial(work, out):
     dst = out / "tutorial"
     dst.mkdir(parents=True, exist_ok=True)
     for f in src.iterdir():
-        if f.suffix in (".md", ".html", ".pdf", ".mom", ".css"):
+        if f.suffix in (".md", ".html", ".pdf", ".css"):
             shutil.copy(f, dst / f.name)
 
 
-def syntax(out):
-    text = (DOCS / "syntax.md").read_text()
-    body = markdown(text) + f'\n<footer>From <code>docs/syntax.md</code> in mato\'s repository, {html.escape(VERSION)}.</footer>'
-    (out / "syntax.html").write_text(page("mato syntax reference", "syntax.html", body))
+def reference(out, name, title):
+    text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)")
+    body = markdown(text) + f'\n<footer>From <code>docs/{name}.md</code> in mato\'s repository, {html.escape(VERSION)}.</footer>'
+    (out / f"{name}.html").write_text(page(title, f"{name}.html", body))
 
 
 def index(out):
     body = f"""<h1>mato</h1>
-<p class="lead">A small Markdown dialect and the programs that typeset it: as PDF with mato's own typesetter or through
-groff, and as HTML. It sets the diary on laty.</p>
+<p class="lead">A small Markdown dialect and the program that typesets it, as PDF and as HTML, with style sheets in CSS.
+It sets the diary on laty.</p>
 <div class="doors">
 <div class="door"><h3><a href="tutorial/tutorial.html">Tutorial</a></h3>
-<p>From a first document to a diary entry: the programs, the markup, the preamble, and what to do when something goes wrong.</p>
-<a class="btn" href="tutorial/tutorial.html">Read</a><a class="btn" href="tutorial/tutorial.grout.pdf">PDF</a></div>
+<p>From a first document to a diary entry: the program, the markup, the style sheet, and what to do when something goes wrong.</p>
+<a class="btn" href="tutorial/tutorial.html">Read</a><a class="btn" href="tutorial/tutorial.pdf">PDF</a></div>
 <div class="door"><h3><a href="showcase.html">Showcase</a></h3>
-<p>Every feature in a short example, with its source and the output of all three renderers side by side.</p>
+<p>Every feature in a short example, with its source, the PDF and the HTML page side by side.</p>
 <a class="btn" href="showcase.html">Look</a></div>
 <div class="door"><h3><a href="syntax.html">Syntax reference</a></h3>
-<p>Each mark with its exact rules, how errors are handled, and which renderer supports what.</p>
-<a class="btn" href="syntax.html">Look up</a></div>
+<p>Each mark with its exact rules, how errors are handled, and what the style sheet can set.</p>
+<a class="btn" href="syntax.html">Markup</a><a class="btn" href="style.html">Style sheets</a></div>
 </div>
 <h2>More</h2>
 <ul>
 <li><a href="/shelf/mato/">The code on Shelf</a>, with the README and the samples.</li>
-<li><a href="/notroff/">Typesetting Without troff</a>, the book about how <code>matogrout</code> came to be.</li>
+<li><a href="/notroff/">Typesetting Without troff</a>, the book about how mato's typesetter came to be.</li>
 </ul>
-<footer>Built from mato's <code>docs/</code> with {html.escape(VERSION)}. The tutorial page and PDF are set by mato itself;
-the PDF by <code>matogrout</code>, and there is also <a href="tutorial/tutorial.groff.pdf">the one groff sets</a>.</footer>"""
+<footer>Built from mato's <code>docs/</code> with {html.escape(VERSION)}. The tutorial page and PDF are set by mato itself.</footer>"""
     (out / "index.html").write_text(page("mato", "index.html", body))
 
 
@@ -339,5 +342,6 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     showcase(work, out)
     tutorial(work, out)
-    syntax(out)
+    reference(out, "syntax", "mato syntax reference")
+    reference(out, "style", "mato style sheets")
     index(out)

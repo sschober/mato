@@ -1,8 +1,9 @@
 # Hyphenation patterns
 
 `mato fonts install` copies these into mato's data directory, where
-`mato` reads them. They are the files groff 1.24.2 ships in `tmac/`,
-unchanged, each with its license in its header:
+`mato` reads them. They are
+TeX's patterns in the form GNU groff 1.24.2 distributes them, unchanged, each
+with its own license in its header (none of them is under the GPL):
 
 | File | Language | License |
 |------|----------|---------|

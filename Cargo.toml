@@ -4,7 +4,7 @@
 name = "matoset"
 version = "0.3.0"
 edition = "2021"
-description = "mato: typesets Markdown into PDF itself, with its own line breaking, hyphenation and PDF writer (no TeX, no groff)"
+description = "mato: typesets Markdown into PDF itself, with its own line breaking, hyphenation and PDF writer (no TeX, no browser)"
 license = "MIT"
 repository = "https://github.com/sschober/mato"
 readme = "README.md"

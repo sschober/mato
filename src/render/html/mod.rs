@@ -9,7 +9,7 @@
 use std::fmt::Write as _;
 
 use crate::config::Config;
-use crate::{css, escapes, locate, syntax::DocType, Render, Tree};
+use crate::{css, escapes, locate, Render, Tree};
 
 const DEFAULT_CSS: &str = include_str!("default.css");
 
@@ -68,7 +68,6 @@ pub struct Renderer<'a> {
     footnotes: Vec<String>,
     footnote_counter: usize,
     title: Option<String>,
-    doc_type: DocType,
     config: &'a Config,
 }
 
@@ -77,7 +76,6 @@ pub fn new(config: &Config) -> Renderer<'_> {
         footnotes: Vec::new(),
         footnote_counter: 0,
         title: None,
-        doc_type: DocType::DEFAULT,
         config,
     }
 }
@@ -173,8 +171,7 @@ fn escape_attr(s: &str) -> String {
 impl Renderer<'_> {
     fn render_inner(&mut self, exp: Tree) -> String {
         match exp {
-            Tree::Document(dt, be) => {
-                self.doc_type = dt;
+            Tree::Document(be) => {
                 let body = self.render_inner(*be);
                 self.wrap_document(&body)
             }
@@ -203,7 +200,10 @@ impl Renderer<'_> {
                 };
                 format!("<pre><code{}>{}</code></pre>", class, self.render_inner(*code))
             }
-            Tree::InlineCode(b) => format!("<code>{}</code>", self.render_inner(*b)),
+            Tree::InlineCode(b) => {
+                let s = escapes::code(&b).map_or_else(|| self.render_inner(*b), |s| render_literal_text(&s));
+                format!("<code>{s}</code>")
+            }
             Tree::Diagram(svg) => format!("<figure class=\"diagram\">{}</figure>", crate::diagram::for_html(&svg)),
             // Level 3 (####) is not a heading but a small label in the left
             // margin beside the paragraph that follows, without a

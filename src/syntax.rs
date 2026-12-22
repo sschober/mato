@@ -3,18 +3,10 @@
 
 use std::fmt;
 
-#[derive(Debug, Clone)]
-pub enum DocType {
-    DEFAULT,
-    CHAPTER,
-    SLIDES,
-    LETTER,
-}
-
 /// Expressions are the building blocks of an abstract syntax tree
 #[derive(Debug)]
 pub enum Tree {
-    Document(DocType, Box<Tree>),
+    Document(Box<Tree>),
     /// Separate consequential paragraphs
     Paragraph(),
     /// code and stuff
@@ -156,7 +148,7 @@ impl Tree {
                     stack.push(*a);
                     stack.push(*b);
                 }
-                Tree::Document(_, b)
+                Tree::Document(b)
                 | Tree::Color(b)
                 | Tree::ChapterMark(b)
                 | Tree::Heading(b, _, _)
@@ -214,7 +206,7 @@ impl fmt::Display for Tree {
                 address_of(self),
                 s.replace("\"", "")
             ),
-            Tree::Document(_, t) => write!(
+            Tree::Document(t) => write!(
                 f,
                 "digraph graphname {{\n{}[label=\"Root\"];\n{} ->{};\n{}\n}}",
                 address_of(self),

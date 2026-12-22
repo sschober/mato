@@ -20,7 +20,7 @@ impl ImageConverter<'_> {
     /// walks the tree until it find Tree::Image nodes, uses recursive descent
     fn walk(&mut self, exp: Tree) -> Tree {
         match exp {
-            Tree::Document(dt, be) => Tree::Document(dt, Box::new(self.walk(*be))),
+            Tree::Document(be) => Tree::Document(Box::new(self.walk(*be))),
             chain @ Tree::Cat(..) => chain.map_cat_parts(|p| self.walk(p)),
             Tree::Image(caption, path, size_spec) => self.resolve_path(*caption, *path, *size_spec),
             _ => exp,
@@ -102,7 +102,7 @@ pub fn new<'a>(c: &'a Config) -> Box<dyn Process + 'a> {
 mod tests {
     use super::*;
     use crate::config::Config;
-    use crate::syntax::{image, image_size, lit, DocType};
+    use crate::syntax::{image, image_size, lit};
     use crate::Tree;
     use crate::Process;
 
@@ -123,7 +123,6 @@ mod tests {
     fn absolute_path_is_unchanged() {
         let config = make_config("/docs/file.md");
         let input = Tree::Document(
-            DocType::DEFAULT,
             Box::new(image(lit("alt"), lit("/images/pic.png"), image_size(lit("100"), lit("100")))),
         );
         let result = run(&config, input);
@@ -135,7 +134,6 @@ mod tests {
     fn relative_path_is_joined_with_source_dir() {
         let config = make_config("/docs/subdir/file.md");
         let input = Tree::Document(
-            DocType::DEFAULT,
             Box::new(image(lit("alt"), lit("pic.png"), image_size(lit("100"), lit("100")))),
         );
         let result = run(&config, input);
@@ -146,16 +144,16 @@ mod tests {
     #[test]
     fn non_image_nodes_are_passed_through() {
         let config = make_config("/docs/file.md");
-        let input = Tree::Document(DocType::DEFAULT, Box::new(lit("hello")));
+        let input = Tree::Document(Box::new(lit("hello")));
         let result = run(&config, input);
-        assert_eq!(format!("{result:?}"), "Document(DEFAULT, Literal(\"hello\"))");
+        assert_eq!(format!("{result:?}"), "Document(Literal(\"hello\"))");
     }
 
     #[test]
     fn cat_is_walked_recursively() {
         let config = make_config("/docs/file.md");
         let inner = image(lit("alt"), lit("pic.png"), image_size(lit("100"), lit("100")));
-        let input = Tree::Document(DocType::DEFAULT, Box::new(lit("text").cat(inner)));
+        let input = Tree::Document(Box::new(lit("text").cat(inner)));
         let result = run(&config, input);
         // The relative path inside Cat should still be resolved
         assert!(format!("{result:?}").contains("/docs/pic.png"));

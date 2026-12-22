@@ -4,7 +4,44 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.3.0
+
+mato stands on its own now: nothing of groff is left in it, neither its file
+formats nor its macros nor any GPL-licensed data. The pages come out as before.
+
+- **Style sheets.** The page setup is CSS: `style.css` instead of
+  `preamble.mom`, for the PDF and the HTML page alike, with
+  `@import "modern"` for the built-in styles and a warning with the line
+  number for what mato does not know. See [docs/style.md](docs/style.md).
+  `preamble.mom` is still read; `mato styles convert preamble.mom >
+  style.css` makes a style sheet of it.
+
+- **One program.** `mato` with its commands replaces `matogrout`, `matohtml`,
+  `matofmt`, `matolint`, `matoedit`, `matofont` and `matochk`. `matogro` (groff
+  source) and `matogropdf` are gone. `cargo install --force` removes the old
+  programs.
+
+- **Commands in the text** have names: `//pagebreak`, `//space N`, `//keep N`.
+  The old ones (`.NEWPAGE`, `.SP`, `.ne` ...) still work.
+
+- **Fonts** are kept in mato's own format in `~/.local/share/mato/fonts`: run
+  `mato fonts install` once after updating. The old `devpdf` directory next to
+  it is no longer used.
+
+- Gone: the document types `CHAPTER` and `SLIDES`, which only the groff output
+  knew.
+
+- Fixed: a word longer than ten lines spoiled its whole paragraph; images
+  nested in captions took exponential time in HTML; `\%` and other escapes
+  showed up in HTML; an unreadable SVG ended the run, now it gives a warning;
+  backslashes disappeared from `code` within the text;
+  `mato fmt` dropped a `doctype` line.
+
+- In the swiss style, figures are Inter's plain ones: the font has no
+  old-style figures.
+
 ## 0.2.72
+
 
 - `mato fonts install` also downloads Inter (a release archive, taken
   apart with `unzip`); the swiss style uses it. Fonts with another number

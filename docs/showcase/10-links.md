@@ -1,6 +1,6 @@
 ## Where to read more/more/
 
-Links work as in Markdown: the [groff homepage](https://www.gnu.org/software/groff/)
+Links work as in Markdown: the [Pikchr homepage](https://pikchr.org/)
 or an article with parentheses in its address, such as
 [Small caps](https://en.wikipedia.org/wiki/Small_caps_(typography)).
 

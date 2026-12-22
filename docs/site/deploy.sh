@@ -6,8 +6,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 dest=${MATO_DOCS_DEST:-/srv/www/landing/mato}
 rm -rf "$here/out"
 "$here/build.sh" "$here/out"
-sudo install -d -m 755 "$dest"
-(cd "$here/out" && find . -type f) | while read -r f; do
-    sudo install -D -m 644 "$here/out/$f" "$dest/$f"
-done
+# --delete: everything in there is made by build.sh
+sudo rsync -r --delete --chmod=D755,F644 "$here/out/" "$dest/"
 echo "deployed to $dest"

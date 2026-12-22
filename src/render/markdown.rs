@@ -453,7 +453,7 @@ impl Render for Renderer {
                 self.char_index = 0;
                 "\n".to_string()
             }
-            Tree::Document(_, be) => {
+            Tree::Document(be) => {
                 let out = self.render(*be);
                 reflow(&tidy(&out), self.width)
             }
@@ -798,7 +798,6 @@ mod tests {
     fn document_renders_body() {
         assert_eq!(
             render(Tree::Document(
-                crate::syntax::DocType::DEFAULT,
                 Box::new(lit("body"))
             )),
             "body"
@@ -811,7 +810,7 @@ mod tests {
     fn long_line_is_wrapped() {
         // filled when the document is: a lone literal is not one
         let long_word = "word ".repeat(20); // 100 chars, over the width
-        let output = render(Tree::Document(DocType::DEFAULT, Box::new(lit(long_word.trim()))));
+        let output = render(Tree::Document(Box::new(lit(long_word.trim()))));
         assert!(output.contains('\n'), "expected a newline from filling");
         assert!(output.lines().all(|l| l.len() <= Renderer::DEFAULT_WIDTH));
     }

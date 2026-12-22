@@ -1,18 +1,13 @@
 # mato syntax reference
 
-mato reads a small markdown dialect. Most of it looks like ordinary
-markdown, and some of it is mato's own (footnotes, margin notes, drop caps,
-chapter marks, small caps, `//` groff lines). This page lists every
-construct the parser knows, what it turns into, and which renderer supports
-it.
+mato reads a small Markdown dialect. Most of it looks like ordinary
+Markdown, and some of it is mato's own: footnotes, margin notes, drop caps,
+chapter marks, small caps and `//` commands. This page lists every
+construct, what it becomes in the PDF (`mato doc.md`) and, where that
+differs, in the HTML page (`mato html doc.md`). How it all looks is the
+matter of the [style sheet](style.md).
 
-Renderers:
-
-- **groff**: `matogro`, through mom and troff; for comparison only.
-- **grout**: `matogrout`, mato's own typesetter, no troff.
-- **HTML**: `matohtml`.
-
-Run `matolint FILE…` to check a file without rendering it.
+`mato lint FILE…` checks a file without setting it.
 
 ## Blocks
 
@@ -31,22 +26,21 @@ A blank line directly before a heading starts no extra paragraph.
 #### Level four
 ```
 
-| Source | default document | `doctype: CHAPTER` | `doctype: SLIDES` |
-|---|---|---|---|
-| `#` | heading 1, with a rule under it | chapter title, new chapter | new slide with its title |
-| `##` | heading 2 | heading | heading |
-| `###` | heading 3 | heading | heading |
-| `####` | a note in the left margin, next to the following paragraph | heading | heading |
+| Source | Result |
+|---|---|
+| `#` | heading 1, in the default style with a rule under it |
+| `##` | heading 2 |
+| `###` | heading 3 |
+| `####` | a note in the left margin, next to the following paragraph |
 
-The look (font, size, caps, letter spacing) comes from the preamble's
-`.HEADING_STYLE` (see the README). A heading that directly follows another
-heading gets no extra space between them.
+A heading that directly follows another heading gets no extra space
+between them.
 
 **Anchors.** `# Title/name/` gives the heading the anchor `name`, a target
 for internal links. The name has no spaces. Only a trailing `/name/` counts
 as an anchor, so `### CI / CD` is a plain heading with a slash in it.
 
-**Bookmarks.** In the PDF (groff and grout) every heading of levels one
+**Bookmarks.** In the PDF every heading of levels one
 to three is a bookmark, nested by level, and the PDF opens with the
 bookmarks shown.
 
@@ -88,21 +82,15 @@ paragraph indent. Lines are not broken.
 ---
 title: Why mato?
 author: Sven Schober
-doctype: CHAPTER
-cover: TITLE AUTHOR
-auto relocate toc: AFTER_COVER
 ---
 ```
 
 A meta data block is a `---` line, then `key: value` lines, then a closing
-`---` line. `doctype` selects the document type (`DEFAULT`, `CHAPTER`,
-`SLIDES`, `LETTER`). Every other key becomes a mom macro: it is uppercased,
-spaces become `_`, so `auto relocate toc: AFTER_COVER` turns into
-`.AUTO_RELOCATE_TOC AFTER_COVER` (groff only). Slides can have one block per
-slide.
+`---` line. `title` and `author` become the PDF's document properties, and
+`title` the title of the HTML page. Other keys are left alone.
 
 A `---` line that is not followed by such a block is an em dash, and
-`matolint` warns about it.
+`mato lint` warns about it.
 
 ### Images
 
@@ -113,10 +101,10 @@ A `---` line that is not followed by such a block is an em dash, and
 
 The optional `|WIDTHxHEIGHT` gives the size in points (the default is
 100x100). The image is centered, with the caption below it in small grey
-italics, and goes to the top of the next page when it does not fit (mom's
-float); the text after it fills the page. PDF is embedded directly, SVG is
-converted to PDF first (by mato itself); other formats leave the space
-empty with a warning. HTML uses an `<img>`.
+italics. When it does not fit on the page, it goes to the top of the next one
+and the text after it fills the page. mato embeds PDF (the first page) and
+SVG; other formats leave the space empty, with a warning. HTML
+uses an `<img>`, which shows whatever the browser can.
 
 ### Chapter marks
 
@@ -125,23 +113,30 @@ empty with a warning. HTML uses an `<img>`.
 ```
 
 A chapter mark is a line of its own. It puts a large letter in the right
-margin and a huge pale copy of it as a watermark lower on the page (groff,
-grout and HTML). The optional `\{color}` at its start colors the letter. The
-color names come from the preamble's `.NEWCOLOR`. The diary uses chapter
+margin and a huge pale copy of it as a watermark lower on the page. The
+optional `\{color}` at its start colors the letter. The
+color names come from the style sheet's `:root`. The diary uses chapter
 marks as the weekday's initial.
 
-### groff lines
+### Commands
 
 ```
-//.hcode ä ä
+//pagebreak
+//space 2
+//keep 5
 ```
 
-A line starting with `//` passes the rest of the line to groff unchanged.
-Use it for requests the markup has no syntax for. grout sets the requests
-that move text: `.SP`/`.sp`/`.ALD` (space in lines; other lengths are
-rounded to whole lines, since grout keeps the line grid), `.ne` and
-`.NEWPAGE`/`.bp`; it ignores `.hcode` and warns about anything else. HTML
-leaves these lines out, and `matofmt` keeps them.
+A line that starts with `//` is a command to the typesetter:
+
+| Command | |
+|---|---|
+| `//pagebreak` | starts a new page |
+| `//space N` | N lines of extra space (default 1); a negative N moves the text up |
+| `//keep N` | starts a new page unless N more lines fit on this one |
+
+Any other command is left out, with a warning. HTML leaves all of them out, and
+`mato fmt` keeps them. The names of versions before 0.3 (`.NEWPAGE`,
+`.SP`, `.ne` …) still work.
 
 ## Inline markup
 
@@ -150,7 +145,7 @@ leaves these lines out, and `matofmt` keeps them.
 | `_italic_` | *italic* | |
 | `*bold*` or `**bold**` | **bold** | `_*both*_` or `*_both_*` is bold italic |
 | `{Small Caps}` | small caps | capitals stay capitals, lowercase letters become small capitals; a word of two or more capitals and no lowercase letter (`{USB}`, `{USB-C}`) becomes small capitals throughout. Needs a font with `.sc` glyphs |
-| `` `code` `` | code font | contents are not parsed |
+| `` `code` `` | code font | contents are not parsed; two backslashes become one |
 | `"quoted"` | typographic quotes | |
 | `--` / `---` | en dash – / em dash — | |
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
@@ -166,21 +161,18 @@ and they may contain balanced parentheses: `^(see (p. 3) there)`.
 figures automatically. Headings and code are left as they are and show
 the font's default figures.
 
-**Escaping for groff.** A `.` or `'` at the start of a line is escaped
-automatically, so it can never start a troff request.
-
 ## Errors
 
 The parser never stops at a markup error. An opener without its closer
 before the end of the paragraph is kept as plain text: `_`, `*`, `"`, `{`,
-`^(`, `>(`, `[`, `![`, `` ` `` and `\{`. Every renderer then prints a
-warning on stderr, and `matolint` reports the same problem:
+`^(`, `>(`, `[`, `![`, `` ` `` and `\{`. mato then prints a
+warning on stderr, and `mato lint` reports the same problem:
 
 ```
 entry.md:12:7: warning: unclosed italic '_', taken as text
 ```
 
-`matolint` also checks the finished document:
+`mato lint` also checks the finished document:
 
 - links to an `#anchor` that no heading defines
 - a `\{color}` outside a chapter mark or margin note (it only works at their start)
@@ -194,23 +186,3 @@ in `code`, or rely on the rule above: an `_` or `*` without a partner in the
 same paragraph stays text, but you get a warning. Watch out for two
 underscores in one paragraph, as in `snake_case and more_words`: the text
 between them becomes italic.
-
-## Support by renderer
-
-| Construct | groff | grout | HTML |
-|---|---|---|---|
-| headings, paragraphs, italic, bold, code, quotes, dashes | yes | yes | yes |
-| small caps | stand-in¹ | yes | yes (CSS) |
-| footnotes, margin notes, `####` notes | yes | yes | yes |
-| drop caps, chapter marks | yes | yes | yes |
-| links | PDF links | PDF links | yes |
-| lists, code blocks | yes | yes | yes |
-| images | yes | yes (PDF, SVG) | yes |
-| `//` groff lines | yes | `.SP`, `.ne`, `.NEWPAGE` | left out |
-| meta data / doctype | yes | `title`, `author` as PDF document info; doctype ignored | `title` becomes the page title |
-
-¹ troff can only use small caps glyphs that have a groff name in the font
-file. Alegreya's (`a.sc` …) have none, so the groff output defines a
-stand-in for each letter the document uses: capitals stay, lowercase
-letters become capitals two points smaller. grout addresses the real
-glyphs by their PostScript name.

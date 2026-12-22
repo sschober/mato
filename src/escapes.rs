@@ -72,6 +72,13 @@ pub fn char_of(name: &str) -> Option<char> {
     })
 }
 
+/// inline code as a literal: there a backslash is a backslash and starts
+/// no escape. Two of them are one, as they always were.
+pub fn code(t: &crate::Tree) -> Option<String> {
+    let crate::Tree::Literal(s) = t else { return None };
+    s.contains('\\').then(|| s.replace("\\\\", "\\").replace('\\', "\\\\"))
+}
+
 fn by_code(name: &str) -> Option<char> {
     let hex = name.strip_prefix('u').filter(|h| (4..=6).contains(&h.len()))?;
     u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)

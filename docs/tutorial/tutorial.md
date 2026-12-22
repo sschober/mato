@@ -18,7 +18,7 @@ Everything is one program, `mato`. Install it from mato's repository
 and fetch its fonts and hyphenation patterns:
 
 ```
-cargo install --path .
+cargo install --git https://github.com/sschober/mato matoset
 mato fonts install
 mato check
 ```
@@ -34,8 +34,7 @@ Besides setting documents, `mato` has a few commands:
 - `mato lint` checks a document without setting it.
 - `mato fmt` writes it back in a normalized form.
 - `mato edit` opens an editor next to a live PDF preview.
-- `mato groff` writes groff source with the mom macros, to compare
-  mato's typesetter with groff.
+- `mato styles` lists the page styles.
 
 `mato help` lists them all.
 
@@ -59,8 +58,7 @@ mato hello.md
 mato html hello.md > hello.html
 ```
 
-The first line makes `hello.pdf` with mato's own typesetter, the second
-an HTML page. Both read the same text and know the same markup, with a
+The first line makes `hello.pdf`, the second an HTML page. Both read the same text and know the same markup, with a
 few exceptions that the showcase lists. `mato -w hello.md` sets the file
 again whenever you save it.
 
@@ -108,7 +106,7 @@ uses it for the time of day.
 
 A heading can carry an anchor, `## Where to go/where/`, and a link can
 point to it: `[see below](#where)`. Links to the web work as in
-Markdown, `[groff](https://www.gnu.org/software/groff/)`.
+Markdown, `[Pikchr](https://pikchr.org/)`.
 
 ## Typographic touches
 
@@ -122,7 +120,7 @@ deep. This tutorial begins with one:
 
 A chapter mark is a line of its own, `>>(m)`, which puts a large letter
 into the right margin and a huge pale copy of it lower on the page. It
-may carry a color from the preamble, as at the top of this page:
+may carry a color from the style sheet, as at the top of this page:
 `>>(\{mato_dark_blue}m)`.
 
 Braces set small capitals: `{Small Caps}` keeps the capitals and turns
@@ -133,7 +131,7 @@ Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: 1984 or 3.14159. Headings and code
 are left as they are and show the font's default figures.
 
-## Styles and the preamble
+## Styles
 
 mato comes with page styles: `mato styles` lists them, and
 
@@ -145,28 +143,29 @@ sets the document in one of them, here flush left in a sans serif with
 space between the paragraphs. `classic`, `book`, `diary`, `swiss`,
 `technical`, `editorial`, `letter` and `notes` are the others.
 
-The look of a document can also live in a preamble next to it.
-`preamble.mom` is written in groff's mom macros, of which mato
-understands those for the page, fonts, headings and colors:
+The look of a document can also live next to it, in a style sheet called
+`style.css`. It is written in CSS, of which mato knows a small part:
 
 ```
-.PAPER A5
-.FAMILY Alegreya
-.PT_SIZE 11
-.AUTOLEAD 2
-.HEADING_STYLE 2 CAPS FONT B SIZE -4 NEEDS 4
-.PARA_INDENT 1.5m
-.NEWCOLOR mato_dark_blue RGB #127CA6
-.hla en
+@import "classic";
+
+:root { --lang: en; --accent: #127CA6; }
+
+@page { size: A5; margin: 2cm; }
+
+body { font: 11pt/14pt Alegreya; }
+h2   { color: var(--accent); }
+p    { text-indent: 1.5em; }
 ```
 
-It sets the paper, the font and its size, the leading, the style of the
-headings, the paragraph indent and named colors. `.hla` chooses the
-hyphenation language. mato also looks in
-`~/.config/mato/preamble.mom`, and `--preamble FILE` names another one.
-A preamble can start from a style with a line `.STYLE modern` and change
-the rest below it. `mato html` reads `preamble.css` next to the document
-in the same way.
+It starts from the style `classic` and sets the language for the
+hyphenation, a named color, the paper with its margins, the font with its
+size and line height, the color of the second headings and the
+paragraph indent. The same sheet dresses the page `mato html` writes.
+
+mato also looks in `~/.config/mato/style.css`, and `--style FILE` names
+another one. The style sheet reference in `docs/style.md` lists
+everything it can set.
 
 ## A diary entry
 
@@ -196,8 +195,8 @@ and the times of day go into the left margin.
 ## When something goes wrong
 
 mato never stops at a markup mistake. A mark without its partner before
-the end of the paragraph stays plain text, and every program says so
-on stderr, with file, line and column:
+the end of the paragraph stays plain text, and mato says so on
+stderr, with file, line and column:
 
 ```
 entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
@@ -219,5 +218,6 @@ Three mistakes are common:
 
 ## Where to go next
 
-The showcase sets every feature with all three renderers side by side,
-and the syntax reference lists each mark with its exact rules.
+The showcase has one page for every feature, the syntax reference lists
+each mark with its exact rules, and the style sheet reference does the
+same for the page.

@@ -1,6 +1,6 @@
 use crate::syntax::{
     bold, color, empty, escape_lit, footnote, heading, hyperref, image, image_size, list,
-    list_item, lit, meta_data_item, prelit, DocType, Tree,
+    list_item, lit, meta_data_item, prelit, Tree,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -90,7 +90,6 @@ pub struct Parser<'a> {
     current_col: usize,
     /// the character at the current parsing position
     current_char: u8,
-    doc_type: String,
     /// problems found while parsing; the parser never stops at one
     diagnostics: Vec<Diagnostic>,
     /// nesting depth of parse_complete_until / parse_format_until
@@ -130,7 +129,6 @@ impl Parser<'_> {
             current_char: input_byte_slice[0],
             current_line: 1,
             current_col: 0,
-            doc_type: "".to_owned(),
             diagnostics: Vec::new(),
             depth: 0,
             ahead: Lookahead::new(input_byte_slice),
@@ -155,18 +153,12 @@ impl Parser<'_> {
             input
         };
         if input.is_empty() {
-            return (Tree::Document(DocType::DEFAULT, Box::new(empty())), Vec::new());
+            return (Tree::Document(Box::new(empty())), Vec::new());
         }
         let mut parser = Parser::new(input);
         // passing "" as bytes parses until the end of file
         let ast = Box::new(parser.parse_complete_until(b""));
-        let tree = match parser.doc_type.to_uppercase().as_ref() {
-            "SLIDES" => Tree::Document(DocType::SLIDES, ast),
-            "CHAPTER" => Tree::Document(DocType::CHAPTER, ast),
-            "LETTER" => Tree::Document(DocType::LETTER, ast),
-            _ => Tree::Document(DocType::DEFAULT, ast),
-        };
-        (tree, parser.diagnostics)
+        (Tree::Document(ast), parser.diagnostics)
     }
 
     /// record a problem at the current position
@@ -600,12 +592,7 @@ impl Parser<'_> {
             self.advance();
         }
         let value = self.parse_string_until(b"\n");
-        if "doctype" == key {
-            self.doc_type = value;
-            empty()
-        } else {
-            meta_data_item(key.to_string(), value.to_string())
-        }
+        meta_data_item(key.to_string(), value.to_string())
     }
 
     /// parse a list of key value items in a meta data block
@@ -1066,22 +1053,22 @@ mod tests {
     #[test]
     fn construction() {
         let parser = Parser::new("\"quoted\"");
-        assert_eq!(format!("{parser:?}"), "Parser { input: [34, 113, 117, 111, 116, 101, 100, 34], input_len: 8, current_position: 0, current_line: 1, current_col: 0, current_char: 34, doc_type: \"\", diagnostics: [], depth: 0, ahead: Lookahead }");
+        assert_eq!(format!("{parser:?}"), "Parser { input: [34, 113, 117, 111, 116, 101, 100, 34], input_len: 8, current_position: 0, current_line: 1, current_col: 0, current_char: 34, diagnostics: [], depth: 0, ahead: Lookahead }");
     }
     #[test]
     fn expression() {
         assert_eq!(
             parse_to_ast("\"quoted\""),
-            "Document(DEFAULT, Quote(Literal(\"quoted\")))"
+            "Document(Quote(Literal(\"quoted\")))"
         );
     }
     #[test]
     fn ampersand() {
-        assert_eq!(parse_to_ast("&"), "Document(DEFAULT, EscapeLit(\"&\"))");
+        assert_eq!(parse_to_ast("&"), "Document(EscapeLit(\"&\"))");
     }
     #[test]
     fn dot() {
-        assert_eq!(parse_to_ast("."), "Document(DEFAULT, EscapeLit(\".\"))");
+        assert_eq!(parse_to_ast("."), "Document(EscapeLit(\".\"))");
     }
     #[test]
     fn link_text_with_hyphen_and_newline() {
@@ -1097,14 +1084,14 @@ mod tests {
     fn em_dash_inline() {
         assert_eq!(
             parse_to_ast("word---word"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"word\"), EmDash), Literal(\"word\")))"
+            "Document(Cat(Cat(Literal(\"word\"), EmDash), Literal(\"word\")))"
         );
     }
     #[test]
     fn en_dash_inline() {
         assert_eq!(
             parse_to_ast("word--word"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"word\"), EnDash), Literal(\"word\")))"
+            "Document(Cat(Cat(Literal(\"word\"), EnDash), Literal(\"word\")))"
         );
     }
     #[test]
@@ -1112,7 +1099,7 @@ mod tests {
         // --- at line start is a metadata block delimiter, not an em dash
         assert_eq!(
             parse_to_ast("some text---more text"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"some text\"), EmDash), Literal(\"more text\")))"
+            "Document(Cat(Cat(Literal(\"some text\"), EmDash), Literal(\"more text\")))"
         );
     }
     #[test]
@@ -1121,7 +1108,7 @@ mod tests {
         // as best-effort based on the order markers are encountered
         assert_eq!(
             parse_to_ast("*this is _wrong* nesting_"),
-            "Document(DEFAULT, Bold(Cat(Literal(\"this is \"), Italic(Cat(Cat(Literal(\"wrong\"), Literal(\"*\")), Literal(\" nesting\"))))))"
+            "Document(Bold(Cat(Literal(\"this is \"), Italic(Cat(Cat(Literal(\"wrong\"), Literal(\"*\")), Literal(\" nesting\"))))))"
         )
     }
 
@@ -1131,7 +1118,7 @@ mod tests {
     fn heading_level_1() {
         assert_eq!(
             parse_to_ast("# My Title\n"),
-            "Document(DEFAULT, Cat(Cat(Heading(Literal(\"My Title\"), 0, \"\"), VSpace), LineBreak))"
+            "Document(Cat(Cat(Heading(Literal(\"My Title\"), 0, \"\"), VSpace), LineBreak))"
         );
     }
 
@@ -1139,7 +1126,7 @@ mod tests {
     fn heading_level_2() {
         assert_eq!(
             parse_to_ast("## Sub\n"),
-            "Document(DEFAULT, Cat(Cat(Heading(Literal(\"Sub\"), 1, \"\"), VSpace), LineBreak))"
+            "Document(Cat(Cat(Heading(Literal(\"Sub\"), 1, \"\"), VSpace), LineBreak))"
         );
     }
 
@@ -1147,7 +1134,7 @@ mod tests {
     fn heading_level_3() {
         assert_eq!(
             parse_to_ast("### Deep\n"),
-            "Document(DEFAULT, Cat(Cat(Heading(Literal(\"Deep\"), 2, \"\"), VSpace), LineBreak))"
+            "Document(Cat(Cat(Heading(Literal(\"Deep\"), 2, \"\"), VSpace), LineBreak))"
         );
     }
 
@@ -1299,7 +1286,7 @@ mod tests {
     fn nested_parentheses() {
         assert_eq!(
             parse_to_ast("a^(b (c) d) e"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"a\"), Footnote(Cat(Cat(Literal(\"b \"), Cat(Cat(Literal(\"(\"), Literal(\"c\")), Literal(\")\"))), Literal(\" d\")))), Literal(\" e\")))"
+            "Document(Cat(Cat(Literal(\"a\"), Footnote(Cat(Cat(Literal(\"b \"), Cat(Cat(Literal(\"(\"), Literal(\"c\")), Literal(\")\"))), Literal(\" d\")))), Literal(\" e\")))"
         );
         assert!(parse_to_ast("[w](https://x.org/F_(b)) z").contains("Literal(\"https://x.org/F_(b)\")"));
         assert!(diags("x >(a (b) c) y").is_empty());
@@ -1326,7 +1313,7 @@ mod tests {
         // these used to panic: the parser searched to EOF for a closing '/'
         assert_eq!(
             parse_to_ast("### CI / CD"),
-            "Document(DEFAULT, Heading(Literal(\"CI / CD\"), 2, \"\"))"
+            "Document(Heading(Literal(\"CI / CD\"), 2, \"\"))"
         );
         assert!(parse_to_ast("# A / B\n\ntext with a/slash/ in it\n").contains("Literal(\"A / B\"), 0, \"\")"));
         assert!(parse_to_ast("# Title/anchor/ \n").contains("Literal(\"Title\"), 0, \"anchor\")"));
@@ -1336,7 +1323,7 @@ mod tests {
     fn heading_with_named_anchor() {
         assert_eq!(
             parse_to_ast("# Title/anchor/\n"),
-            "Document(DEFAULT, Cat(Cat(Heading(Literal(\"Title\"), 0, \"anchor\"), VSpace), LineBreak))"
+            "Document(Cat(Cat(Heading(Literal(\"Title\"), 0, \"anchor\"), VSpace), LineBreak))"
         );
     }
 
@@ -1346,7 +1333,7 @@ mod tests {
     fn list_single_item_star() {
         assert_eq!(
             parse_to_ast("* item\n"),
-            "Document(DEFAULT, List(Cat(Empty, ListItem(Cat(Empty, Literal(\"item\")), 0)), 0))"
+            "Document(List(Cat(Empty, ListItem(Cat(Empty, Literal(\"item\")), 0)), 0))"
         );
     }
 
@@ -1354,7 +1341,7 @@ mod tests {
     fn list_two_items_star() {
         assert_eq!(
             parse_to_ast("* a\n* b\n"),
-            "Document(DEFAULT, List(Cat(Cat(Empty, ListItem(Cat(Empty, Literal(\"a\")), 0)), ListItem(Cat(Empty, Literal(\"b\")), 0)), 0))"
+            "Document(List(Cat(Cat(Empty, ListItem(Cat(Empty, Literal(\"a\")), 0)), ListItem(Cat(Empty, Literal(\"b\")), 0)), 0))"
         );
     }
 
@@ -1362,7 +1349,7 @@ mod tests {
     fn list_single_item_dash() {
         assert_eq!(
             parse_to_ast("- item\n"),
-            "Document(DEFAULT, List(Cat(Empty, ListItem(Cat(Empty, Literal(\"item\")), 0)), 0))"
+            "Document(List(Cat(Empty, ListItem(Cat(Empty, Literal(\"item\")), 0)), 0))"
         );
     }
 
@@ -1370,7 +1357,7 @@ mod tests {
     fn list_nested() {
         assert_eq!(
             parse_to_ast("* outer\n  * inner\n"),
-            "Document(DEFAULT, List(Cat(Cat(Empty, ListItem(Cat(Empty, Literal(\"outer\")), 0)), List(Cat(Empty, ListItem(Cat(Empty, Literal(\"inner\")), 1)), 1)), 0))"
+            "Document(List(Cat(Cat(Empty, ListItem(Cat(Empty, Literal(\"outer\")), 0)), List(Cat(Empty, ListItem(Cat(Empty, Literal(\"inner\")), 1)), 1)), 0))"
         );
     }
 
@@ -1378,7 +1365,7 @@ mod tests {
     fn list_multiline_item() {
         assert_eq!(
             parse_to_ast("* line one\n  continues\n"),
-            "Document(DEFAULT, List(Cat(Empty, ListItem(Cat(Cat(Cat(Empty, Literal(\"line one\")), Literal(\"\\n\")), Literal(\"continues\")), 0)), 0))"
+            "Document(List(Cat(Empty, ListItem(Cat(Cat(Cat(Empty, Literal(\"line one\")), Literal(\"\\n\")), Literal(\"continues\")), 0)), 0))"
         );
     }
 
@@ -1388,7 +1375,7 @@ mod tests {
     fn inline_code() {
         assert_eq!(
             parse_to_ast("`foo`"),
-            "Document(DEFAULT, InlineCode(Literal(\"foo\")))"
+            "Document(InlineCode(Literal(\"foo\")))"
         );
     }
 
@@ -1397,7 +1384,7 @@ mod tests {
         // a backtick-code starting with '.' must escape the dot
         assert_eq!(
             parse_to_ast("`.PP`"),
-            "Document(DEFAULT, InlineCode(Literal(\".PP\")))"
+            "Document(InlineCode(Literal(\".PP\")))"
         );
     }
 
@@ -1407,7 +1394,7 @@ mod tests {
     fn code_block_plain() {
         assert_eq!(
             parse_to_ast("```\nhello\n```\n"),
-            "Document(DEFAULT, Cat(CodeBlock(Empty, PreformattedLiteral(\"hello\\n\")), LineBreak))"
+            "Document(Cat(CodeBlock(Empty, PreformattedLiteral(\"hello\\n\")), LineBreak))"
         );
     }
 
@@ -1415,7 +1402,7 @@ mod tests {
     fn code_block_with_type() {
         assert_eq!(
             parse_to_ast("```rust\nfn f() {}\n```\n"),
-            "Document(DEFAULT, Cat(CodeBlock(Literal(\"rust\"), PreformattedLiteral(\"fn f() {}\\n\")), LineBreak))"
+            "Document(Cat(CodeBlock(Literal(\"rust\"), PreformattedLiteral(\"fn f() {}\\n\")), LineBreak))"
         );
     }
 
@@ -1425,7 +1412,7 @@ mod tests {
     fn hyperlink() {
         assert_eq!(
             parse_to_ast("[text](http://example.com)"),
-            "Document(DEFAULT, HyperRef(Literal(\"text\"), Literal(\"http://example.com\")))"
+            "Document(HyperRef(Literal(\"text\"), Literal(\"http://example.com\")))"
         );
     }
 
@@ -1433,7 +1420,7 @@ mod tests {
     fn internal_link() {
         assert_eq!(
             parse_to_ast("[text](#anchor)"),
-            "Document(DEFAULT, DocRef(\"anchor\", Literal(\"text\")))"
+            "Document(DocRef(\"anchor\", Literal(\"text\")))"
         );
     }
 
@@ -1441,7 +1428,7 @@ mod tests {
     fn bare_brackets_not_link() {
         assert_eq!(
             parse_to_ast("[not a link]"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"[\"), Literal(\"not a link\")), Literal(\"]\")))"
+            "Document(Cat(Cat(Literal(\"[\"), Literal(\"not a link\")), Literal(\"]\")))"
         );
     }
 
@@ -1451,7 +1438,7 @@ mod tests {
     fn image_basic() {
         assert_eq!(
             parse_to_ast("![caption](path/to/img.png)"),
-            "Document(DEFAULT, Image(Literal(\"caption\"), Literal(\"path/to/img.png\"), ImageSizeSpec(Literal(\"100\"), Literal(\"100\"))))"
+            "Document(Image(Literal(\"caption\"), Literal(\"path/to/img.png\"), ImageSizeSpec(Literal(\"100\"), Literal(\"100\"))))"
         );
     }
 
@@ -1459,7 +1446,7 @@ mod tests {
     fn image_with_size() {
         assert_eq!(
             parse_to_ast("![alt|200x150](img.png)"),
-            "Document(DEFAULT, Image(Literal(\"alt\"), Literal(\"img.png\"), ImageSizeSpec(Literal(\"200\"), Literal(\"150\"))))"
+            "Document(Image(Literal(\"alt\"), Literal(\"img.png\"), ImageSizeSpec(Literal(\"200\"), Literal(\"150\"))))"
         );
     }
 
@@ -1467,7 +1454,7 @@ mod tests {
     fn bang_without_bracket_is_literal() {
         assert_eq!(
             parse_to_ast("!hello"),
-            "Document(DEFAULT, Cat(Literal(\"!\"), Literal(\"hello\")))"
+            "Document(Cat(Literal(\"!\"), Literal(\"hello\")))"
         );
     }
 
@@ -1477,7 +1464,7 @@ mod tests {
     fn footnote() {
         assert_eq!(
             parse_to_ast("^(note text)"),
-            "Document(DEFAULT, Footnote(Literal(\"note text\")))"
+            "Document(Footnote(Literal(\"note text\")))"
         );
     }
 
@@ -1485,7 +1472,7 @@ mod tests {
     fn caret_without_paren_is_literal() {
         assert_eq!(
             parse_to_ast("^x"),
-            "Document(DEFAULT, Cat(Literal(\"^\"), Literal(\"x\")))"
+            "Document(Cat(Literal(\"^\"), Literal(\"x\")))"
         );
     }
 
@@ -1493,7 +1480,7 @@ mod tests {
     fn right_sidenote() {
         assert_eq!(
             parse_to_ast(">(side)\n"),
-            "Document(DEFAULT, Cat(RightSidenote(Literal(\"side\")), LineBreak))"
+            "Document(Cat(RightSidenote(Literal(\"side\")), LineBreak))"
         );
     }
 
@@ -1501,7 +1488,7 @@ mod tests {
     fn chapter_mark() {
         assert_eq!(
             parse_to_ast(">>(1)\n"),
-            "Document(DEFAULT, ChapterMark(Literal(\"1\")))"
+            "Document(ChapterMark(Literal(\"1\")))"
         );
     }
 
@@ -1509,7 +1496,7 @@ mod tests {
     fn gt_without_paren_is_literal() {
         assert_eq!(
             parse_to_ast(">x"),
-            "Document(DEFAULT, Cat(Literal(\">\"), Literal(\"x\")))"
+            "Document(Cat(Literal(\">\"), Literal(\"x\")))"
         );
     }
 
@@ -1519,7 +1506,7 @@ mod tests {
     fn bold() {
         assert_eq!(
             parse_to_ast("*bold*"),
-            "Document(DEFAULT, Bold(Literal(\"bold\")))"
+            "Document(Bold(Literal(\"bold\")))"
         );
     }
 
@@ -1527,7 +1514,7 @@ mod tests {
     fn italic() {
         assert_eq!(
             parse_to_ast("_italic_"),
-            "Document(DEFAULT, Italic(Literal(\"italic\")))"
+            "Document(Italic(Literal(\"italic\")))"
         );
     }
 
@@ -1535,7 +1522,7 @@ mod tests {
     fn small_caps() {
         assert_eq!(
             parse_to_ast("{sc}"),
-            "Document(DEFAULT, SmallCaps(Literal(\"sc\")))"
+            "Document(SmallCaps(Literal(\"sc\")))"
         );
     }
 
@@ -1545,7 +1532,7 @@ mod tests {
     fn pass_through() {
         assert_eq!(
             parse_to_ast("//pagebreak"),
-            "Document(DEFAULT, PassThrough(\"pagebreak\"))"
+            "Document(PassThrough(\"pagebreak\"))"
         );
     }
 
@@ -1560,7 +1547,7 @@ mod tests {
     fn single_slash_is_literal() {
         assert_eq!(
             parse_to_ast("/x"),
-            "Document(DEFAULT, Cat(Literal(\"/\"), Literal(\"x\")))"
+            "Document(Cat(Literal(\"/\"), Literal(\"x\")))"
         );
     }
 
@@ -1570,7 +1557,7 @@ mod tests {
     fn metadata_block() {
         assert_eq!(
             parse_to_ast("---\ntitle: My Doc\n---\n"),
-            "Document(DEFAULT, MetaDataBlock(Cat(Empty, MetaDataItem(\"title\", \"My Doc\"))))"
+            "Document(MetaDataBlock(Cat(Empty, MetaDataItem(\"title\", \"My Doc\"))))"
         );
     }
 
@@ -1580,7 +1567,7 @@ mod tests {
     fn double_newline_produces_paragraph() {
         assert_eq!(
             parse_to_ast("a\n\nb"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"a\"), Cat(LineBreak, Paragraph)), Literal(\"b\")))"
+            "Document(Cat(Cat(Literal(\"a\"), Cat(LineBreak, Paragraph)), Literal(\"b\")))"
         );
     }
 
@@ -1588,7 +1575,7 @@ mod tests {
     fn single_newline_is_linebreak() {
         assert_eq!(
             parse_to_ast("a\nb"),
-            "Document(DEFAULT, Cat(Cat(Literal(\"a\"), LineBreak), Literal(\"b\")))"
+            "Document(Cat(Cat(Literal(\"a\"), LineBreak), Literal(\"b\")))"
         );
     }
 
@@ -1598,7 +1585,7 @@ mod tests {
     fn color_spec() {
         assert_eq!(
             parse_to_ast("\\{red}"),
-            "Document(DEFAULT, Color(Literal(\"red\")))"
+            "Document(Color(Literal(\"red\")))"
         );
     }
 
@@ -1606,7 +1593,7 @@ mod tests {
     fn backslash_without_brace_is_literal() {
         assert_eq!(
             parse_to_ast("\\x"),
-            "Document(DEFAULT, Cat(Literal(\"\\\\\"), Literal(\"x\")))"
+            "Document(Cat(Literal(\"\\\\\"), Literal(\"x\")))"
         );
     }
 }

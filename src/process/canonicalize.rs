@@ -30,7 +30,7 @@ impl Canonicalizer {
     /// * replaces Tree::SmallCaps nodes with `.sc` characters
     fn walk(&mut self, exp: Tree, fmt: InFormat) -> Box<Tree> {
         Box::new(match exp {
-            Tree::Document(dt, be) => Tree::Document(dt, self.walk(*be, fmt)),
+            Tree::Document(be) => Tree::Document(self.walk(*be, fmt)),
             // down the chain in a loop (see Tree::cat_parts); the first link
             // erases an empty node on its left, the actual meat of this
             // processor (every link above has a chain on its left)
@@ -224,24 +224,22 @@ mod tests {
     #[test]
     fn replaces_digits_with_oldstyle() {
         let input = Tree::Document(
-            crate::syntax::DocType::DEFAULT,
             Box::new(lit("abc 123 def")),
         );
         let result = canonicalize_with_numerals(input);
         assert_eq!(
             format!("{result:?}"),
-            "Document(DEFAULT, Literal(\"abc \\\\[one.oldstyle]\\\\[two.oldstyle]\\\\[three.oldstyle] def\"))"
+            "Document(Literal(\"abc \\\\[one.oldstyle]\\\\[two.oldstyle]\\\\[three.oldstyle] def\"))"
         );
     }
 
     #[test]
     fn numerals_not_replaced_when_disabled() {
         let input = Tree::Document(
-            crate::syntax::DocType::DEFAULT,
             Box::new(lit("abc 123")),
         );
         let result = canonicalize(input);
-        assert_eq!(format!("{result:?}"), "Document(DEFAULT, Literal(\"abc 123\"))");
+        assert_eq!(format!("{result:?}"), "Document(Literal(\"abc 123\"))");
     }
 
     #[test]
@@ -249,7 +247,6 @@ mod tests {
         // replace_numerals is temporarily disabled inside list items
         let item_content = lit("item 42");
         let input = Tree::Document(
-            crate::syntax::DocType::DEFAULT,
             Box::new(Tree::List(
                 Box::new(Tree::ListItem(Box::new(item_content), 0)),
                 0,

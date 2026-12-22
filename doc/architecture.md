@@ -8,15 +8,16 @@ and during that filtering, the code is modified and finally
 written out again by a backend, that does the rendering
 into the target language.
 
-That is why there were a LaTeX and a groff backend.
+That is why there were a LaTeX and later a groff backend. Both
+are gone: mato sets the pages itself.
 
 This is also very analogous to standard compiler layout.
 
 Mato even has a intermediate format, the `Exp` tree.
 
-It still follows that idea, but the backend is very much
-focused on groff and some aspects of the target language
-might have leaked into processing and parsing.
+It still follows that idea: the tree goes to the typesetter,
+which makes pages, or to one of the renderers for HTML and
+Markdown. [internals.md](internals.md) describes the parts.
 
 ## Object orientation
 
@@ -115,14 +116,15 @@ r --> PDF
 
 ```mermaid
 classDiagram
-    matogro --> Parser
-    matogro --> Groff
-    Parser --> Exp
-    Processor <|-- Canonicalizer
-    Processor <|-- MetaDataExtractor
-    Porcessor <|-- Chain
-    Renderer <|-- Groff
-    Renderer <|-- Tex
-    matote --> Parser
-    matote --> Tex
+    Job --> Parser
+    Job --> Typesetter
+    Job --> PdfWriter
+    Parser --> Tree
+    Typesetter --> Document
+    PdfWriter --> Document
+    Process <|-- Canonicalizer
+    Process <|-- ImageConverter
+    Process <|-- Chain
+    Render <|-- Html
+    Render <|-- Markdown
 ```

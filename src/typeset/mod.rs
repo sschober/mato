@@ -432,7 +432,7 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
                     out.insert(w.to_lowercase());
                 }
             }
-            Tree::Document(_, b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
+            Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b)
             | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) => stack.push(b),
             Tree::HyperRef(a, b) | Tree::Cat(a, b) => {
@@ -547,7 +547,11 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
         }
         Tree::EscapeLit(s) if s == "`" => out.push(InChar::Exact('`')),
         Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
-        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) => plain(b, out, color),
+        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) => plain(b, out, color),
+        Tree::InlineCode(b) => match escapes::code(b) {
+            Some(s) => out.extend(literal_chars(&s)),
+            None => plain(b, out, color),
+        },
         Tree::Quote(b) => {
             out.push(InChar::Exact('\u{201C}'));
             plain(b, out, color);
@@ -944,7 +948,7 @@ impl<'a> Collector<'a> {
             self.at_para_break = matches!(t, Tree::Paragraph());
         }
         match t {
-            Tree::Document(_, b) => self.walk(b, face, size),
+            Tree::Document(b) => self.walk(b, face, size),
             Tree::Cat(..) => {
                 for p in t.cat_parts() {
                     self.walk(p, face, size);
@@ -992,7 +996,10 @@ impl<'a> Collector<'a> {
             Tree::Italic(b) => self.walk(b, if face == Face::B { Face::BI } else { Face::I }, size),
             Tree::BoldItalic(b) => self.walk(b, Face::BI, size),
             Tree::SmallCaps(b) => self.walk(b, face, size),
-            Tree::InlineCode(b) => self.walk(b, Face::Code, size),
+            Tree::InlineCode(b) => match escapes::code(b) {
+                Some(s) => self.text(&s, Face::Code, size),
+                None => self.walk(b, Face::Code, size),
+            },
             Tree::EmDash => {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Exact('\u{2014}'), st);

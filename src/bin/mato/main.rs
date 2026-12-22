@@ -45,6 +45,16 @@ commands:
 
 Each command takes -h.";
 
+const FMT_USAGE: &str = "\
+usage: mato fmt [--width N] [file.md]
+  the document in canonical form on stdout: paragraphs filled to N columns
+  (default 42), one way of writing each mark; without a file it reads stdin";
+
+const EDIT_USAGE: &str = "\
+usage: mato edit <file.md>
+  opens $EDITOR with the PDF beside it, set again after every save; for
+  WezTerm (with termpdf.py) and Alacritty. The file is made if it is not there";
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(first) = args.first() else {
@@ -87,6 +97,10 @@ fn main() -> ExitCode {
         }
         "styles" | "style" => styles(&args[1..]),
         "html" => html::cli(&args[1..]),
+        "fmt" | "edit" if args[1..].iter().any(|a| a == "-h" || a == "--help") => {
+            println!("{}", if first == "fmt" { FMT_USAGE } else { EDIT_USAGE });
+            ExitCode::SUCCESS
+        }
         "fmt" => io(fmt::cli(sub("fmt"))),
         "edit" => io(edit::cli(sub("edit"))),
         "pdf" => pdf(&args[1..]),

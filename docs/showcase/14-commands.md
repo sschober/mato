@@ -1,6 +1,7 @@
-A line that starts with two slashes goes to groff unchanged.
+A line that starts with two slashes is a command to the typesetter.
 
-//.SP 2v
+//space 2
 
 There are two lines of extra space above this paragraph in the
-PDFs. HTML leaves the line out.
+PDF. `//pagebreak` starts a new page, and `//keep 5` starts one
+unless five more lines fit. HTML leaves these lines out.
