@@ -1,0 +1,6 @@
+/* the benchmark's page: what convert.py tells groff and LaTeX, too */
+:root { --lang: en; }
+@page { size: 419.5pt 595.3pt; margin: 57pt 56.5pt 62pt 57pt; }
+body { font: 11pt/14pt Alegreya; }
+p { text-indent: 13pt; }
+h1 { font-size: 14pt; font-weight: normal; text-transform: none; border-bottom: none; margin-top: 2lh; margin-bottom: 1lh; }

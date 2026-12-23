@@ -1,0 +1,248 @@
+{
+ "versions": {
+  "mato": "mato 0.17.1",
+  "groff": "groff 1.24.2",
+  "latex": "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)",
+  "computer": "Intel(R) Core(TM) i7-3740QM CPU @ 2.70GHz"
+ },
+ "words": {
+  "chapters": 7101,
+  "book": 32392
+ },
+ "seconds": {
+  "chapters": {
+   "mato": {
+    "median": 0.0806,
+    "min": 0.077,
+    "max": 0.0978
+   },
+   "groff": {
+    "median": 0.596,
+    "min": 0.5838,
+    "max": 0.6222
+   },
+   "latex": {
+    "median": 1.213,
+    "min": 1.1894,
+    "max": 1.2512
+   },
+   "latex-plain": {
+    "median": 1.1529,
+    "min": 1.1336,
+    "max": 1.1792
+   },
+   "pdflatex": {
+    "median": 0.2406,
+    "min": 0.2348,
+    "max": 0.2701
+   }
+  },
+  "book": {
+   "mato": {
+    "median": 0.3146,
+    "min": 0.3102,
+    "max": 0.3154
+   },
+   "groff": {
+    "median": 1.597,
+    "min": 1.5808,
+    "max": 1.5974
+   },
+   "latex": {
+    "median": 2.6581,
+    "min": 2.6461,
+    "max": 2.6646
+   },
+   "latex-plain": {
+    "median": 2.5647,
+    "min": 2.5282,
+    "max": 2.6104
+   },
+   "pdflatex": {
+    "median": 0.5106,
+    "min": 0.4894,
+    "max": 0.5287
+   }
+  }
+ },
+ "bytes": {
+  "mato": 143386,
+  "groff": 61555,
+  "latex": 67901,
+  "latex-plain": 67512
+ },
+ "pages": {
+  "mato": {
+   "pages": 19,
+   "lines": 629,
+   "justified": 514,
+   "mean": 1.1,
+   "spread": 0.18,
+   "over150": 2.3,
+   "over200": 0.0,
+   "under75": 0.0,
+   "hyphens": 8.0,
+   "hyphen_runs": 0,
+   "short_last": 3,
+   "sticking_out": 0,
+   "widest": [
+    [
+     1.66,
+     11,
+     "He put down his glass, and walked towards the staircase door."
+    ],
+    [
+     1.74,
+     19,
+     "ning. One of these emerged in a pathway leading straight to the"
+    ],
+    [
+     1.75,
+     7,
+     "There was a minute’s pause perhaps. The Psychologist seemed"
+    ]
+   ],
+   "narrowest": [
+    [
+     0.8,
+     6,
+     "Mayor watched him in profile from the right, the Psychologist from the"
+    ],
+    [
+     0.81,
+     8,
+     "nearly finished in there”—he indicated the laboratory—“and when that"
+    ]
+   ]
+  },
+  "groff": {
+   "pages": 20,
+   "lines": 653,
+   "justified": 538,
+   "mean": 1.47,
+   "spread": 0.35,
+   "over150": 38.1,
+   "over200": 8.2,
+   "under75": 0.0,
+   "hyphens": 15.8,
+   "hyphen_runs": 1,
+   "short_last": 14,
+   "sticking_out": 0,
+   "widest": [
+    [
+     2.82,
+     19,
+     "“Then I heard voices approaching me. Coming through the"
+    ],
+    [
+     2.98,
+     8,
+     "big machine nearly finished in there”—he indicated the labo-"
+    ],
+    [
+     3.28,
+     5,
+     "“Let’s see your experiment anyhow,” said the Psychologist,"
+    ]
+   ],
+   "narrowest": [
+    [
+     1.0,
+     7,
+     "about to speak to me, but changed his mind. Then the Time Traveller"
+    ],
+    [
+     1.0,
+     14,
+     "“I can’t argue tonight. I don’t mind telling you the story, but I can’t"
+    ]
+   ]
+  },
+  "latex": {
+   "pages": 19,
+   "lines": 624,
+   "justified": 509,
+   "mean": 1.01,
+   "spread": 0.14,
+   "over150": 0.2,
+   "over200": 0.0,
+   "under75": 2.0,
+   "hyphens": 4.5,
+   "hyphen_runs": 0,
+   "short_last": 10,
+   "sticking_out": 0,
+   "widest": [
+    [
+     1.45,
+     2,
+     "rection at right angles to the other three?—and have even tried to"
+    ],
+    [
+     1.45,
+     16,
+     "“The unpleasant sensations of the start were less poignant now."
+    ],
+    [
+     1.55,
+     3,
+     "“I think so,” murmured the Provincial Mayor; and, knitting his"
+    ]
+   ],
+   "narrowest": [
+    [
+     0.65,
+     11,
+     "mind was wool-gathering. Then,“Remarkable Behaviour of an Eminent"
+    ],
+    [
+     0.66,
+     3,
+     "morning it rose again, and so gently upward to here. Surely the mercury"
+    ]
+   ]
+  },
+  "latex-plain": {
+   "pages": 19,
+   "lines": 628,
+   "justified": 513,
+   "mean": 1.08,
+   "spread": 0.26,
+   "over150": 4.5,
+   "over200": 0.0,
+   "under75": 11.7,
+   "hyphens": 17.9,
+   "hyphen_runs": 4,
+   "short_last": 9,
+   "sticking_out": 13,
+   "widest": [
+    [
+     1.6,
+     8,
+     "preciate this machine, any more than we can the spoke of a wheel"
+    ],
+    [
+     1.6,
+     13,
+     "seemed even more clumsy than usual, and drank champagne with"
+    ],
+    [
+     1.6,
+     16,
+     "“The unpleasant sensations of the start were less poignant now."
+    ]
+   ],
+   "narrowest": [
+    [
+     0.64,
+     3,
+     "“I think so,” murmured the Provincial Mayor; and, knitting his brows,"
+    ],
+    [
+     0.64,
+     7,
+     "face. (The Psychologist, to show that he was not unhinged, helped him-"
+    ]
+   ]
+  }
+ }
+}

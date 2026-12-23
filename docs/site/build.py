@@ -9,6 +9,7 @@ pictures. OUTDIR gets index.html, showcase.html, syntax.html, style.html and
 the files they show; nothing in it refers to a place outside.
 """
 import html
+import json
 import re
 import shutil
 import sys
@@ -71,7 +72,7 @@ TOP = """<header class="top">
 """
 
 NAV = [("tutorial/tutorial.html", "Tutorial"), ("showcase.html", "Showcase"), ("syntax.html", "Markup"),
-       ("style.html", "Style sheets"), (REPO, "Source")]
+       ("style.html", "Style sheets"), ("benchmarks.html", "Benchmarks"), (REPO, "Source")]
 
 
 def typographic(page):
@@ -93,7 +94,8 @@ def top(current, logo="logo.svg", up=""):
 
 
 def page(title, current, body, cls=""):
-    return HEAD.format(title=html.escape(title), top=top(current, "logo-light.svg" if cls == "home" else "logo.svg"), body=f' class="{cls}"' if cls else "") + f"{typographic(body)}\n{typographic(FOOT)}</body>\n</html>\n"
+    foot = FOOT if current != "benchmarks.html" else FOOT.replace("The tutorial and every page shown here are", "The tutorial and mato's pages shown here are")
+    return HEAD.format(title=html.escape(title), top=top(current, "logo-light.svg" if cls == "home" else "logo.svg"), body=f' class="{cls}"' if cls else "") + f"{typographic(body)}\n{typographic(foot)}</body>\n</html>\n"
 
 
 FOOT = """<footer class="end">
@@ -291,6 +293,66 @@ def reference(out, name, title):
     (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{markdown(text)}\n</main>"))
 
 
+PROGRAMS = {"mato": "mato", "groff": "groff", "latex": "LuaLaTeX, microtype", "latex-plain": "LuaLaTeX, plain", "pdflatex": "pdfLaTeX, other font"}
+
+
+def seconds(s):
+    return f"{s * 1000:.0f} ms" if s < 1 else f"{s:.1f} s"
+
+
+def bars(times, label):
+    """a bar for each program, with its number beside it"""
+    most = max(t["median"] for t in times.values())
+    rows = "".join(
+        f'<tr{" class=own" if p == "mato" else ""}><th scope="row">{name}</th><td><span class="bar" style="width:{max(100 * times[p]["median"] / most, .4):.1f}%"></span></td>'
+        f'<td class="n" title="{seconds(times[p]["min"])} to {seconds(times[p]["max"])}">{seconds(times[p]["median"])}</td></tr>'
+        for p, name in PROGRAMS.items() if p in times)
+    return f'<table class="bars"><caption>{label}</caption>{rows}</table>'
+
+
+def benchmarks(out):
+    """benchmarks.md, with the results of docs/benchmarks/run.sh"""
+    src = DOCS / "benchmarks"
+    r = json.loads((src / "results.json").read_text())
+    (out / "benchmarks").mkdir(exist_ok=True)
+    for p in ("mato", "groff", "latex"):
+        for f in (f"{p}.pdf", f"{p}.webp"):
+            shutil.copy(src / f, out / "benchmarks" / f)
+    pages = r["pages"]
+    cols = [p for p in PROGRAMS if p in pages]
+    rows = [
+        ("Space between words, on average", lambda m: f'{m["mean"] * 100:.0f} %'),
+        ("Lines with spaces over 150 %", lambda m: f'{m["over150"]} %'),
+        ("Lines with spaces over 200 %", lambda m: f'{m["over200"]} %'),
+        ("Lines with spaces under 75 %", lambda m: f'{m["under75"]} %'),
+        ("Widest line", lambda m: f'{m["widest"][-1][0] * 100:.0f} %'),
+        ("Lines that end in a hyphen", lambda m: f'{m["hyphens"]} %'),
+        ("Three hyphens or more below each other", lambda m: m["hyphen_runs"]),
+        ("Paragraphs that end in a short single word", lambda m: m["short_last"]),
+        ("Lines that stick out of the margin", lambda m: m["sticking_out"]),
+        ("Pages", lambda m: m["pages"]),
+    ]
+    table = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{PROGRAMS[p]}</th>' for p in cols) + "</tr></thead><tbody>"
+    table += "".join(f'<tr><th scope="row">{name}</th>' + "".join(f"<td>{f(pages[p])}</td>" for p in cols) + "</tr>" for name, f in rows)
+    table += f'<tr><th scope="row">Size of the PDF</th>' + "".join(f'<td>{r["bytes"][p] / 1000:.0f} kB</td>' for p in cols) + "</tr></tbody></table></div>"
+    sheets = '<div class="sheets">' + "".join(
+        f'<figure><a href="benchmarks/{p}.pdf"><img src="benchmarks/{p}.webp" alt="Page 2, set by {name}" width="1283" height="1819"></a><figcaption>{name}</figcaption></figure>'
+        for p, name in (("mato", "mato"), ("groff", "groff"), ("latex", "LuaLaTeX with microtype"))) + "</div>"
+    v = r["versions"]
+    text = markdown((DOCS / "site" / "benchmarks.md").read_text())
+    fill = {
+        "chapters": bars(r["seconds"]["chapters"], f'Four chapters, {r["words"]["chapters"]:,} words'),
+        "book": bars(r["seconds"]["book"], f'The whole book, {r["words"]["book"]:,} words'),
+        "quality": table, "pages": sheets,
+        "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}.</p>',
+    }
+    for name, block in fill.items():
+        mark = f"<p>[[{name}]]</p>"
+        assert mark in text, name
+        text = text.replace(mark, block)
+    (out / "benchmarks.html").write_text(page("Benchmarks, mato", "benchmarks.html", f'<main class="bench">\n{text}\n</main>'))
+
+
 def index(work, out):
     hero = work / "hero"
     (out / "hero").mkdir(exist_ok=True)
@@ -344,6 +406,7 @@ h2    {{ color: #D3321D; }}</code></pre>
 <dt><a href="showcase.html">Showcase</a></dt><dd>Every feature with its source and the set page.</dd>
 <dt><a href="syntax.html">Markup</a></dt><dd>Each mark with its exact rules, and the few differences from GitHub's Markdown.</dd>
 <dt><a href="style.html">Style sheets</a></dt><dd>What a style sheet can set.</dd>
+<dt><a href="benchmarks.html">Benchmarks</a></dt><dd>One text set by mato, groff and LaTeX: how long it takes, and how the pages look.</dd>
 </dl>
 </section>
 </main>
@@ -397,4 +460,5 @@ if __name__ == "__main__":
     tutorial(work, out)
     reference(out, "syntax", "Markup")
     reference(out, "style", "Style sheets")
+    benchmarks(out)
     index(work, out)
