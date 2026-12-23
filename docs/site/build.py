@@ -72,7 +72,7 @@ TOP = """<header class="top">
 """
 
 NAV = [("tutorial/tutorial.html", "Tutorial"), ("showcase.html", "Showcase"), ("syntax.html", "Markup"),
-       ("style.html", "Style sheets"), ("benchmarks.html", "Benchmarks"), (REPO, "Source")]
+       ("style.html", "Style sheets"), ("typography.html", "Typography"), ("benchmarks.html", "Benchmarks"), (REPO, "Source")]
 
 
 def typographic(page):
@@ -94,7 +94,7 @@ def top(current, logo="logo.svg", up=""):
 
 
 def page(title, current, body, cls=""):
-    foot = FOOT if current != "benchmarks.html" else FOOT.replace("The tutorial and every page shown here are", "The tutorial and mato's pages shown here are")
+    foot = FOOT if current not in ("benchmarks.html", "typography.html") else FOOT.replace("The tutorial and every page shown here are", "The tutorial and mato's pages shown here are")
     return HEAD.format(title=html.escape(title), top=top(current, "logo-light.svg" if cls == "home" else "logo.svg"), body=f' class="{cls}"' if cls else "") + f"{typographic(body)}\n{typographic(foot)}</body>\n</html>\n"
 
 
@@ -311,7 +311,7 @@ def bars(times, label, names=PROGRAMS):
 
 
 def benchmarks(out):
-    """benchmarks.md, with the results of docs/benchmarks/run.sh"""
+    """benchmarks.md and typography.md, with the results of docs/benchmarks/run.sh"""
     src = DOCS / "benchmarks"
     r = json.loads((src / "results.json").read_text())
     (out / "benchmarks").mkdir(exist_ok=True)
@@ -362,19 +362,23 @@ def benchmarks(out):
         f'<figure class="spread"><a href="benchmarks/thesis-{p}.pdf"><img src="benchmarks/thesis-{p}.webp" alt="Contents, a page with a picture and the index, set by {name}"></a><figcaption><a href="benchmarks/thesis-{p}.pdf">{name}</a>, {t[q]["pages"]} pages, {t[q]["bytes"] / 1e6:.1f} MB</figcaption></figure>'
         for p, q, name in (("mato", "mato", "mato"), ("latex", "pdflatex", "pdfLaTeX")))
     v = r["versions"]
-    text = markdown((DOCS / "site" / "benchmarks.md").read_text())
-    fill = {
+    filled(out, "benchmarks", "Benchmarks", {
         "chapters": bars(r["seconds"]["chapters"], f'Four chapters, {r["words"]["chapters"]:,} words'),
         "book": bars(r["seconds"]["book"], f'The whole book, {r["words"]["book"]:,} words'),
         "thesis": bars(r["seconds"]["thesis"], "The thesis, from nothing to the finished PDF", names), "thesis pages": looks,
-        "quality": table, "pages": sheets, "closeups": key + closeups,
         "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}.</p>',
-    }
-    for name, block in fill.items():
-        mark = f"<p>[[{name}]]</p>"
-        assert mark in text, name
+    })
+    filled(out, "typography", "Typography", {"quality": table, "pages": sheets, "closeups": key + closeups})
+
+
+def filled(out, name, title, fill):
+    """a page from NAME.md, with a block for each [[MARK]] in it"""
+    text = markdown((DOCS / "site" / f"{name}.md").read_text())
+    for what, block in fill.items():
+        mark = f"<p>[[{what}]]</p>"
+        assert mark in text, what
         text = text.replace(mark, block)
-    (out / "benchmarks.html").write_text(page("Benchmarks, mato", "benchmarks.html", f'<main class="bench">\n{text}\n</main>'))
+    (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f'<main class="bench">\n{text}\n</main>'))
 
 
 def index(work, out):
@@ -430,7 +434,8 @@ h2    {{ color: #D3321D; }}</code></pre>
 <dt><a href="showcase.html">Showcase</a></dt><dd>Every feature with its source and the set page.</dd>
 <dt><a href="syntax.html">Markup</a></dt><dd>Each mark with its exact rules, and the few differences from GitHub's Markdown.</dd>
 <dt><a href="style.html">Style sheets</a></dt><dd>What a style sheet can set.</dd>
-<dt><a href="benchmarks.html">Benchmarks</a></dt><dd>One text set by mato, groff and LaTeX: how long it takes, and how the pages look.</dd>
+<dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, groff and LaTeX, from close by and in numbers.</dd>
+<dt><a href="benchmarks.html">Benchmarks</a></dt><dd>How long mato, groff and LaTeX take for the same text.</dd>
 </dl>
 </section>
 </main>

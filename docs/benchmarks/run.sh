@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sets the same text with mato, groff and LaTeX, takes the times and measures
 # the pages. Leaves results.json, the PDFs of the chapters and pictures of
-# them here, from which docs/site/build.sh makes the page "Benchmarks":
+# them here, from which docs/site/build.sh makes the pages "Benchmarks" and "Typography":
 #
 #   docs/benchmarks/run.sh                 all of it, about three minutes
 #   docs/benchmarks/run.sh chapters book   the times of these texts only

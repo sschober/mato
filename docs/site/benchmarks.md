@@ -4,7 +4,8 @@ The same texts set by mato, by groff and by LaTeX. There are two kinds of docume
 nothing but paragraphs, and a thesis, with pictures, tables and references all over.
 
 mato's own author made this comparison. The scripts and the text are in
-[docs/benchmarks](https://github.com/sschober/mato/tree/main/docs/benchmarks), so you can check it.
+[docs/benchmarks](https://github.com/sschober/mato/tree/main/docs/benchmarks), so you can check it. This page is about time;
+[Typography](typography.html) compares what the pages look like.
 
 ## A novel
 
@@ -52,59 +53,12 @@ version made by hand would compare something else.
 
 The times are the median of five runs, and of two for LuaLaTeX.
 
-## How the pages look
-
-[[pages]]
-
-Page 2 of the novel by each. Click one for the PDF with all four chapters.
-
-At first sight they are alike. The differences show from close by.
-
-### From close by
-
-The paragraph “Filby became pensive” from these pages, set by each. Spaces that are clearly wider or narrower than the
-font's own are in color; the thin red line is the edge of the text. Below it, larger: a word that begins with
-Th, and the ends of two lines.
-
-[[closeups]]
-
-This paragraph is a typical one: by the badness score explained below it gets about what the whole text gets.
-
-groff fills one line after the other and never goes back. If the next word does not fit, the line is
-stretched, however wide the gaps get. mato and LaTeX break a paragraph as a whole: they take a slightly worse line
-early on if that saves a bad one later. Both can also stretch letters by a hair, too little to notice,
-and so need less change in the spaces; LaTeX does that with the package microtype, and letting hyphens and commas hang out as well.
-groff knows only the ligatures that begin with f.
-
-## In numbers
-
-Measured from the PDFs, the same way for all: how wide the spaces in each justified line are, compared
-with the space the typeface itself has.
-
-[[quality]]
-
-mato and LuaLaTeX with microtype are level: their lines are equally even. LuaLaTeX has slightly fewer wide
-lines, mato slightly fewer hyphens and fewer paragraphs that end in a scrap of a word. This comparison
-helped mato get there. Up to version 0.17 it had more wide lines and twice as many hyphens; since then
-it lets spaces shrink as far as TeX does, and stretches the letters before the spaces. LuaLaTeX without microtype, as it comes, leaves some lines sticking out of the
-margin and asks its author to look after them. groff's lines are the loosest.
-
-The badness score is made up for this page and puts the rows above it into one number. Each justified
-line gets the badness TeX itself would give it: 0 when its spaces are the font's own, 100 when they have grown by
-half or shrunk by a third, eight times as much at twice that. A hyphen at the end of a line adds 50, LaTeX's
-own penalty for it. Three hyphens below each other, a paragraph that ends in a scrap of a word and a line that sticks out add 100
-each. The sum is divided by the number of lines. mato and LuaLaTeX with microtype are as good as level; their spaces
-come out the same, and mato is ahead only by its fewer scraps of words, which LaTeX does not count as a fault.
-groff's score is high because wide gaps weigh so much. With other weights for the hyphens and the faults, from none to several times these,
-the order stays the same.
-
 ## What this does not show
 
+- How good the pages are: that is on the page [Typography](typography.html).
 - LaTeX and groff can do far more than mato: LaTeX has mathematics and thousands of packages, groff has
   formulas, drawings and manual pages. If you need those, a fraction of a second is no reason to
   go without.
-- The lines are measured in one text in one language, at a comfortable width. Narrow columns or
-  German words would give other numbers. mato was tuned with this text among others, LaTeX was not.
 - An expert gets more out of groff and LaTeX than these plain settings do.
 - groff reads Alegreya from a description that mato's older versions made for it, with all kerning pairs.
   A shorter one would load faster.

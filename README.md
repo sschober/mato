@@ -82,7 +82,8 @@ GitHub. For the page there is more:
 | `//columns 2` | what follows in two columns, until `//columns 1` |
 
 - All of this is on the [documentation pages](https://sschober.github.io/mato/), too, with
-  [benchmarks](https://sschober.github.io/mato/benchmarks.html) against groff and LaTeX.
+  [typography](https://sschober.github.io/mato/typography.html) and
+  [speed](https://sschober.github.io/mato/benchmarks.html) compared with groff and LaTeX.
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full
   page; here it is [as mato sets it](docs/tutorial/tutorial.pdf).
 - The [showcase](docs/showcase.md) has a picture of every feature.
