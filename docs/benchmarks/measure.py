@@ -16,6 +16,15 @@ import sys
 
 SIZE, LEFT, WIDTH = 11, 57, 306
 SPACE = 0.198 * SIZE
+# the badness score: what a hyphen at a line's end adds (LaTeX's own
+# \hyphenpenalty), and every other fault (a line stretched to its limit)
+HYPHEN, FAULT = 50, 100
+
+
+def badness(r):
+    """TeX's badness of a line whose spaces are r times the font's: 100 when
+    they have grown by a half or shrunk by a third, which TeX's fonts allow"""
+    return min(100 * abs((r - 1) * (2 if r > 1 else 3)) ** 3, 10000)
 
 
 def lines(pdf):
@@ -60,12 +69,16 @@ def measure(pdf):
             worst.append((round(r, 2), page, " ".join(w for *_, w in words)))
     n = len(ratios)
     share = lambda k: round(100 * k / n, 1)
+    spaces = sum(map(badness, ratios))
+    faults = FAULT * (runs + short + over)
     return {
         "pages": ls[-1][0], "lines": len(ls), "justified": n,
         "mean": round(statistics.mean(ratios), 2), "spread": round(statistics.pstdev(ratios), 2),
         "over150": share(sum(r > 1.5 for r in ratios)), "over200": share(sum(r > 2 for r in ratios)),
         "under75": share(sum(r < .75 for r in ratios)),
         "hyphens": share(hyphens), "hyphen_runs": runs, "short_last": short, "sticking_out": over,
+        # per line: from the spaces, the hyphens, the other faults, and all
+        "badness": [round(x / len(ls), 1) for x in (spaces, HYPHEN * hyphens, faults, spaces + HYPHEN * hyphens + faults)],
         "widest": sorted(worst)[-3:], "narrowest": sorted(worst)[:2],
     }
 

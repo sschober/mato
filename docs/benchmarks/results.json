@@ -102,6 +102,12 @@
    "hyphen_runs": 0,
    "short_last": 3,
    "sticking_out": 0,
+   "badness": [
+    5.7,
+    1.7,
+    0.5,
+    7.8
+   ],
    "widest": [
     [
      1.51,
@@ -145,6 +151,12 @@
    "hyphen_runs": 1,
    "short_last": 14,
    "sticking_out": 0,
+   "badness": [
+    217.0,
+    6.5,
+    2.3,
+    225.8
+   ],
    "widest": [
     [
      2.82,
@@ -188,6 +200,12 @@
    "hyphen_runs": 0,
    "short_last": 10,
    "sticking_out": 0,
+   "badness": [
+    5.7,
+    1.8,
+    1.6,
+    9.1
+   ],
    "widest": [
     [
      1.45,
@@ -231,6 +249,12 @@
    "hyphen_runs": 4,
    "short_last": 9,
    "sticking_out": 13,
+   "badness": [
+    25.8,
+    7.3,
+    4.1,
+    37.3
+   ],
    "widest": [
     [
      1.6,

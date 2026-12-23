@@ -76,6 +76,15 @@ helped mato get there. Up to version 0.17 it had more wide lines and twice as ma
 it lets spaces shrink as far as TeX does, and stretches the letters before the spaces. LuaLaTeX without microtype, as it comes, leaves some lines sticking out of the
 margin and asks its author to look after them. groff's lines are the loosest.
 
+The badness score is made up for this page and puts the rows above it into one number. Each justified
+line gets the badness TeX itself would give it: 0 when its spaces are the font's own, 100 when they have grown by
+half or shrunk by a third, eight times as much at twice that. A hyphen at the end of a line adds 50, LaTeX's
+own penalty for it. Three hyphens below each other, a paragraph that ends in a scrap of a word and a line that sticks out add 100
+each. The sum is divided by the number of lines. mato and LuaLaTeX with microtype are as good as level; their spaces
+come out the same, and mato is ahead only by its fewer scraps of words, which LaTeX does not count as a fault.
+groff's score is high because wide gaps weigh so much. With other weights for the hyphens and the faults, from none to several times these,
+the order stays the same.
+
 ## What this does not show
 
 - LaTeX and groff can do far more than mato: LaTeX has mathematics and thousands of packages, groff has

@@ -333,6 +333,7 @@ def benchmarks(out):
         ("Three hyphens or more below each other", lambda m: m["hyphen_runs"]),
         ("Paragraphs that end in a short single word", lambda m: m["short_last"]),
         ("Lines that stick out of the margin", lambda m: m["sticking_out"]),
+        ("Badness score, less is better", lambda m: f'<strong>{m["badness"][-1]:.0f}</strong>'),
         ("Pages", lambda m: m["pages"]),
     ]
     table = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{PROGRAMS[p]}</th>' for p in cols) + "</tr></thead><tbody>"
