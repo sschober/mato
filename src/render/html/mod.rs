@@ -235,7 +235,7 @@ fn in_address(url: &str) -> String {
 /// callers embedding into an attribute value additionally need to escape `"`).
 /// code with its parts and the lines that stand out in elements of their own,
 /// each within its line
-fn colored(src: &str, marks: &[(std::ops::Range<usize>, highlight::Kind)], stand_out: &[std::ops::RangeInclusive<usize>]) -> String {
+fn colored(src: &str, marks: &[(std::ops::Range<usize>, highlight::Kind)], stand_out: &[std::ops::RangeInclusive<usize>], numbers: Option<usize>) -> String {
     let mut out = String::with_capacity(2 * src.len());
     let mut marks = marks.iter().peekable();
     let mut at = 0;
@@ -243,6 +243,10 @@ fn colored(src: &str, marks: &[(std::ops::Range<usize>, highlight::Kind)], stand
         let marked = stand_out.iter().any(|r| r.contains(&(i + 1)));
         if marked {
             out.push_str("<span class=\"marked\">");
+        }
+        if let Some(n) = numbers {
+            // (the style sheet shows it, so it is not copied with the code)
+            let _ = write!(out, "<span class=\"n\" data-n=\"{}\"></span>", n + i);
         }
         let end = at + line.len();
         while let Some((r, kind)) = marks.peek() {
@@ -485,11 +489,12 @@ impl Renderer<'_> {
             Tree::CodeBlock(lang, code) => {
                 let info = crate::diagram::code_source(&lang);
                 let stand_out = highlight::lines(&info);
+                let numbers = highlight::numbers(&info);
                 let lang_str = self.render_inner(*lang);
                 let lang_str = highlight::language(&lang_str);
                 let src = crate::diagram::code_source(&code);
                 let marks = if self.config.code_colors { highlight::marks(lang_str, &src) } else { Vec::new() };
-                let code = if marks.is_empty() && stand_out.is_empty() { self.render_inner(*code) } else { colored(&src, &marks, &stand_out) };
+                let code = if marks.is_empty() && stand_out.is_empty() && numbers.is_none() { self.render_inner(*code) } else { colored(&src, &marks, &stand_out, numbers) };
                 let class = if lang_str.is_empty() {
                     String::new()
                 } else {
@@ -724,17 +729,25 @@ impl Renderer<'_> {
             }
             Tree::Table(t) => {
                 let rows = t.rows.len();
+                let spans: Vec<Vec<_>> = (0..rows).map(|r| (0..t.align.len()).map(|c| t.span(r, c)).collect()).collect();
                 let mut out = String::from("<table>");
                 for (i, row) in t.rows.into_iter().enumerate() {
                     let tag = if i == 0 { "th" } else { "td" };
                     out.push_str(["<thead><tr>", "<tbody><tr>", "<tr>"][i.min(2)]);
-                    for (cell, a) in row.into_iter().zip(&t.align) {
+                    for ((cell, a), span) in row.into_iter().zip(&t.align).zip(&spans[i]) {
+                        let Some((high, wide)) = *span else { continue };
+                        let mut over = String::new();
+                        for (name, n) in [("colspan", wide), ("rowspan", high)] {
+                            if n > 1 {
+                                let _ = write!(over, " {name}=\"{n}\"");
+                            }
+                        }
                         let align = match a {
                             Align::Left => "",
                             Align::Center => " style=\"text-align:center\"",
                             Align::Right => " style=\"text-align:right\"",
                         };
-                        let _ = write!(out, "<{tag}{align}>{}</{tag}>", self.render_inner(cell));
+                        let _ = write!(out, "<{tag}{over}{align}>{}</{tag}>", self.render_inner(cell));
                     }
                     out.push_str(if i == 0 { "</tr></thead>" } else { "</tr>" });
                     if i > 0 && i + 1 == rows {
@@ -1115,6 +1128,8 @@ mod tests {
         };
         assert_eq!(page("```js {2}\nif (a<b)\n`x\ny`\n```"), "<pre><code class=\"language-js\"><span class=\"keyword\">if</span> (a&lt;b)\n<span class=\"marked\"><span class=\"string\">`x</span>\n</span><span class=\"string\">y`</span>\n</code></pre>");
         assert_eq!(page("```\nif 1\n```"), "<pre><code>if 1\n</code></pre>");
+        assert_eq!(page("```x {2,numbers=9}\na\nb\n```"), "<pre><code class=\"language-x\"><span class=\"n\" data-n=\"9\"></span>a\n<span class=\"marked\"><span class=\"n\" data-n=\"10\"></span>b\n</span></code></pre>");
+        assert_eq!(page("| a | b |\n|---|---|\n| c ||\n| d | e |\n| ^^ | f |"), "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td colspan=\"2\">c</td></tr><tr><td rowspan=\"2\">d</td><td>e</td></tr><tr><td>f</td></tr></tbody></table>");
         assert_eq!(page("``` {1}\n\n```"), "<pre><code><span class=\"marked\">\n</span></code></pre>");
         for (lang, src) in [("rust", "/* a\n\nb */ 'x' \"é\n🍅\" 1\n"), ("html", "<a b=\"c\nd\">&amp;</a>\n"), ("diff", "+\n-\n\n@@\n")] {
             let html = page(&format!("```{lang} {{1,3}}\n{src}```"));

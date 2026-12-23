@@ -190,6 +190,22 @@ pub struct Reference {
 pub struct Table {
     pub align: Vec<Align>,
     pub rows: Vec<Vec<Tree>>,
+    /// the cells that take the room of others: row, column, and over how
+    /// many rows and columns
+    pub spans: Vec<[usize; 4]>,
+}
+
+impl Table {
+    /// over how many rows and columns a cell goes; None: another one is there
+    #[must_use]
+    pub fn span(&self, row: usize, col: usize) -> Option<(usize, usize)> {
+        let here = self.spans.iter().find(|[r, c, rows, cols]| (*r..r + rows).contains(&row) && (*c..c + cols).contains(&col));
+        match here {
+            Some([r, c, rows, cols]) if (*r, *c) == (row, col) => Some((*rows, *cols)),
+            Some(_) => None,
+            None => Some((1, 1)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

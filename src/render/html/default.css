@@ -124,6 +124,8 @@ pre .keyword { color: var(--code-keyword); }
 pre .string { color: var(--code-string); }
 pre .comment { color: var(--code-comment); }
 pre .number { color: var(--code-number); }
+pre .n { display: inline-block; min-width: 3ch; margin-right: 2ch; text-align: right; color: var(--code-comment); }
+pre .n::before { content: attr(data-n); }
 pre .added { color: var(--code-added); }
 pre .removed { color: var(--code-removed); }
 /* lines that stand out, from edge to edge */

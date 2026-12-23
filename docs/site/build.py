@@ -76,7 +76,7 @@ TOP = """<header class="top">
 """
 
 NAV = [("tutorial/tutorial.html", "Tutorial"), ("showcase.html", "Showcase"), ("syntax.html", "Markup"),
-       ("style.html", "Style sheets"), ("typography.html", "Typography"), ("benchmarks.html", "Benchmarks"), ("accessibility.html", "Accessibility"), (REPO, "Source")]
+       ("style.html", "Style sheets"), ("commands.html", "Commands"), ("typography.html", "Typography"), ("benchmarks.html", "Benchmarks"), ("accessibility.html", "Accessibility"), (REPO, "Source")]
 
 
 def typographic(page):
@@ -330,6 +330,34 @@ def reference(out, name, title):
     (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{contents(markdown(text))}\n</main>"))
 
 
+def commands(out):
+    """the man pages, one after the other"""
+    mato = os.environ.get("mato") or DOCS.parent / "target" / "release" / "mato"
+    man = sorted((DOCS / "man").glob("*.md"), key=lambda f: (f.stem != "mato", f.stem))
+    known, toc, parts = {f.stem for f in man}, [], []
+    for f in man:
+        text = f.read_text()
+        name, says = re.search(r"^## NAME\n+(\S+) - (.*)$", text, re.M).groups()
+        assert name == f.stem, f"{f.name}: its name is {name}"
+        text = text[text.index("## SYNOPSIS"):]
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "page.md").write_text(text)
+            subprocess.run([mato, "html", "--no-style", "--lang", "en", "page.md", "-o", "page.html"], cwd=d, capture_output=True, check=True)
+            body = re.search(r"<body>(.*)</body>", (Path(d) / "page.html").read_text(), re.S)[1]
+        body = re.sub(r'<span class="vspace"></span>', "", body)
+        # a level lower, in ordinary letters, with anchors of their own
+        body = re.sub(r"<h([2-5])[^>]*>(.*?)</h\1>", lambda m: f'<h{int(m[1]) + 1} id="{name}-{slug(m[2])}">{m[2].capitalize() if m[2].isupper() else m[2]}</h{int(m[1]) + 1}>', body)
+        # links between them stay on the page, without the section of the manual
+        body = re.sub(r'href="(mato(?:-[a-z]+)?)\.md"', lambda m: f'href="#{m[1]}"' if m[1] in known else m[0], body)
+        body = re.sub(r"(>mato(?:-[a-z]+)?(?:</strong>)?)\(1\)</a>", r"\1</a>", body)
+        body = re.sub(r"</?article>", "", body)
+        title = name.replace("-", " ")
+        toc.append(f'<li><a href="#{name}">{title}</a> {html.escape(says)}</li>')
+        parts.append(f'<section class="command"><h2 id="{name}">{title}</h2><p>It {html.escape(says)}.</p>{body}</section>')
+    lead = "<p>These are all commands of mato with their options. The same text is in the man pages: <code>man mato-epub</code> shows it in the terminal.</p>"
+    (out / "commands.html").write_text(page("Commands, mato", "commands.html", f'<main>\n<h1>Commands</h1>\n{lead}\n<ul>{"".join(toc)}</ul>\n{"".join(parts)}\n</main>'))
+
+
 def commonmark(text):
     """the numbers on the page are those that docs/benchmarks/commonmark.py has found"""
     result = json.loads((DOCS / "benchmarks" / "commonmark.json").read_text())
@@ -563,5 +591,6 @@ if __name__ == "__main__":
     tutorial(work, out)
     reference(out, "syntax", "Markup")
     reference(out, "style", "Style sheets")
+    commands(out)
     benchmarks(out)
     index(work, out)

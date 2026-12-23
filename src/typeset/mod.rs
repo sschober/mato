@@ -413,11 +413,12 @@ enum Block {
     /// a code block, one output line per source line
     /// `inset`: where the text of the list item it is in starts
     /// `marked`: which of them stand out
-    Code { lines: Vec<Line>, marked: Vec<bool>, inset: i32 },
+    /// `numbers`: what stands before each, and how wide that is
+    Code { lines: Vec<Line>, marked: Vec<bool>, inset: i32, numbers: (Vec<Option<Line>>, i32) },
     /// an image, centered, with its label below
     Image(Image),
     /// `caption`: above it, like an image's; `name`: a place links lead to
-    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, caption: Vec<Line>, name: Option<String> },
+    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, spans: Vec<[usize; 4]>, caption: Vec<Line>, name: Option<String> },
     /// a formula on a line of its own; `number`: "(1)", at the right edge
     Formula { line: Line, set: Rc<math::Setting>, number: Option<Line>, name: String, inset: i32 },
     /// a horizontal rule
@@ -1353,9 +1354,9 @@ impl<'a> Collector<'a> {
                 img.name = its_name;
                 self.blocks.push(Block::Image(img));
             }
-            Some(Block::Table { tag, align, rows, .. }) => {
+            Some(Block::Table { tag, align, rows, spans, .. }) => {
                 let caption = if lines.is_empty() { lines } else { tagged(lines, self.structure.caption(tag)) };
-                self.blocks.push(Block::Table { tag, align, rows, caption, name: its_name });
+                self.blocks.push(Block::Table { tag, align, rows, spans, caption, name: its_name });
             }
             // a diagram shown as code
             other => {
@@ -1496,12 +1497,21 @@ impl<'a> Collector<'a> {
             let line = self.structure.add_to(tag, "TR");
             rows.push(
                 row.iter()
-                    .map(|cell| {
+                    .enumerate()
+                    .map(|(c, cell)| {
+                        // (where another cell is)
+                        let Some((high, wide)) = t.span(i, c) else { return Tagged::default() };
                         let mut sub = Collector::new(self.r);
                         sub.run = true;
                         let tag = self.structure.add_to(line, if i == 0 { "TH" } else { "TD" });
-                        if i == 0 {
-                            self.structure.elements[tag].attributes = "/O /Table /Scope /Column";
+                        let mut about = String::from(if i == 0 { " /Scope /Column" } else { "" });
+                        for (name, n) in [("ColSpan", wide), ("RowSpan", high)] {
+                            if n > 1 {
+                                about.push_str(&format!(" /{name} {n}"));
+                            }
+                        }
+                        if !about.is_empty() {
+                            self.structure.elements[tag].attributes = format!("/O /Table{about}").into();
                         }
                         sub.footnotes = std::mem::take(&mut self.footnotes);
                         sub.structure = std::mem::take(&mut self.structure);
@@ -1518,7 +1528,7 @@ impl<'a> Collector<'a> {
             );
         }
         self.structure.place_notes();
-        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, caption: Vec::new(), name: None });
+        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, spans: t.spans.clone(), caption: Vec::new(), name: None });
     }
 
     fn open_list(&mut self, b: &Tree, number: Option<u32>, size: i32) {
@@ -1803,6 +1813,18 @@ impl<'a> Collector<'a> {
                 let mut warnings = Vec::new();
                 let mut info = String::new();
                 code_text(kind, &mut info);
+                // the numbers of the lines take their room from it
+                let numbers: Vec<Option<Line>> = highlight::numbers(&info).map_or_else(Vec::new, |n| {
+                    let color = s.code_colors[highlight::Kind::Comment as usize];
+                    let digits = |i: usize| (n + i).to_string().chars().map(InChar::Char).collect::<Vec<_>>();
+                    (0..lines.len()).map(|i| self.r.plain_line(&digits(i), st)).map(|l| l.map(|mut l| {
+                        l.glyphs.iter_mut().for_each(|(_, g)| g.color = color);
+                        l
+                    })).collect()
+                });
+                let gutter = numbers.iter().flatten().map(|l| l.width).max().map_or(0, |w| w + st.size);
+                let room = room - gutter;
+                let mut of_lines = Vec::new();
                 let mut colors = highlight::marks(highlight::language(&info), &src).into_iter().map(|(r, k)| (r, s.code_colors[k as usize])).peekable();
                 let stand_out = highlight::lines(&info);
                 let (mut set, mut marked) = (Vec::new(), Vec::new());
@@ -1819,11 +1841,15 @@ impl<'a> Collector<'a> {
                     at += l.len() + 1;
                     let tag = if l.trim().is_empty() { 0 } else { self.structure.add_to(whole, "Code") };
                     set.extend(tagged(self.r.code_lines(l, &of, st, room, &mut warnings), tag));
+                    if gutter > 0 {
+                        of_lines.push(numbers.get(i).cloned().flatten());
+                        of_lines.resize(set.len(), None);
+                    }
                     marked.resize(set.len(), stand_out.iter().any(|r| r.contains(&(i + 1))));
                 }
                 let lines = set;
                 self.warnings.extend(warnings);
-                self.blocks.push(Block::Code { lines, marked, inset });
+                self.blocks.push(Block::Code { lines, marked, inset, numbers: (of_lines, gutter) });
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -1891,7 +1917,7 @@ impl<'a> Collector<'a> {
                 let number = if let Tree::OrderedList(_, _, n) = t { Some(*n) } else { None };
                 self.open_list(b, number, size);
                 let list = self.structure.open_list();
-                self.structure.elements[list].attributes = if number.is_some() { "/O /List /ListNumbering /Decimal" } else { "/O /List /ListNumbering /Disc" };
+                self.structure.elements[list].attributes = if number.is_some() { "/O /List /ListNumbering /Decimal" } else { "/O /List /ListNumbering /Disc" }.into();
                 self.walk(b, face, size);
                 self.end_para();
                 self.structure.close();
@@ -3191,7 +3217,7 @@ impl Renderer {
                         p.n += 1 + if i + 2 == more.len() { more[i + 1] } else { 0 };
                     }
                 }
-                Block::Code { lines, marked, inset } => {
+                Block::Code { lines, marked, inset, numbers: (numbers, gutter) } => {
                     // its lines run on the grid, with one blank line above
                     // and one below; a block that does not fit goes on
                     // across the page break
@@ -3218,6 +3244,13 @@ impl Renderer {
                     if s.code_background.is_some() {
                         x = left + s.leading / 2;
                     }
+                    // the number of a line, and the line after it
+                    let edge = x + gutter - s.size;
+                    x += gutter;
+                    let number = |i: usize, y: i32| {
+                        let l = numbers.get(i)?.as_ref()?;
+                        Some(Mark::Line { y, x: edge - l.width, line: l.clone(), color: s.code_color })
+                    };
                     // the block and one more line must end above the
                     // footnotes
                     if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
@@ -3233,11 +3266,12 @@ impl Renderer {
                         }
                         for (i, l) in lines.iter().enumerate() {
                             let y = s.grid(p.n + i as i32);
+                            p.page().extend(number(i, y));
                             p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                         }
                         p.n += k + 1;
                     } else {
-                        for (l, stands_out) in lines.iter().zip(marked) {
+                        for (i, (l, stands_out)) in lines.iter().zip(marked).enumerate() {
                             // an empty line at a page break is dropped
                             if l.glyphs.is_empty() && (!p.fits(p.n, 0) || p.at_top()) {
                                 if !p.fits(p.n, 0) {
@@ -3253,6 +3287,7 @@ impl Renderer {
                             if *stands_out {
                                 p.page().extend(band(y, 1));
                             }
+                            p.page().extend(number(i, y));
                             p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                             p.n += 1;
                         }
@@ -3303,12 +3338,12 @@ impl Renderer {
                     p.page().push(mark);
                     p.n += 1;
                 }
-                Block::Table { align, rows, caption, name, .. } => {
+                Block::Table { align, rows, spans, caption, name, .. } => {
                     if std::mem::take(&mut st.rule_space) {
                         p.n -= 1;
                     }
                     let waiting = p.floats.len();
-                    self.set_table(p, &mut breaker, align, rows, footnotes, (caption, name.as_deref()));
+                    self.set_table(p, &mut breaker, align, (rows, spans), footnotes, (caption, name.as_deref()));
                     if p.floats.len() > waiting {
                         next = close_gap(p, blank, blocks, next);
                     }
@@ -3652,7 +3687,7 @@ impl Renderer {
     /// a table on the line grid, with a rule above, below and under its
     /// head: as wide as its text, or as the line with the wide columns
     /// broken; the head again on every page
-    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], rows: &[Vec<Tagged>], footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>)) {
+    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], (rows, spans): (&[Vec<Tagged>], &[[usize; 4]]), footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>)) {
         let s = p.s.clone();
         let s = &*s;
         let ll = s.line_length();
@@ -3662,9 +3697,20 @@ impl Renderer {
             return;
         }
         let mut widths = vec![0; align.len()];
-        for row in rows {
-            for (w, cell) in widths.iter_mut().zip(row) {
-                *w = breaker.break_ragged(&cell.items, 40 * ll).iter().map(|l| l.x0 + l.width).max().unwrap_or(0).max(*w);
+        let natural = |breaker: &mut Breaker, cell: &Tagged| breaker.break_ragged(&cell.items, 40 * ll).iter().map(|l| l.x0 + l.width).max().unwrap_or(0);
+        for (r, row) in rows.iter().enumerate() {
+            for (c, (w, cell)) in widths.iter_mut().zip(row).enumerate() {
+                if !spans.iter().any(|s| s[0] == r && s[1] == c && s[3] > 1) {
+                    *w = natural(breaker, cell).max(*w);
+                }
+            }
+        }
+        // a cell over several columns makes them wider if it must
+        for &[r, c, _, wide] in spans.iter().filter(|s| s[3] > 1) {
+            let n = wide as i32;
+            let more = natural(breaker, &rows[r][c]) - gap * (n - 1) - widths[c..c + wide].iter().sum::<i32>();
+            if more > 0 {
+                widths[c..c + wide].iter_mut().for_each(|w| *w += more / n + 1);
             }
         }
         // columns narrower than a fair share keep their width, the others
@@ -3681,7 +3727,26 @@ impl Renderer {
         }
         let total: i32 = widths.iter().sum::<i32>() + gap * (cols - 1);
         let x0 = s.left + if s.ragged { 0 } else { ((ll - total) / 2).max(0) };
-        let set: Vec<Vec<Vec<Line>>> = rows.iter().map(|r| r.iter().zip(&widths).map(|(c, w)| tagged(breaker.break_ragged(&c.items, *w), c.tag)).collect()).collect();
+        // how wide each cell is, over its columns
+        let mut wide = vec![widths.clone(); rows.len()];
+        for [r, c, high, n] in spans {
+            for row in &mut wide[*r..r + high] {
+                row[*c] = widths[*c..c + n].iter().sum::<i32>() + gap * (*n as i32 - 1);
+            }
+        }
+        let mut set: Vec<Vec<Vec<Line>>> = rows.iter().zip(&wide).map(|(r, wide)| r.iter().zip(wide).map(|(c, w)| tagged(breaker.break_ragged(&c.items, *w), c.tag)).collect()).collect();
+        // a cell over several rows goes on in them
+        for r in 0..set.len() {
+            let goes_on = |c: usize| spans.iter().any(|s| s[1] == c && (s[0]..s[0] + s[2] - 1).contains(&r));
+            let high = set[r].iter().enumerate().filter(|(c, _)| !goes_on(*c)).map(|(_, l)| l.len()).max().unwrap_or(0).max(1);
+            for c in (0..set[r].len()).filter(|c| goes_on(*c)) {
+                if set[r][c].len() > high {
+                    let rest = set[r][c].split_off(high);
+                    set[r + 1][c] = rest;
+                }
+            }
+        }
+        let set = set;
         // the head on later pages, which is not read again
         let repeated: Vec<Vec<Line>> = set.first().map_or_else(Vec::new, |r| r.iter().map(|c| tagged(c.clone(), 0)).collect());
         let height = |r: &[Vec<Line>]| r.iter().map(Vec::len).max().unwrap_or(0).max(1) as i32;
@@ -3694,7 +3759,7 @@ impl Renderer {
         if name.is_some() && !notes && !p.at_top() && (waits || !p.fits(p.n + all - 1, 0)) && all < s.lines_per_page() {
             let mut own = Pages::new(p.s.clone());
             (own.n, own.top_n) = (0, 0);
-            self.set_table(&mut own, breaker, align, rows, footnotes, (caption, name));
+            self.set_table(&mut own, breaker, align, (rows, spans), footnotes, (caption, name));
             p.floats.push(Float::Table(own.pages.swap_remove(0), own.n + 1));
             return;
         }
@@ -3728,7 +3793,7 @@ impl Renderer {
             let y = grid(p, p.n) - s.size * 11 / 10;
             p.page().push(self.bar(x0, y, total, PT * 4 / 5));
         };
-        let put = |p: &mut Pages, row: &[Vec<Line>], again: bool| {
+        let put = |p: &mut Pages, row: &[Vec<Line>], wide: &[i32], again: bool| {
             for i in 0..height(row) as usize {
                 // (what is high in a formula)
                 let (up, down) = row.iter().filter_map(|c| c.get(i)).flat_map(|l| &l.glyphs).filter_map(|(_, g)| g.math.as_ref()).fold((0, 0), |(h, d), m| (h.max(m.h), d.max(m.d)));
@@ -3742,9 +3807,9 @@ impl Renderer {
                 }
                 let y = grid(p, p.n) + if again { drop } else { 0 };
                 let mut x = x0;
-                for ((cell, w), a) in row.iter().zip(&widths).zip(align) {
+                for (((cell, w), a), wide) in row.iter().zip(&widths).zip(align).zip(wide) {
                     if let Some(l) = cell.get(i) {
-                        let free = (w - l.x0 - l.width).max(0);
+                        let free = (wide - l.x0 - l.width).max(0);
                         let shift = match a {
                             Align::Left => 0,
                             Align::Center => free / 2,
@@ -3764,11 +3829,11 @@ impl Renderer {
                 p.page().push(self.bar(x0, y, total, PT * 4 / 5));
                 p.new_page();
                 head(p);
-                put(p, &repeated, false);
+                put(p, &repeated, &wide[0], false);
                 let y = grid(p, p.n - 1) + below + drop / 2;
                 p.page().push(self.bar(x0, y, total, PT * 2 / 5));
             }
-            put(p, row, i > 0);
+            put(p, row, &wide[i], i > 0);
             if i == 0 {
                 let y = grid(p, p.n - 1) + below + drop / 2;
                 p.page().push(self.bar(x0, y, total, PT * 2 / 5));

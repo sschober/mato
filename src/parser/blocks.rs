@@ -455,6 +455,39 @@ fn cells(line: &str) -> Vec<(usize, &str)> {
     out.into_iter().map(|(i, c)| (i + c.len() - c.trim_start().len(), c.trim())).collect()
 }
 
+/// the cells that go over several columns or rows, as in `Table::spans`,
+/// from the marks of each row
+fn spans(joins: &[Vec<u8>], cols: usize) -> Vec<[usize; 4]> {
+    let mut out: Vec<[usize; 4]> = Vec::new();
+    // which of them goes on in each column of the row above
+    let mut above: Vec<Option<usize>> = vec![None; cols];
+    for (r, row) in joins.iter().enumerate() {
+        let mark = |c: usize| row.get(c).copied().unwrap_or(b' ');
+        let mut here = vec![None; cols];
+        let mut c = 0;
+        while c < cols {
+            // the one above, over all its columns (the head stays the head)
+            let up = above[c].filter(|i| mark(c) == b'^' && r > 1 && out[*i][1] == c && (c..c + out[*i][3]).all(|c| mark(c) != b' '));
+            let at = up.unwrap_or(out.len());
+            let mut wide = 1;
+            if up.is_some() {
+                out[at][2] += 1;
+                wide = out[at][3];
+            } else {
+                while c + wide < cols && mark(c + wide) == b'|' {
+                    wide += 1;
+                }
+                out.push([r, c, 1, wide]);
+            }
+            here[c..c + wide].fill(Some(at));
+            c += wide;
+        }
+        above = here;
+    }
+    out.retain(|s| s[2] * s[3] > 1);
+    out
+}
+
 /// `|---|:-:|`: how the columns are aligned
 fn delimiter(line: &str) -> Option<Vec<Align>> {
     if !line.contains('-') || !line.bytes().all(|c| matches!(c, b'|' | b'-' | b':' | b' ')) || !line.contains('|') {
@@ -729,6 +762,8 @@ impl<'a> Parser<'a> {
         let mut align = Vec::new();
         let mut rows = Vec::new();
         let mut n = 0;
+        // `||`: the cell before goes on; `^^`: the one above does
+        let mut joins: Vec<Vec<u8>> = Vec::new();
         while !self.at_end() {
             let line = self.line_at(self.current_position);
             if line.trim().is_empty() || !line.contains('|') {
@@ -738,6 +773,11 @@ impl<'a> Parser<'a> {
                 align = delimiter(line).unwrap_or_default();
             } else {
                 let mut row = Vec::new();
+                joins.push(cells(line).iter().map(|(at, c)| match *c {
+                    "" if line[..*at].ends_with('|') && line[*at..].starts_with('|') => b'|',
+                    "^^" => b'^',
+                    _ => b' ',
+                }).collect());
                 for (at, cell) in cells(line) {
                     let text = cell.replace("\\|", "|");
                     let col = line[..at].chars().count();
@@ -752,7 +792,15 @@ impl<'a> Parser<'a> {
             row.truncate(align.len());
             row.resize_with(align.len(), empty);
         }
-        self.written(Tree::Table(Box::new(Table { align, rows })), start)
+        let spans = spans(&joins, align.len());
+        for [r, c, high, wide] in &spans {
+            for (i, row) in rows.iter_mut().enumerate().skip(*r).take(*high) {
+                for (_, cell) in row.iter_mut().enumerate().skip(*c).take(*wide).filter(|(j, _)| (i, *j) != (*r, *c)) {
+                    std::mem::replace(cell, empty()).dispose();
+                }
+            }
+        }
+        self.written(Tree::Table(Box::new(Table { align, rows, spans })), start)
     }
 
     // ---- lists ----
@@ -1418,6 +1466,17 @@ mod tests {
     fn hasnt(s: &str, part: &str) {
         let t = format!("{:?}", Parser::parse(s));
         assert!(!t.contains(part), "{s:?}: {part} in\n{t}");
+    }
+
+    #[test]
+    fn cells_over_several() {
+        let of = |rows: &[&str]| super::spans(&rows.iter().map(|r| r.bytes().collect()).collect::<Vec<_>>(), rows[0].len());
+        assert_eq!(of(&["  ", "  "]), Vec::<[usize; 4]>::new());
+        assert_eq!(of(&[" | ", "^  ", "^  ", "^|^"]), [[0, 0, 1, 2], [1, 0, 3, 1], [2, 2, 2, 1]]);
+        assert_eq!(of(&["   ", " | ", "^| ", "^^^"]), [[1, 0, 3, 2], [2, 2, 2, 1]]);
+        // what is not a whole rectangle stays by itself
+        assert_eq!(of(&["   ", " | ", "^  ", "|  "]), [[1, 0, 1, 2]]);
+        has("| a | b |\n|--|--|\n| c ||\n| d | |\n| ^^ | \\|\\| |", &["spans: [[1, 0, 1, 2], [2, 0, 2, 1]]", "L(\"||\")"]);
     }
 
     #[test]

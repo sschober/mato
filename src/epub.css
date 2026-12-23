@@ -19,6 +19,8 @@ code, pre { font-family: monospace; font-size: 0.85em; hyphens: none; -webkit-hy
 pre { margin: 0.8em 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { font-size: 1em; }
 pre .keyword, pre .marked { font-weight: bold; }
+pre .n { display: inline-block; min-width: 1.6em; margin-right: 1em; text-align: right; }
+pre .n::before { content: attr(data-n); }
 pre .comment { font-style: italic; }
 figure { margin: 1.2em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
 img, svg { max-width: 100%; height: auto; }

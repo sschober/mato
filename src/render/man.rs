@@ -300,7 +300,23 @@ impl Renderer {
                 .collect();
             c.join(" ")
         };
-        let mut out = format!("{}{}{VERBATIM}{}\n{VERBATIM}{}.\n", request(".PP"), request(".TS"), columns("b"), columns(""));
+        // (cells over several need a line of the format for every row)
+        let mut format = vec![columns("b"), columns("")];
+        if !t.spans.is_empty() {
+            let all = |r: usize| {
+                let own = columns(if r == 0 { "b" } else { "" });
+                let of = |(c, plain): (usize, &str)| match t.span(r, c) {
+                    Some(_) => plain.to_string(),
+                    None if t.spans.iter().any(|s| s[0] == r && s[1] < c && c < s[1] + s[3]) => "s".to_string(),
+                    None => "^".to_string(),
+                };
+                own.split(' ').enumerate().map(of).collect::<Vec<_>>().join(" ")
+            };
+            format = (0..t.rows.len()).map(all).collect();
+        }
+        let covered: Vec<Vec<bool>> = (0..t.rows.len()).map(|r| (0..t.align.len()).map(|c| t.span(r, c).is_none()).collect()).collect();
+        let format: Vec<String> = format.iter().map(|f| format!("{VERBATIM}{f}")).collect();
+        let mut out = format!("{}{}{}.\n", request(".PP"), request(".TS"), format.join("\n"));
         for (i, row) in t.rows.into_iter().enumerate() {
             let n = row.len();
             let cells: Vec<String> = row
@@ -309,7 +325,7 @@ impl Renderer {
                 .map(|(c, t)| {
                     let text = line(&self.tree(t)).replace([REQUEST, VERBATIM], "");
                     // text that may be broken into lines
-                    if i > 0 && c + 1 == n && !text.is_empty() { format!("T{{\n{VERBATIM}{}\n{VERBATIM}T}}", guard(&text)) } else { text }
+                    if i > 0 && c + 1 == n && !text.is_empty() && !covered[i][c] { format!("T{{\n{VERBATIM}{}\n{VERBATIM}T}}", guard(&text)) } else { text }
                 })
                 .collect();
             out.push_str(&format!("{VERBATIM}{}\n", cells.join("\t")));

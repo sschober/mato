@@ -40,23 +40,40 @@ pub fn page_css(dark: bool) -> String {
     out
 }
 
+/// what stands in braces after a code block's language, `{3,5-7,numbers}`:
+/// the lines that stand out, from 1, and the number of the first line. None
+/// if it is anything else.
+fn braces(info: &str) -> Option<(Vec<RangeInclusive<usize>>, Option<usize>)> {
+    let (list, _) = info.split_once('{')?.1.split_once('}')?;
+    let (mut lines, mut numbers) = (Vec::new(), None);
+    for p in list.split(',').map(str::trim) {
+        if let Some(n) = p.strip_prefix("numbers") {
+            numbers = Some(if n.is_empty() { 1 } else { n.trim_start().strip_prefix('=')?.trim().parse().ok().filter(|n| *n < 1_000_000)? });
+            continue;
+        }
+        let (from, to) = p.split_once('-').unwrap_or((p, p));
+        lines.push(from.trim().parse().ok()?..=to.trim().parse().ok()?);
+    }
+    Some((lines, numbers))
+}
+
 /// the lines that `{3,5-7}` after a code block's language has stand out, from 1
 #[must_use]
 pub fn lines(info: &str) -> Vec<RangeInclusive<usize>> {
-    let Some((_, list)) = info.split_once('{') else { return Vec::new() };
-    let Some((list, _)) = list.split_once('}') else { return Vec::new() };
-    let part = |p: &str| {
-        let (from, to) = p.split_once('-').unwrap_or((p, p));
-        Some(from.trim().parse().ok()?..=to.trim().parse().ok()?)
-    };
-    list.split(',').map(part).collect::<Option<Vec<_>>>().unwrap_or_default()
+    braces(info).unwrap_or_default().0
+}
+
+/// the number of the first line, if the lines have numbers: `{numbers}`, `{numbers=20}`
+#[must_use]
+pub fn numbers(info: &str) -> Option<usize> {
+    braces(info)?.1
 }
 
 /// the language alone
 #[must_use]
 pub fn language(info: &str) -> &str {
     let name = info.split(char::is_whitespace).next().unwrap_or("");
-    if lines(info).is_empty() { name } else { name.split('{').next().unwrap_or("") }
+    if braces(info).is_none() { name } else { name.split('{').next().unwrap_or("") }
 }
 
 pub type Marks = Vec<(Range<usize>, Kind)>;
@@ -240,6 +257,7 @@ pub fn marks(lang: &str, src: &str) -> Marks {
         "" => Vec::new(),
         "diff" | "patch" => diff(src),
         "markdown" | "md" => markdown(src),
+        "bibtex" | "bib" | "biblatex" => bibtex(src),
         "html" | "xml" | "svg" | "xhtml" => markup(src),
         name => LANGS.iter().find(|l| l.names.contains(&name)).map_or_else(Vec::new, |l| words(l, src)),
     }
@@ -438,6 +456,63 @@ fn inline(src: &str, from: usize, end: usize, out: &mut Marks) {
             i += if marks { run } else { src[i..].chars().next().map_or(1, char::len_utf8) };
         }
     }
+}
+
+fn bibtex(src: &str) -> Marks {
+    let b = src.as_bytes();
+    let mut out = Marks::new();
+    // how many braces are open around here
+    let (mut i, mut depth) = (0, 0usize);
+    while i < b.len() {
+        let end = |f: &dyn Fn(u8) -> bool| b[i + 1..].iter().position(|c| !f(*c)).map_or(b.len(), |n| i + 1 + n);
+        match b[i] {
+            b'%' => {
+                let to = end(&|c| c != b'\n');
+                out.push((i..to, Kind::Comment));
+                i = to;
+            }
+            b'@' if depth == 0 => {
+                let to = end(&|c| c.is_ascii_alphabetic());
+                let comment = src[i + 1..to].eq_ignore_ascii_case("comment");
+                let to = if comment { end(&|c| c != b'\n') } else { to };
+                out.push((i..to, if comment { Kind::Comment } else { Kind::Keyword }));
+                i = to;
+            }
+            // the value of a field: `{...}` with braces in pairs, or `"..."`
+            open @ (b'{' | b'"') if depth > 0 => {
+                let mut inner = usize::from(open == b'{');
+                let mut to = i + 1;
+                while to < b.len() {
+                    match b[to] {
+                        b'{' => inner += 1,
+                        b'}' => inner = inner.saturating_sub(1),
+                        _ => {}
+                    }
+                    to += 1;
+                    if inner == 0 && (open == b'{' || b[to - 1] == b'"') {
+                        break;
+                    }
+                }
+                out.push((i..to, Kind::String));
+                i = to;
+            }
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            c if c.is_ascii_digit() && depth > 0 && src[..i].trim_end_matches(' ').ends_with(['=', '#']) => {
+                let to = end(&|c| c.is_ascii_digit());
+                out.push((i..to, Kind::Number));
+                i = to;
+            }
+            _ => i += 1,
+        }
+    }
+    out
 }
 
 fn markup(src: &str) -> Marks {
@@ -754,6 +829,23 @@ mod tests {
     fn seen(lang: &str, src: &str) -> String {
         let of = |k: Kind| NAMES[k as usize].chars().next().unwrap();
         marks(lang, src).into_iter().map(|(r, k)| format!("{}:{}", of(k), &src[r])).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_bibliography() {
+        assert_eq!(seen("bibtex", "% old\n@book{knuth84, title = {The {\\TeX}book}, year = 1984,\n note = \"a } b\" # {c}}\n@comment{x}\nfree 1"), "c:% old k:@book s:{The {\\TeX}book} n:1984 s:\"a } b\" # {c}}\n@comment{x}\nfree 1".replace("\"a } b\" # {c}}\n@comment{x}\nfree 1", "\"a } b\" s:{c} c:@comment{x}"));
+        for bad in ["@", "@book{", "@book{a, b = {", "@book{a, b = \"", "}}}", "{\"", "@book{ü, t = {ä}"] {
+            marks("bibtex", bad).iter().for_each(|(r, _)| assert!(bad.is_char_boundary(r.start) && bad.is_char_boundary(r.end)));
+        }
+    }
+
+    #[test]
+    fn numbers_of_the_lines() {
+        assert_eq!((numbers("rust {numbers}"), language("rust {numbers}")), (Some(1), "rust"));
+        assert_eq!((numbers("c{2,numbers=40}"), language("c{2,numbers=40}"), lines("c{2,numbers=40}")), (Some(40), "c", vec![2..=2]));
+        for none in ["rust {number}", "rust {numbers=x}", "rust {numbers 3}", "rust", "{numbers=99999999999999999999}"] {
+            assert_eq!(numbers(none), None, "{none}");
+        }
     }
 
     #[test]

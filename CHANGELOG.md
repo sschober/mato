@@ -16,6 +16,11 @@ lists the changes that matter to users.
   brackets that grow and other alphabets. The PDF sets them by the rules of the TeXbook with a font for mathematics that the computer has
   (STIX Two Math, for example, or `--math-font` in the style sheet); web pages and e-books have them as MathML. `$$…$$/name/` numbers a formula, and
   `[equation (#)](#name)` refers to it. See [formulas](https://sschober.github.io/mato/syntax.html#formulas).
+- Lines of code can have numbers: ```` ```rust {numbers} ````, or from 40 on with `{numbers=40}`. They are not copied with the code.
+- Cells of a table can go over several columns (`| both ||`) or rows (`^^` under a cell). An empty cell now needs a space
+  between its bars.
+- BibTeX is one of the languages whose code has colors.
+- The documentation has a page with all [commands](https://sschober.github.io/mato/commands.html) and their options, the text of the man pages.
 - A document without a `title` has its first heading as the title in the PDF's properties.
 - Markdown is one of the languages whose code has colors, with mato's own marks: ```` ```markdown ````.
 

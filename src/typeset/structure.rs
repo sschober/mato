@@ -15,7 +15,7 @@ pub struct Element {
     /// the text a drawing stands for
     pub actual: Option<String>,
     /// more about it, as PDF has it
-    pub attributes: &'static str,
+    pub attributes: std::borrow::Cow<'static, str>,
 }
 
 /// the elements of a document; the first is the document itself. Its

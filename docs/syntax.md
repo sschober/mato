@@ -168,6 +168,21 @@ The bars at the ends of the lines may be left out; `\|` is a bar in a cell. A
 table is as wide as its text. When that is wider than the page, the text in the
 wide columns is broken. A table that goes on on the next page repeats its head.
 
+#### Cells over several columns or rows
+
+A cell can take the room of its neighbours. Two bars with nothing between them join a cell with the one before it, and `^^` joins it with the one above:
+
+```markdown
+| Train | Leaves | Arrives |
+|:------|-------:|--------:|
+| ICE 5 |   8:02 |   11:40 |
+| ^^    |  10:02 |   13:40 |
+| IC 7  | not on Sundays  ||
+```
+
+The ICE stands before two rows, and the note about the IC goes over two columns. An empty cell has a space between its bars.
+The head cannot be joined with the rows below it. A long text in a cell over several rows is broken into all of them.
+
 ### Rules and comments
 
 `***`, `---` or `___` on a line of its own is a short rule. `<!-- … -->` is a comment,
@@ -203,7 +218,7 @@ On a web page the block scrolls instead.
 When a block names its language, mato sets its keywords, strings, comments and numbers in colors, in the PDF as on the web page.
 It knows these languages, each also by its usual short name such as `rs`, `py` or `ts`:
 
-Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell scripts, SQL, JSON, YAML, TOML, HTML, XML, CSS, `diff` and
+Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell scripts, SQL, JSON, YAML, TOML, HTML, XML, CSS, BibTeX, `diff` and
 Markdown with mato's own marks.
 
 The code of any other language stays in one color, and so does a block without a language. mato goes by words and signs and does not
@@ -240,6 +255,30 @@ for word in text.split(' ') {
 
 Here these are line 2 and lines 4 to 5, counted from the first line of the code. It works without a language too: ```` ``` {2} ````. The
 code itself stays as it is, so it can be copied without any marks in it.
+
+#### Numbered lines
+
+To speak of a line by its number, write `numbers` in the braces, and every line has its number before it. `numbers=40` counts from 40, for
+a part of a longer file:
+
+````markdown
+```python {3,numbers=40}
+def mean(values):
+    """the average"""
+    return sum(values) / len(values)
+```
+````
+
+It then looks like this:
+
+```python {3,numbers=40}
+def mean(values):
+    """the average"""
+    return sum(values) / len(values)
+```
+
+Lines that stand out are still counted from the first line of the block. On a web page the numbers are not copied with the code, and in the
+PDF screen readers leave them out. A long line that is broken has one number.
 
 ### Meta data block
 
