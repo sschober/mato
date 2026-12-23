@@ -12,7 +12,7 @@ on:
     branches: ['**']
     tags: ['v*']
     # (does not apply to tags)
-    paths: [.github/workflows/release.yml, .github/workflows/programs.yml, .github/publish.sh, .github/third-party.py]
+    paths: [.github/workflows/release.yml, .github/workflows/programs.yml, .github/publish.sh, .github/pack.sh, .github/third-party.py]
   workflow_dispatch:
 
 permissions:
@@ -32,8 +32,7 @@ jobs:
             exit 1
           fi
 
-  # each system on its own: GitHub at times has no Mac free for hours, and the
-  # programs for Linux need not wait. "Re-run failed jobs" adds what is missing.
+  # (those for the Mac: mac.yml, .github/mac.sh)
   linux:
     needs: version
     permissions:
@@ -46,14 +45,3 @@ jobs:
       targets: |
         [{ "os": "ubuntu-latest", "targets": ["x86_64-unknown-linux-musl"] },
          { "os": "ubuntu-24.04-arm", "targets": ["aarch64-unknown-linux-musl"] }]
-
-  mac:
-    needs: version
-    permissions:
-      contents: write
-    uses: ./.github/workflows/programs.yml
-    with:
-      system: mac
-      # all on one machine, since Macs are what one waits for
-      targets: |
-        [{ "os": "macos-latest", "targets": ["aarch64-apple-darwin", "x86_64-apple-darwin"], "test": true }]

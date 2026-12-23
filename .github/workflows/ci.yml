@@ -19,7 +19,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(inputs.os || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

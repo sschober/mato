@@ -1,4 +1,4 @@
-# The programs for one system, called by release.yml: tests there, builds, and
+# The programs for one system, called by release.yml and mac.yml: tests there, builds, and
 # for a tag puts them into its release.
 name: Programs
 
@@ -58,11 +58,7 @@ jobs:
       - name: Build and pack
         run: |
           for target in $TARGETS; do
-            cargo build --release --locked --bin mato --target "$target"
-            mkdir "mato-$target"
-            cp "target/$target/release/mato" LICENSE README.md CHANGELOG.md "mato-$target"
-            python3 .github/third-party.py "$target" >"mato-$target/THIRD-PARTY-LICENSES.txt"
-            tar -czf "mato-$target.tar.gz" "mato-$target"
+            .github/pack.sh "$target" .
             file "mato-$target/mato"
           done
       # what a reader of the README does: unpack, get the fonts, set a page

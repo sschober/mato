@@ -25,7 +25,8 @@ diff before you commit it. The bench and the typography tests need the
 fonts (`mato fonts install`). The typography test judges the line breaking of
 a large bench that is not public; without it, it only prints its numbers.
 
-GitHub runs these tests for every push (`.github/workflows/ci.yml`).
+GitHub runs these tests for every push on Linux (`.github/workflows/ci.yml`), and once a
+week on a Mac (`mac.yml`), if it has one free.
 
 ## Making a release
 
@@ -33,8 +34,12 @@ GitHub runs these tests for every push (`.github/workflows/ci.yml`).
 2. `docs/site/build.sh --pictures`, if what the pictures show has changed.
 3. `git tag v0.14.0 && git push origin v0.14.0`, with the new version.
 
+4. On a Mac: `.github/mac.sh v0.14.0`. Add the files it makes to the release.
+
 The tag starts `.github/workflows/release.yml`: it runs the tests, builds `mato`
-for Linux and macOS and publishes the release with the changelog's text.
+for Linux and publishes the release with the changelog's text. Without a Mac,
+start the workflow "Mac" on GitHub by hand, for the tag; it adds the programs itself,
+once GitHub has a Mac free.
 
 [doc/internals.md](doc/internals.md) explains how mato is built.
 

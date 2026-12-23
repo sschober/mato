@@ -1,0 +1,25 @@
+# Tests and builds on a Mac. GitHub often has none free and gives up after a
+# quarter of an hour, which says nothing about mato: hence not for every push,
+# but once a week and by hand. Started by hand for a tag ("Run workflow", "Use
+# workflow from"), it puts the programs into that release, as .github/mac.sh does on a
+# Mac of one's own.
+name: Mac
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/programs.yml
+    with:
+      system: mac
+      # all on one machine, since Macs are what one waits for
+      targets: |
+        [{ "os": "macos-latest", "targets": ["aarch64-apple-darwin", "x86_64-apple-darwin"], "test": true }]
