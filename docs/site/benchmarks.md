@@ -37,6 +37,8 @@ LaTeX learns the page numbers only by setting the text. So it runs once, BibTeX 
 part, and it runs again until nothing changes any more. The bars show all of that together. mato is
 called once. It too has to set the text again when a page number changes, but it does so in memory and
 has read the fonts and pictures already. After a small change LaTeX often gets by with a single run.
+More than a quarter of pdfLaTeX's time here goes into the chapter's name in capitals at the top of the pages;
+without it, it takes about four seconds.
 
 [[thesis pages]]
 
