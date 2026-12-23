@@ -14,15 +14,22 @@ body { font: 11pt/15pt Alegreya; }
 h2   { color: var(--accent); }
 ```
 
-## Where mato looks
+## Where mato looks for styles
 
-1. `--style STYLE` on the command line: a built-in style or a file. It can be
-   given several times, each on top of the one before.
-2. `style.css` next to the document.
-3. `~/.config/mato/style.css`.
-4. Otherwise mato's defaults: A4, Alegreya 11 pt, English.
+You do not have to name a style each time: mato looks for one in several places and uses the first it finds.
 
-`--no-style` skips 2 and 3. `--lang en|de` overrules the style's language.
+1. **The command line.** `mato --style modern doc.md` uses the built-in style `modern`; the name of a file works as well.
+   With more than one `--style`, each adds to the ones before it and wins where they differ.
+2. **The document's folder.** A file named `style.css` there is used for every document in the folder.
+3. **Your own default.** `~/.config/mato/style.css` is used for all documents that have no style of their own.
+
+If there is none in any of these places, mato uses its defaults: an A4 page in Alegreya, 11 pt, with English hyphenation and
+quotation marks. A style sheet only needs to say what should be different from them.
+
+Two more options change this for a single run:
+
+- `--no-style` ignores both `style.css` files, so that the defaults apply.
+- `--lang de` or `--lang en` sets the language, whatever the style says.
 
 ## Built-in styles
 
