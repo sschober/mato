@@ -251,6 +251,23 @@ def own(path):
     assert not other, f"{path.name} loads {other.group(0)}"
 
 
+def introduced(path):
+    """every heading is followed by a sentence on what comes, not by an example, a table or a list"""
+    heading, fence = None, None
+    for line in path.read_text().split("\n"):
+        mark = re.match(r"`{3,}|~{3,}", line)
+        if fence:
+            fence = None if line.strip() == fence else fence
+            continue
+        if re.match(r"#{1,6} ", line):
+            assert not heading, f"{path.name}: no sentence after '{heading}'"
+            heading = line
+        elif line.strip():
+            assert not heading or not (mark or re.match(r"\||[-*+] |\d+[.)] |!\[", line)), f"{path.name}: no sentence after '{heading}'"
+            heading = None
+        fence = mark[0] if mark else None
+
+
 def tutorial(work, out):
     src = work / "tutorial"
     dst = out / "tutorial"
@@ -521,6 +538,8 @@ if __name__ == "__main__":
     shutil.copy(DOCS / "site" / "site.css", out / "site.css")
     shutil.copytree(DOCS / "fonts", out / "fonts", dirs_exist_ok=True)
     showcase(work, out)
+    for source in [*DOCS.glob("*.md"), *DOCS.glob("tutorial/*.md"), DOCS.parent / "README.md"]:
+        introduced(source)
     tutorial(work, out)
     reference(out, "syntax", "Markup")
     reference(out, "style", "Style sheets")

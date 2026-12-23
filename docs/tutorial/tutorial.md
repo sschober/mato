@@ -99,6 +99,8 @@ paragraph; it may stand on a line of its own above it.
 
 ## Headings and links
 
+Headings divide a text, and links lead from one place in it to another. A heading starts with `#` signs, one for each level:
+
 ```
 # Level one
 ## Level two

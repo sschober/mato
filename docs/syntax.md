@@ -56,6 +56,8 @@ Compared is the web page that `mato html` makes, with its quotation marks and da
 
 ## Blocks
 
+A document is made of blocks: paragraphs, headings, lists, pictures and so on. A blank line usually separates one from the next.
+
 ### Paragraphs and line breaks
 
 A blank line starts a new paragraph. A single line break inside a
@@ -63,6 +65,8 @@ paragraph is only where the source was wrapped, and the text keeps flowing.
 A blank line directly before a heading starts no extra paragraph.
 
 ### Headings
+
+A heading starts with one to six `#` signs and a space. The more signs, the lower its level:
 
 ```
 # Level one
@@ -97,6 +101,8 @@ is a bookmark, nested by level, and the PDF opens with the
 bookmarks shown.
 
 ### Lists
+
+Lists have bullets or numbers, can hold further lists, and can have boxes to tick:
 
 ```
 - first item
@@ -138,6 +144,8 @@ below each other.
 
 ### Quotations
 
+A quotation is set apart from the text around it. Each of its lines starts with `>`:
+
 ```
 > Quoted text, indented on both sides.
 >
@@ -146,6 +154,8 @@ below each other.
 ```
 
 ### Tables
+
+A table is written with bars between its columns and a line of hyphens under its head:
 
 ```
 | Name   | Amount | Note  |
@@ -165,6 +175,8 @@ which only the source has.
 
 ### Code blocks
 
+Program code and other text that must stay exactly as typed goes between two lines of three backticks:
+
 ````
 ```rust
 fn main() {}
@@ -172,8 +184,8 @@ fn main() {}
 ````
 
 The block ends at a line of three backticks, or of as many as it began with, so that a block between
-four can show one between three. The type after the opening
-fence is optional. Lines of `~~~` do the same. The type `pikchr` (or `pic`) draws the block as a
+four can show one between three. The language after the opening
+backticks is optional. Lines of `~~~` do the same. The language `pikchr` (or `pic`) draws the block as a
 diagram with [Pikchr](https://pikchr.org/), a language in the spirit of pic:
 centered like an image, at Pikchr's scale and at most as wide as the line,
 labels in the text font (`mono` ones in the code font), inline SVG in HTML. A block Pikchr cannot draw stays
@@ -188,6 +200,8 @@ On a web page the block scrolls instead.
 
 ### Meta data block
 
+What is to be known about a document, such as its title and its author, can stand in a block at its very beginning:
+
 ```
 ---
 title: Why mato?
@@ -195,11 +209,13 @@ author: Sven Schober
 ---
 ```
 
-A meta data block is a `---` line, then `key: value` lines, then a closing
+The block is a `---` line, then `key: value` lines, then a closing
 `---` line. `title` and `author` become the PDF's document properties, and
 `title` the title of the HTML page. Some styles set them on a title page. Other keys are left alone.
 
 ### Images
+
+An image is written like a link with a `!` in front. The text in the brackets becomes its caption:
 
 ```
 ![Caption](picture.jpg)
@@ -223,17 +239,21 @@ the image.
 
 ### Chapter marks
 
+A chapter mark is a large ornamental letter in the margin that shows where something new begins:
+
 ```
 >>(\{mato_dark_green}s)
 ```
 
-A chapter mark is a line of its own. It puts a large letter in the right
-margin and a huge pale copy of it as a watermark lower on the page. The
+It is written on a line of its own. The letter stands in the right
+margin, with a huge pale copy of it as a watermark lower on the page. The
 optional `\{color}` at its start colors the letter. The
 color names come from the style sheet's `:root`. A diary may use chapter
 marks as the weekday's initial.
 
 ### Commands
+
+Some things are not text but instructions for setting it, such as starting a new page. Each is a line that starts with `//`:
 
 ```
 //pagebreak
@@ -241,9 +261,9 @@ marks as the weekday's initial.
 //keep 5
 ```
 
-A line that starts with `//` is a command to the typesetter:
+These are all the commands:
 
-| Command | |
+| Command | What it does |
 |---|---|
 | `//pagebreak` | starts a new page |
 | `//space N` | N lines of extra space (default 1); a negative N moves the text up |
@@ -259,6 +279,8 @@ Any other command is left out, with a warning. HTML leaves the first three out, 
 `.SP`, `.ne` …) still work.
 
 ### Columns
+
+A part of a text, or all of it, can be set in several columns side by side, as in a newspaper:
 
 ```
 //columns 2
@@ -286,6 +308,8 @@ Below some thirty letters a line, justified text gets gaps, and mato says so. Sm
 a phone.
 
 ### Contents and page numbers
+
+mato can make the table of contents and put in page numbers, so that you never have to count or update them:
 
 ```
 ## Contents
@@ -359,6 +383,8 @@ one. In a link to a heading, `#` is the heading's number; after the word for a p
 
 ### Numbered figures and tables
 
+Pictures and tables can have numbers, and the text can refer to them by name. mato counts, and puts the right number in each place:
+
 ```
 [Figure #](#page) shows a page, [table #](#prices) what it costs.
 
@@ -394,6 +420,8 @@ After the word for a page (page, p., Seite, S.) it is the number of the page.
 
 ### Index
 
+An index lists terms with the pages they are on. You mark the terms in the text, and mato makes the list:
+
 ```
 No #(line) stands out for its wide #(spaces = word space). Where it must, a
 word is divided: #(hyphenation = line > hyphenation) follows the language.
@@ -428,6 +456,8 @@ without it, the marks are only their text, and `mato lint` says so.
 A web page has no page numbers: the index names the sections the term is in.
 
 ### Citations and bibliography
+
+mato can cite books and articles from a file that describes them, and list the ones you cited at the end:
 
 ```
 ---
