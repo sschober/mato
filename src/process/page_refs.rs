@@ -15,10 +15,10 @@ pub struct PageRefs {
 
 /// what a link leads to
 enum Target {
-    /// a heading with this text
-    Heading(String),
+    /// a heading: its number, or "", and its text
+    Heading(String, String),
     /// a figure: its number, and "Figure 1"
-    Figure(u32, String),
+    Figure(String, String),
 }
 
 /// `web`: for a page without page numbers
@@ -65,13 +65,13 @@ impl Process for PageRefs {
                     nameless += 1;
                     *name = format!("heading:{nameless}");
                 }
-                titles.entry(name.clone()).or_insert_with(|| Target::Heading(plain(text).trim().to_string()));
+                titles.entry(name.clone()).or_insert_with(|| Target::Heading(number_of(text), plain(text).trim().to_string()));
                 if begun {
-                    headings.push(TocEntry { anchor: name.clone(), level: *level, text: entry(text) });
+                    headings.push(TocEntry { anchor: name.clone(), level: *level, text: entry(text), number: number_of(text) });
                 }
             }
             Tree::Figure(f) if !f.name.is_empty() => {
-                titles.entry(f.name.clone()).or_insert_with(|| Target::Figure(f.number, f.label.clone()));
+                titles.entry(f.name.clone()).or_insert_with(|| Target::Figure(f.number.clone(), f.label.clone()));
             }
             Tree::PassThrough(line) if toc_command(line).is_some() => begun = true,
             _ => {}
@@ -92,6 +92,14 @@ impl Process for PageRefs {
             _ => {}
         });
         exp
+    }
+}
+
+/// a heading's number
+fn number_of(text: &Tree) -> String {
+    match text.cat_parts()[0] {
+        Tree::HeadingNumber(n, _) => n.clone(),
+        _ => String::new(),
     }
 }
 
@@ -193,8 +201,9 @@ pub fn merged(t: Tree) -> Tree {
 /// in a link's text
 fn number(text: &mut Tree, target: &str, to: &Target, web: bool) {
     let title = match to {
-        Target::Heading(title) | Target::Figure(_, title) => title.as_str(),
+        Target::Heading(_, title) | Target::Figure(_, title) => title.as_str(),
     };
+    let (Target::Heading(own, _) | Target::Figure(own, _)) = to;
     let named = web && !title.is_empty() && plain(text).to_lowercase().contains(&title.to_lowercase());
     let mut done = false;
     text.each_in_order(|t| {
@@ -203,10 +212,10 @@ fn number(text: &mut Tree, target: &str, to: &Target, web: bool) {
         done = true;
         let (before, after) = (&s[..at], &s[at + 1..]);
         let of_page = without_word(before).len() < before.len();
-        *t = if let (Target::Figure(n, _), false) = (to, of_page) {
+        *t = if !own.is_empty() && !of_page {
             // the same on paper and on the web
             let before = before.strip_suffix(' ').filter(|b| !b.is_empty()).map_or(before.to_string(), |b| format!("{b}\u{a0}"));
-            lit(&format!("{before}{n}{after}"))
+            lit(&format!("{before}{own}{after}"))
         } else if !web {
             // the number stays with the word before it
             let before = match before.strip_suffix(' ') {

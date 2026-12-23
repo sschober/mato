@@ -379,7 +379,8 @@ enum Block {
     /// a left margin note, level with the next line
     LeftNote { items: Vec<Item> },
     /// `title` and `name` for the PDF bookmark
-    Heading { level: u8, items: Vec<Item>, title: String, name: String },
+    /// `label`: "Chapter 1", on a line of its own above
+    Heading { level: u8, label: Vec<Item>, items: Vec<Item>, title: String, name: String },
     Space,
     /// the blank line an empty paragraph leaves before a list or a
     /// code block; unlike `Space` it is kept at the top of a page
@@ -498,6 +499,8 @@ struct ListItem {
     name: Option<String>,
     /// a table of contents' page number, at the end of its last line
     page: Option<Line>,
+    /// a chapter in one: no dots before the number
+    chapter: bool,
 }
 
 #[derive(Clone)]
@@ -1502,28 +1505,36 @@ impl<'a> Collector<'a> {
                 let _name = &*_name;
                 let h = &self.r.style.headings[(*level as usize).min(2)];
                 let (hface, hsize, caps, tracking) = (h.face, size + h.size, h.caps, h.tracking);
-                let mut sub = Collector::new(self.r);
-                sub.caps = caps;
-                sub.run = true;
-                sub.fam_base = self.r.heading_fam[(*level as usize).min(2)];
-                let mut pb = ParaBuilder::new(&self.r.fonts, None);
-                pb.tracking = tracking;
-                // letter spaced words need a wider space between them
-                if tracking != 0 {
-                    pb.word_space = 24;
-                }
-                sub.cur = Some(pb);
-                sub.walk(b, hface, hsize);
-                let items = sub.cur.take().map(|b| b.finish().0).unwrap_or_default();
-                self.warnings.extend(sub.warnings);
-                self.places.append(&mut sub.places);
+                let mut set = |b: &Tree, size: i32| {
+                    let mut sub = Collector::new(self.r);
+                    sub.caps = caps;
+                    sub.run = true;
+                    sub.fam_base = self.r.heading_fam[(*level as usize).min(2)];
+                    let mut pb = ParaBuilder::new(&self.r.fonts, None);
+                    pb.tracking = tracking;
+                    // letter spaced words need a wider space between them
+                    if tracking != 0 {
+                        pb.word_space = 24;
+                    }
+                    sub.cur = Some(pb);
+                    sub.walk(b, hface, size);
+                    let items = sub.cur.take().map(|b| b.finish().0).unwrap_or_default();
+                    self.warnings.extend(sub.warnings);
+                    self.places.append(&mut sub.places);
+                    items
+                };
+                let items = set(b, hsize);
+                let (number, label) = match b.cat_parts()[0] {
+                    Tree::HeadingNumber(n, l) => (format!("{n} "), if l.is_empty() { Vec::new() } else { set(&crate::syntax::lit(l), hsize * 4 / 5) }),
+                    _ => Default::default(),
+                };
                 let mut chars = Vec::new();
                 plain(b, &mut chars, &mut None);
                 let across = Some(self.columns).filter(|n| h.spans && *n > 1);
                 if across.is_some() {
                     self.set_columns(1);
                 }
-                self.blocks.push(Block::Heading { level: *level, items, title: plain_text(&chars, self.r.style.german_quotes), name: _name.clone() });
+                self.blocks.push(Block::Heading { level: *level, label, items, title: number + &plain_text(&chars, self.r.style.german_quotes), name: _name.clone() });
                 if let Some(n) = across {
                     self.set_columns(n);
                 }
@@ -1742,7 +1753,7 @@ impl<'a> Collector<'a> {
                         self.blocks.push(Block::Blank);
                     }
                     let first = i32::from(e.level) * LIST_SHIFT;
-                    self.item = Some(ListItem { text_x: first + 2 * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, first_x: Some(first), name: None, page: None });
+                    self.item = Some(ListItem { text_x: first + 2 * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, first_x: Some(first), name: None, page: None, chapter: false });
                     self.walk(&e.text, face, size);
                     for (pages, anchor) in self.r.page_list(&e.places) {
                         self.text(", ", face, size);
@@ -1762,6 +1773,12 @@ impl<'a> Collector<'a> {
                 }
                 self.after_block();
             }
+            // (a chapter's is not in the line)
+            Tree::HeadingNumber(n, label) => {
+                if label.is_empty() {
+                    self.text(&format!("{n}\u{a0}\u{a0}"), face, size);
+                }
+            }
             Tree::PageNumber(name) => {
                 let n = self.r.page_number(name);
                 self.text(&n, face, size);
@@ -1771,17 +1788,38 @@ impl<'a> Collector<'a> {
                 if was_para_break {
                     self.blocks.push(Block::Blank);
                 }
-                let st = self.style(Face::R, size);
-                for e in entries {
+                // with numbers each level has a column for them, and the
+                // chapters stand out
+                let numbered = entries.iter().any(|e| !e.number.is_empty());
+                let face_of = |level: u8| if numbered && level == 0 { Face::B } else { face };
+                let numbers: Vec<Option<Line>> = entries
+                    .iter()
+                    .map(|e| self.r.plain_line(&e.number.chars().map(InChar::Char).collect::<Vec<_>>(), self.style(face_of(e.level), size)).filter(|_| !e.number.is_empty()))
+                    .collect();
+                let mut starts = vec![0; entries.iter().map(|e| usize::from(e.level) + 2).max().unwrap_or(1)];
+                for l in 1..starts.len() {
+                    let width = entries.iter().zip(&numbers).filter(|(e, _)| usize::from(e.level) + 1 == l).filter_map(|(_, n)| n.as_ref()).map(|n| n.width).max();
+                    starts[l] = starts[l - 1] + if numbered { width.map_or(0, |w| w + size) } else { LIST_SHIFT };
+                }
+                for (i, (e, own)) in entries.iter().zip(numbers).enumerate() {
+                    let chapter = numbered && e.level == 0;
+                    let face = face_of(e.level);
+                    if chapter && i > 0 {
+                        self.blocks.push(Block::Space);
+                    }
                     let link = Rc::new(Link::Anchor(e.anchor.clone()));
-                    let number = self.r.page_number(&e.anchor).chars().map(InChar::Char).collect::<Vec<_>>();
-                    let page = self.r.plain_line(&number, st).map(|mut l| {
+                    let linked = |mut l: Line| {
                         l.glyphs.iter_mut().for_each(|(_, g)| g.link = Some(link.clone()));
                         l
-                    });
-                    self.item = Some(ListItem { text_x: i32::from(e.level) * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, first_x: None, name: None, page });
+                    };
+                    let number = self.r.page_number(&e.anchor).chars().map(InChar::Char).collect::<Vec<_>>();
+                    let page = self.r.plain_line(&number, self.style(face, size)).map(linked);
+                    let left = starts[usize::from(e.level)];
+                    let text_x = if own.is_some() { starts[usize::from(e.level) + 1] } else { left };
+                    let bullet = own.map_or(Bullet::None, |l| Bullet::Line(linked(l)));
+                    self.item = Some(ListItem { text_x, bullet_x: left, bullet, first_x: None, name: None, page, chapter });
                     // (in the text's color: a page of links is no text)
-                    let outer = self.link.replace(link);
+                    let outer = self.link.replace(link.clone());
                     self.walk(&e.text, face, size);
                     self.end_para();
                     self.item = None;
@@ -1807,7 +1845,7 @@ impl<'a> Collector<'a> {
                 for (w, label) in works.iter().zip(labels) {
                     let bullet_x = label.as_ref().map_or(0, |l| text_x - space - l.width);
                     let first_x = label.is_none().then_some(0);
-                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), first_x, name: Some(w.anchor.clone()), page: None });
+                    self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), first_x, name: Some(w.anchor.clone()), page: None, chapter: false });
                     self.walk(&w.text, face, size);
                     self.end_para();
                 }
@@ -1835,8 +1873,8 @@ impl<'a> Collector<'a> {
                     return;
                 };
                 let bullet_x = text_x - space - line.width;
-                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), first_x: None, name: None, page: None });
-                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, first_x: None, name: None, page: None });
+                self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), first_x: None, name: None, page: None, chapter: false });
+                let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, first_x: None, name: None, page: None, chapter: false });
                 if matches!(**b, Tree::Empty()) {
                     // the bullet alone
                     self.text("\u{a0}", face, size);
@@ -2532,7 +2570,7 @@ impl Renderer {
                     }
                     p.n += 1;
                 }
-                Block::Heading { level, items, title, name } => {
+                Block::Heading { level, label, items, title, name } => {
                     st.rule_space = false;
 
                     // one blank line before a heading; the document's first
@@ -2562,7 +2600,8 @@ impl Renderer {
                     // lines per line as its own leading (115%) needs
                     let hsize = s.size + hs.size;
                     let step = ((hsize * 115 / 100 + s.leading - 1) / s.leading).max(1);
-                    let lines = breaker.break_paragraph(items, ll, 0, (0, 0));
+                    let mut lines = if label.is_empty() { Vec::new() } else { breaker.break_paragraph(label, ll, 0, (0, 0)) };
+                    lines.extend(breaker.break_paragraph(items, ll, 0, (0, 0)));
                     let rule = i32::from(hs.rule);
                     // the heading only stays if 4 more lines fit (2 on a
                     // page as low as a slide)
@@ -2770,6 +2809,10 @@ impl Renderer {
                         }
                     }
                     let last = lines.len().saturating_sub(1);
+                    // a chapter in the contents stays with its first section
+                    if item.as_ref().is_some_and(|i| i.chapter) && !p.at_top() && !p.fits(p.n + 1, 0) {
+                        p.next_page();
+                    }
                     for (i, l) in lines.into_iter().enumerate() {
                         if !p.fits(p.n, 0) {
                             p.next_page();
@@ -2778,7 +2821,9 @@ impl Renderer {
                         if let Some(number) = page.filter(|_| i == last) {
                             let x = s.left + full - number.width;
                             let from = l.x0 + l.width + s.left;
-                            p.page().extend(self.leader(from, x, y, number));
+                            if item.as_ref().is_some_and(|i| !i.chapter) {
+                                p.page().extend(self.leader(from, x, y, number));
+                            }
                             p.page().push(Mark::Line { y, x, line: number.clone(), color: None });
                         }
                         if let (0, Some(it)) = (i, item) {
@@ -2787,7 +2832,7 @@ impl Renderer {
                             }
                             let x = s.left + inset + it.bullet_x;
                             match &it.bullet {
-                                Bullet::Line(line) => p.page().push(Mark::Line { y, x, line: line.clone(), color: s.marker_color }),
+                                Bullet::Line(line) => p.page().push(Mark::Line { y, x, line: line.clone(), color: s.marker_color.clone().filter(|_| it.page.is_none()) }),
                                 Bullet::Box(done) => {
                                     let side = s.size * 62 / 100;
                                     let right = s.left + inset + it.text_x - s.size / 3;
@@ -4253,8 +4298,12 @@ mod tests {
 
     /// a document as `mato` prepares it, set
     fn prepared(r: &mut Renderer, text: &str) -> Document {
+        prepared_with(r, text, &crate::config::Config::default())
+    }
+
+    fn prepared_with(r: &mut Renderer, text: &str, config: &crate::config::Config) -> Document {
         let mut t = crate::parser::Parser::parse(text).resolve();
-        for p in [&mut crate::process::code_block::new(), &mut crate::process::index::new(), &mut crate::process::anchors::new(), &mut crate::process::figures::new(&crate::config::Config::default()), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
+        for p in [&mut crate::process::code_block::new(), &mut crate::process::numbering::new(config), &mut crate::process::index::new(), &mut crate::process::anchors::new(), &mut crate::process::figures::new(config), &mut crate::process::page_refs::new(false), &mut crate::process::canonicalize::new(true)] {
             t = p.process(t);
         }
         r.typeset(&t)
@@ -4505,6 +4554,28 @@ mod tests {
             assert_eq!(d.pages.len(), 2);
             let page = |p: usize, c: &str| d.pages[p].marks.iter().filter(|m| matches!(m, Mark::Line { line, .. } if line.glyphs.len() == 1 && d.fonts.text_of(&line.glyphs[0].1) == c)).count();
             assert_eq!([page(0, "7"), page(0, "8"), page(1, "7"), page(1, "8")], [2, 0, 0, 2]);
+        }
+    }
+
+    #[test]
+    fn chapters_have_their_numbers_in_the_text_and_in_the_contents() {
+        let Some(mut r) = diary() else { return };
+        let config = crate::config::Config { numbering: crate::config::Numbering::Chapters, lang: "en".into(), ..crate::config::Config::default() };
+        let more: String = (1..30).map(|n| format!("# Other {n}\n\n## Part\n\n")).collect();
+        let text = format!("# Contents\n\n//toc\n\n//pagebreak\n\n# One\n\nSee [section #](#two), [page #](#two), [chapter #](#one).\n\n## Two\n\nText.\n\n{more}# Last {{-}}\n");
+        let d = prepared_with(&mut r, &text, &config);
+        let all: Vec<Vec<String>> = (0..d.pages.len()).map(|p| lines_of(&d, p)).collect();
+        let squeezed: Vec<String> = all.iter().flatten().map(|l| l.replace(|c: char| c.is_whitespace(), "")).collect();
+        let has = |s: &str| squeezed.iter().any(|l| l.to_lowercase() == s);
+        assert!(has("chapter1") && has("one") && has("1.1two"), "{squeezed:?}");
+        assert!(squeezed.iter().any(|l| l.starts_with("Seesection1.1,page") && l.ends_with("chapter1.")), "{squeezed:?}");
+        assert!(!squeezed.iter().any(|l| l.contains("{-}")));
+        // no chapter is the last line of a page of the contents
+        let contents: Vec<_> = all.iter().take_while(|p| !p.iter().any(|l| l.starts_with("See"))).collect();
+        assert!(contents.len() > 1);
+        for page in &contents[..contents.len() - 1] {
+            let last = page.iter().rfind(|l| l.contains("Other") || l.contains("Part")).expect("entries");
+            assert!(last.contains("Part"), "{page:?}");
         }
     }
 

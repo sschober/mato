@@ -300,6 +300,9 @@ article { position: relative; z-index: 0; }
 
 /* the table of contents, its lower levels indented */
 .toc ul { list-style: none; padding-left: 0; }
+.number { margin-right: 0.4em; }
+.number.chapter { display: block; font-size: 0.8em; margin: 0 0 0.3em; }
+.toc.numbered .toc-1 { font-weight: 700; margin-top: 0.6em; }
 .toc a { text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
 .toc-2 { margin-left: 1.5em; } .toc-3 { margin-left: 3em; } .toc-4 { margin-left: 4.5em; }

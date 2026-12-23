@@ -6,6 +6,10 @@ lists the changes that matter to users.
 
 ## 0.18.0
 
+- Chapters and sections can have numbers: `--numbering: chapters` in the style sheet sets
+  “Chapter 1” above a heading, 1.1 before those below it, and counts figures as 1.1; with
+  `sections` it is 1, 1.1. The table of contents has them too, and `[section #](#name)`
+  refers to them. See [the syntax reference](docs/syntax.md#numbered-chapters-and-sections).
 - Justified text is more even: a line may be set a little tighter, and its letters give
   up to two percent before its spaces do. A novel has a quarter as many wide
   lines and half as many hyphens. Paragraphs can break in other places than before.

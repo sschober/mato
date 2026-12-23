@@ -7,4 +7,5 @@ pub mod figures;
 pub mod identity;
 pub mod image_converter;
 pub mod index;
+pub mod numbering;
 pub mod page_refs;

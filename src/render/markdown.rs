@@ -551,7 +551,7 @@ impl Render for Renderer {
             Tree::Strike(b) => format!("~~{}~~", self.render(*b)),
             // (the parser wraps every table in its source)
             // (written as they are, in a Source)
-            Tree::Table(_) | Tree::Cite(..) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Index(_) | Tree::IndexMark(..) | Tree::Place(_) | Tree::Figure(_) | Tree::PageNumber(_) => String::new(),
+            Tree::Table(_) | Tree::Cite(..) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Index(_) | Tree::IndexMark(..) | Tree::Place(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::HeadingNumber(..) => String::new(),
             Tree::Source(_, raw) => {
                 let ends = raw.len() - raw.trim_end_matches('\n').len();
                 self.breaks = ends.min(2) as u8;

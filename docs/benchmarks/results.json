@@ -66,19 +66,19 @@
   },
   "thesis": {
    "mato": {
-    "median": 0.5308,
-    "min": 0.5233,
-    "max": 0.5384
+    "median": 0.5319,
+    "min": 0.5266,
+    "max": 0.5346
    },
    "pdflatex": {
-    "median": 4.0486,
-    "min": 4.0364,
-    "max": 4.0588
+    "median": 4.0693,
+    "min": 4.042,
+    "max": 4.0834
    },
    "latex": {
-    "median": 15.9466,
-    "min": 15.8646,
-    "max": 16.0285
+    "median": 15.9046,
+    "min": 15.8762,
+    "max": 15.933
    }
   }
  },
@@ -264,8 +264,8 @@
  },
  "thesis": {
   "mato": {
-   "pages": 81,
-   "bytes": 7277220
+   "pages": 82,
+   "bytes": 7285835
   },
   "pdflatex": {
    "pages": 88,

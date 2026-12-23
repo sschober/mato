@@ -96,6 +96,7 @@ impl Job {
         result.warnings = setup.warnings;
         config.lang = setup.lang;
         config.citations = setup.citations;
+        config.numbering = setup.numbering;
         let style = setup.style;
         let mut typesetter = typeset::new(style)?;
         typesetter.typo = self.typo;
@@ -152,6 +153,7 @@ impl Job {
             config.lang = setup.lang;
             config.german_quotes = setup.style.german_quotes;
             config.citations = setup.citations;
+            config.numbering = setup.numbering;
             config.skip_preamble = self.no_style;
             config.justif = self.justif;
             if !self.styles.is_empty() {

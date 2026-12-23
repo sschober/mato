@@ -17,6 +17,7 @@ pub struct Config {
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
     pub citations: Citations,
+    pub numbering: Numbering,
     /// a web page loads the Justif script from a public server
     pub justif: bool,
 }
@@ -33,6 +34,17 @@ pub enum Citations {
     Footnotes,
     /// in a note in the right margin
     MarginNotes,
+}
+
+/// numbers for the headings, `--numbering` in a style sheet
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Numbering {
+    #[default]
+    None,
+    /// "Chapter 1" above a heading, 1.1 below it; "Figure 1.1"
+    Chapters,
+    /// 1, 1.1
+    Sections,
 }
 
 impl Citations {
@@ -54,6 +66,7 @@ impl Config {
             skip_preamble: false,
             css: None,
             citations: Citations::AuthorYear,
+            numbering: Numbering::None,
             justif: false,
         }
     }

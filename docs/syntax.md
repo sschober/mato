@@ -279,6 +279,35 @@ names the heading already. The word therefore belongs inside the link. `#3` and
 The numbers are those at the foot of the page: they count from the first page
 of the PDF, with a title page if there is one.
 
+### Numbered chapters and sections
+
+With `--numbering` in the [style sheet](style.md) the headings get numbers:
+
+```css
+:root { --numbering: chapters; }
+h1    { break-before: page; }
+```
+
+| | `#` | `##` | `###` | figures and tables |
+|---|---|---|---|---|
+| `chapters` | “Chapter 1” on a line above | 1.1 | 1.1.1 | Figure 1.1, again from 1 in each chapter |
+| `sections` | 1 | 1.1 | 1.1.1 | Figure 1 |
+
+`--lang: de` says “Kapitel 1”. The numbers also stand in the table of contents,
+where the chapters are bold, and in the PDF's bookmarks. If a document has no
+`#`, its `##` count as the highest level.
+
+```
+# Preface {-}
+
+See [chapter #](#fonts) and [section #](#kerning).
+```
+
+A `{-}` behind a heading leaves it without a number, and with it the headings
+below it. A heading right above `//toc`, `//index` or `//bibliography` never has
+one. In a link to a heading, `#` is the heading's number; after the word for a page
+(page, p., Seite, S.) it stays the page. A heading without a number has only its page.
+
 ### Numbered figures and tables
 
 ```

@@ -2,7 +2,7 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Parser};
-use crate::process::{anchors, bibliography, figures, index, page_refs};
+use crate::process::{anchors, bibliography, figures, index, numbering, page_refs};
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
@@ -115,7 +115,7 @@ impl Walk {
     fn walk(&mut self, t: &Tree, in_mark: bool) {
         match t {
             Tree::Heading(b, _, name) => {
-                self.headings.push((name.clone(), anchors::plain(b)));
+                self.headings.push((name.clone(), numbering::plain_heading(b)));
                 self.walk(b, in_mark);
             }
             Tree::DocRef(target, b) => {

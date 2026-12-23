@@ -26,7 +26,7 @@ bronze palace river garden flowers fruit weapon matches forest hill valley ruins
 well shaft Weena Morlocks Eloi Psychologist Editor humanity civilisation intelligence danger silence""".split()
 
 STYLE = """/* the thesis' page: thesis.py tells LaTeX the same */
-:root { --lang: en; }
+:root { --lang: en; --numbering: chapters; }
 @page { size: A4; margin: 85pt 72pt 85pt 80pt; }
 body { font: 11pt/13.6pt Alegreya; }
 p { text-indent: 17pt; }
@@ -135,7 +135,6 @@ def write(doc, tex, rows):
     out, chapters, sections = [], 0, 0
     for d in doc:
         if d[0] in ("chapter", "section"):
-            # (mato does not number headings: LaTeX does it for nothing here)
             out.append((f"\\{d[0]}{{{plain(d[1], 1)}}}" if tex else ("# " if d[0] == "chapter" else "## ") + d[1]))
             continue
         text, after = plain(d[1], tex), []

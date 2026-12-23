@@ -95,6 +95,9 @@ pub enum Tree {
     Bibliography(Vec<Reference>),
     /// in a link, the number of the page the heading with this name is on
     PageNumber(String),
+    /// in front of a heading's text: its number, "2.1", and what stands
+    /// above a chapter's, "Chapter 2" (see `process::numbering`)
+    HeadingNumber(String, String),
     /// a picture, a table or a diagram with a caption or a number
     Figure(Box<Figure>),
     /// the table of contents, for `//toc`
@@ -119,7 +122,8 @@ pub struct Figure {
     pub caption: Tree,
     /// what links lead to; "": it has no number either
     pub name: String,
-    pub number: u32,
+    /// "1", or "2.1" in a chapter
+    pub number: String,
     /// "Figure 1"
     pub label: String,
 }
@@ -131,6 +135,8 @@ pub struct TocEntry {
     /// from 0
     pub level: u8,
     pub text: Tree,
+    /// "" without one
+    pub number: String,
 }
 
 /// a term in the index
@@ -464,7 +470,7 @@ impl fmt::Display for Tree {
             Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
-            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Index(_) | Tree::Place(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
+            Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Index(_) | Tree::Place(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::HeadingNumber(..) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),
         }
     }
 }
