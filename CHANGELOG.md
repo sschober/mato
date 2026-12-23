@@ -15,6 +15,8 @@ lists the changes that matter to users.
   nor does a line of text over the caption of a picture that fills a page.
 - The PDF of a long text is half as big: the letters of a line are placed relative to each
   other, not one by one.
+- A chapter mark (`>>(1)`) above a heading that begins a new page stands on that page, no
+  longer on the one before.
 
 ## 0.17.0
 

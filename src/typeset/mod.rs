@@ -766,6 +766,12 @@ fn literal_chars(s: &str) -> Vec<InChar> {
     out
 }
 
+/// a chapter mark in front of a heading that begins a new page
+fn marks_new_page(s: &PageStyle, blocks: &[Block]) -> bool {
+    let next = blocks.iter().find(|b| !matches!(b, Block::Space | Block::Blank | Block::ChapterMark { .. }));
+    matches!(blocks.first(), Some(Block::ChapterMark { .. })) && matches!(next, Some(Block::Heading { level, .. }) if s.headings[(*level as usize).min(2)].new_page)
+}
+
 /// plain text of a subtree (for chapter marks)
 fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
     match t {
@@ -2494,6 +2500,8 @@ impl Renderer {
                 }
                 // (not at the top of a column)
                 Block::Blank if p.cols.is_some() && (p.at_top() || !p.fits(p.n, 0)) => {}
+                // (nor between a chapter mark and the heading of its page)
+                Block::Blank if blocks[..bi].iter().rposition(|b| !matches!(b, Block::Space | Block::Blank)).is_some_and(|m| marks_new_page(s, &blocks[m..])) => {}
                 Block::Blank => {
                     st.rule_space |= st.prev_rule;
                     // a list right below a heading starts on the next
@@ -2920,6 +2928,15 @@ impl Renderer {
                     }
                 }
                 Block::ChapterMark { text, color } => {
+                    // it goes to the new page with its heading
+                    if marks_new_page(s, &blocks[bi..]) {
+                        if st.first_block {
+                            (p.n, p.top_n) = (0, 0);
+                        }
+                        while !p.at_page_top() {
+                            p.page_break();
+                        }
+                    }
                     // large in the right margin, plus a 500pt light grey
                     // watermark 15cm further down
                     let col = color.as_deref().and_then(|c| s.color(c));
@@ -4477,6 +4494,18 @@ mod tests {
         let plain = "# Vom Stoff\n\nEine Schifffahrt \u{201e}auf\u{201c} dem Fluss, die so lange dauert, dass die Zeile dafür nicht ausreicht. AVA. Ja\n\nUnd Ende\n";
         let marked = "# Vom #(Stoff)\n\n#(= a)Eine #(Schifffahrt) \u{201e}#(auf)\u{201c} dem #(Fluss), die so #(= b) lange dauert, dass die Zeile da#(= c)für nicht ausreicht. AV#(= d)A. Ja#(= e)\n\nUnd #(Ende)\n\n//pagebreak\n\n//index\n";
         assert_eq!(lines(plain), lines(marked));
+    }
+
+    #[test]
+    fn a_chapter_mark_goes_to_the_page_of_its_heading() {
+        let Some(mut r) = diary() else { return };
+        r.style.headings[0].new_page = true;
+        for between in ["\n", "\n\n"] {
+            let d = prepared(&mut r, &format!(">>(7){between}# One\n\nText.\n\n>>(8){between}# Two\n\nText.\n"));
+            assert_eq!(d.pages.len(), 2);
+            let page = |p: usize, c: &str| d.pages[p].marks.iter().filter(|m| matches!(m, Mark::Line { line, .. } if line.glyphs.len() == 1 && d.fonts.text_of(&line.glyphs[0].1) == c)).count();
+            assert_eq!([page(0, "7"), page(0, "8"), page(1, "7"), page(1, "8")], [2, 0, 0, 2]);
+        }
     }
 
     #[test]
