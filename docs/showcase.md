@@ -84,7 +84,7 @@ letters. Headings and `code 1234` are left as they are and show the
 font's default figures, which in Alegreya are old-style too.
 ```
 
-<img src="../assets/showcase/05-figures.png" alt="Old-style figures, set by mato" width="398">
+<img src="../assets/showcase/05-figures.png" alt="Old-style figures, set by mato" width="399">
 
 ## Footnotes
 
@@ -97,7 +97,7 @@ contain markup and parentheses of its own^(See _The Elements
 of Typographic Style_ (4th edition), p. 68.).
 ```
 
-<img src="../assets/showcase/06-footnotes.png" alt="Footnotes, set by mato" width="398">
+<img src="../assets/showcase/06-footnotes.png" alt="Footnotes, set by mato" width="397">
 
 ## Margin notes
 
@@ -131,7 +131,7 @@ and says nothing much, just to fill the third line and a little
 more.
 ```
 
-<img src="../assets/showcase/08-drop-caps.png" alt="Drop caps, set by mato" width="398">
+<img src="../assets/showcase/08-drop-caps.png" alt="Drop caps, set by mato" width="399">
 
 ## Chapter marks
 
@@ -328,7 +328,7 @@ diagrams are drawn by a program of their own [see @pikchr].
 //bibliography
 ```
 
-<img src="../assets/showcase/19-citations.png" alt="Citations and bibliography, set by mato" width="400">
+<img src="../assets/showcase/19-citations.png" alt="Citations and bibliography, set by mato" width="399">
 
 ## Sources in notes
 
