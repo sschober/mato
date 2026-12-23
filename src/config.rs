@@ -18,6 +18,10 @@ pub struct Config {
     pub css: Option<String>,
     pub citations: Citations,
     pub numbering: Numbering,
+    /// code in colors, unless a style sheet says `--code-colors: none`
+    pub code_colors: bool,
+    /// a web page's colors for code on a ground the style sheet gives it
+    pub code_css: String,
     /// a web page loads the Justif script from a public server
     pub justif: bool,
 }
@@ -67,6 +71,8 @@ impl Config {
             css: None,
             citations: Citations::AuthorYear,
             numbering: Numbering::None,
+            code_colors: true,
+            code_css: String::new(),
             justif: false,
         }
     }

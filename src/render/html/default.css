@@ -16,6 +16,7 @@
   --bg: #fff;
   --link: #1a5490;
   --rule: #ccc;
+  --code-keyword: #9B2C4A; --code-string: #4F7012; --code-comment: #707070; --code-number: #0F6A8F; --code-added: #35701F; --code-removed: #A32A2A; --code-marked: #FFF0BF;
   /* Without this, native browser chrome (scrollbars foremost) renders in
      its light default regardless of --bg -- there's nothing here telling
      it the page might be dark. Matters most for the data-theme overrides
@@ -30,6 +31,7 @@
     --bg: #1a1a1a;
     --link: #7fb4e8;
     --rule: #444;
+    --code-keyword: #F08CA6; --code-string: #A9CC6A; --code-comment: #9AA0A8; --code-number: #7CC4E0; --code-added: #8FD08F; --code-removed: #F29A9A; --code-marked: #4A4526;
     color-scheme: dark;
   }
 }
@@ -48,6 +50,7 @@
   --bg: #1a1a1a;
   --link: #7fb4e8;
   --rule: #444;
+  --code-keyword: #F08CA6; --code-string: #A9CC6A; --code-comment: #9AA0A8; --code-number: #7CC4E0; --code-added: #8FD08F; --code-removed: #F29A9A; --code-marked: #4A4526;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -56,6 +59,7 @@
   --bg: #fff;
   --link: #1a5490;
   --rule: #ccc;
+  --code-keyword: #9B2C4A; --code-string: #4F7012; --code-comment: #707070; --code-number: #0F6A8F; --code-added: #35701F; --code-removed: #A32A2A; --code-marked: #FFF0BF;
   color-scheme: light;
 }
 
@@ -116,6 +120,15 @@ pre {
   padding: 0.8em 1em; border-radius: 6px; overflow-x: auto; margin: 1em 0;
 }
 pre code { background: none; padding: 0; }
+pre .keyword { color: var(--code-keyword); }
+pre .string { color: var(--code-string); }
+pre .comment { color: var(--code-comment); }
+pre .number { color: var(--code-number); }
+pre .added { color: var(--code-added); }
+pre .removed { color: var(--code-removed); }
+/* lines that stand out, from edge to edge */
+pre .marked { display: block; margin: 0 -1em; padding: 0 1em; background: var(--code-marked); }
+pre code:has(.marked) { display: inline-block; min-width: 100%; line-height: 1lh; }
 
 a { color: var(--link); }
 
@@ -300,7 +313,7 @@ article { position: relative; z-index: 0; }
 
 /* the table of contents, its lower levels indented */
 .toc ul { list-style: none; padding-left: 0; }
-.number { margin-right: 0.4em; }
+:where(:not(pre *)).number { margin-right: 0.4em; }
 .number.chapter { display: block; font-size: 0.8em; margin: 0 0 0.3em; }
 .toc.numbered .toc-1 { font-weight: 700; margin-top: 0.6em; }
 .toc a { text-decoration: none; }

@@ -6,6 +6,10 @@ lists the changes that matter to users.
 
 ## Unreleased
 
+- Code in colors, in the PDF and on web pages: when a code block names its language, keywords, strings, comments and numbers have
+  colors of their own. Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell, SQL, JSON, YAML, TOML, HTML, XML, CSS and diffs.
+  Style sheets set them with `pre .keyword { color: … }` and the like, or turn them off with `--code-colors: none`.
+- Lines of code can stand out: ```` ```rust {2,5-7} ```` puts a colored ground behind them.
 - `mato fonts` lists the font families, by the names a style sheet uses, with their faces, and
   says which others mato knows. `mato fonts list` and `mato styles list` do the same as without `list`.
 - `mato man doc.md` writes a document as a man page. `mato man install` installs a page about mato and one

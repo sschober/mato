@@ -10,9 +10,12 @@ the files they show; nothing in it refers to a place outside.
 """
 import html
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent
@@ -106,6 +109,20 @@ FOOT = """<footer class="end">
 
 # ---- a small Markdown reader, enough for docs/syntax.md ----
 
+def in_colors(info, lines):
+    """a code block as mato colors it"""
+    text = "\n".join(lines)
+    fence = "`" * 9
+    with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
+        f.write(f"{fence}{info}\n{text}\n{fence}\n")
+        f.flush()
+        mato = os.environ.get("mato") or DOCS.parent / "target" / "release" / "mato"
+        page = subprocess.run([mato, "html", "--no-style", f.name], capture_output=True, text=True, check=True).stdout
+    code = re.search(r"<pre>.*</pre>", page, re.S)[0]
+    assert html.unescape(re.sub(r"<[^>]+>", "", code)).strip("\n") == text.strip("\n"), text
+    return code
+
+
 def inline(text):
     codes = []
 
@@ -144,7 +161,7 @@ def markdown(md):
             while i < len(lines) and lines[i].rstrip() != end:
                 block.append(lines[i])
                 i += 1
-            out.append(f"<pre><code>{html.escape(chr(10).join(block))}</code></pre>")
+            out.append(in_colors(line.strip("`"), block))
             i += 1
             continue
         h = re.match(r"^(#{1,4}) (.*)", line)

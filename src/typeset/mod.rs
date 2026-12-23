@@ -11,6 +11,7 @@ pub mod preamble;
 
 use std::rc::Rc;
 
+use crate::highlight;
 use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
 use hyph::Hyphenator;
@@ -74,6 +75,9 @@ pub struct PageStyle {
     /// behind and of the text of code blocks
     pub code_background: Option<(u16, u16, u16)>,
     pub code_color: Option<(u16, u16, u16)>,
+    /// of keywords, strings …, as in `highlight::Kind`, and behind lines that stand out
+    pub code_colors: [Option<(u16, u16, u16)>; crate::highlight::KINDS],
+    pub code_marked: Option<(u16, u16, u16)>,
     /// how wide diagrams and images without a size are set (None: a diagram
     /// at Pikchr's scale, an image 100 points square) ...
     pub image_width: Option<i32>,
@@ -276,6 +280,8 @@ impl PageStyle {
             marker_color: None,
             code_background: None,
             code_color: None,
+            code_colors: highlight::LIGHT.map(crate::css::color),
+            code_marked: crate::css::color(highlight::MARKED[0]),
             image_width: None,
             image_height: None,
             columns: 1,
@@ -397,7 +403,8 @@ enum Block {
     ChapterMark { text: Vec<InChar>, color: Option<String> },
     /// a code block, one output line per source line
     /// `inset`: where the text of the list item it is in starts
-    Code { lines: Vec<Line>, inset: i32 },
+    /// `marked`: which of them stand out
+    Code { lines: Vec<Line>, marked: Vec<bool>, inset: i32 },
     /// an image, centered, with its label below
     Image(Image),
     /// `caption`: above it, like an image's; `name`: a place links lead to
@@ -1650,7 +1657,6 @@ impl<'a> Collector<'a> {
             }
             Tree::CodeBlock(kind, body) => {
                 self.end_para();
-                let _ = kind;
                 // an empty paragraph followed by another block is a blank
                 // line
                 if was_para_break {
@@ -1666,9 +1672,27 @@ impl<'a> Collector<'a> {
                 // left)
                 let room = self.measure - inset - if s.code_background.is_some() { s.leading } else { s.para_indent };
                 let mut warnings = Vec::new();
-                let lines = lines.into_iter().flat_map(|l| self.r.code_lines(l, st, room, &mut warnings)).collect();
+                let mut info = String::new();
+                code_text(kind, &mut info);
+                let mut colors = highlight::marks(highlight::language(&info), &src).into_iter().map(|(r, k)| (r, s.code_colors[k as usize])).peekable();
+                let stand_out = highlight::lines(&info);
+                let (mut set, mut marked) = (Vec::new(), Vec::new());
+                let mut at = 0;
+                for (i, l) in lines.into_iter().enumerate() {
+                    let mut of = Vec::new();
+                    if colors.peek().is_some() {
+                        for (n, _) in l.char_indices() {
+                            while colors.next_if(|(r, _)| r.end <= at + n).is_some() {}
+                            of.push(colors.peek().filter(|(r, _)| r.start <= at + n).and_then(|(_, c)| *c));
+                        }
+                    }
+                    at += l.len() + 1;
+                    set.extend(self.r.code_lines(l, &of, st, room, &mut warnings));
+                    marked.resize(set.len(), stand_out.iter().any(|r| r.contains(&(i + 1))));
+                }
+                let lines = set;
                 self.warnings.extend(warnings);
-                self.blocks.push(Block::Code { lines, inset });
+                self.blocks.push(Block::Code { lines, marked, inset });
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -2942,7 +2966,7 @@ impl Renderer {
                         p.n += 1;
                     }
                 }
-                Block::Code { lines, inset } => {
+                Block::Code { lines, marked, inset } => {
                     // its lines run on the grid, with one blank line above
                     // and one below; a block that does not fit goes on
                     // across the page break
@@ -2959,6 +2983,13 @@ impl Renderer {
                         let path = Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() }));
                         Some(Mark::Image { y: y - s.leading * 5 / 6, x: left, w: ll, h: k * s.leading, path })
                     };
+                    // ... and the band behind lines that stand out
+                    let band = |y: i32, k: i32| {
+                        let (x, w) = if s.code_background.is_some() { (left, ll) } else { (left + s.para_indent - s.leading / 2, ll - s.para_indent + s.leading / 2) };
+                        let shape = Shape::rect(0, 0, w, k * s.leading, s.code_marked?);
+                        let path = Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() }));
+                        Some(Mark::Image { y: y - s.leading * 5 / 6, x, w, h: k * s.leading, path })
+                    };
                     if s.code_background.is_some() {
                         x = left + s.leading / 2;
                     }
@@ -2967,13 +2998,21 @@ impl Renderer {
                     if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
                         let first = s.grid(p.n);
                         p.page().extend(field(first, k));
+                        let mut from = 0;
+                        for run in marked.chunk_by(|a, b| a == b) {
+                            if run[0] {
+                                let y = s.grid(p.n + from);
+                                p.page().extend(band(y, run.len() as i32));
+                            }
+                            from += run.len() as i32;
+                        }
                         for (i, l) in lines.iter().enumerate() {
                             let y = s.grid(p.n + i as i32);
                             p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                         }
                         p.n += k + 1;
                     } else {
-                        for l in lines {
+                        for (l, stands_out) in lines.iter().zip(marked) {
                             // an empty line at a page break is dropped
                             if l.glyphs.is_empty() && (!p.fits(p.n, 0) || p.at_top()) {
                                 if !p.fits(p.n, 0) {
@@ -2986,6 +3025,9 @@ impl Renderer {
                             }
                             let y = s.grid(p.n);
                             p.page().extend(field(y, 1));
+                            if *stands_out {
+                                p.page().extend(band(y, 1));
+                            }
                             p.page().push(Mark::Line { y, x, line: l.clone(), color: s.code_color });
                             p.n += 1;
                         }
@@ -3167,11 +3209,12 @@ impl Renderer {
     }
 
     /// one line of a code block, set as it is: every space a word space
-    /// of the code font, `'` and `"` straight
-    fn code_line(&self, src: &str, st: Style, warnings: &mut Vec<String>) -> Line {
+    /// of the code font, `'` and `"` straight; `colors`: of each character
+    fn code_line(&self, src: &str, colors: &[Option<Rgb>], st: Style, warnings: &mut Vec<String>) -> Line {
         let mut b = ParaBuilder::new(&self.fonts, None);
         let sw = self.fonts.space_width(st);
-        for c in src.chars() {
+        for (i, c) in src.chars().enumerate() {
+            b.color = colors.get(i).copied().flatten();
             match c {
                 ' ' => b.push_items(vec![Item::Kern(sw)]),
                 '\t' => b.push_items(vec![Item::Kern(8 * sw)]),
@@ -3206,20 +3249,20 @@ impl Renderer {
     /// `room`: broken after a space, else after a sign, else anywhere. The
     /// lines after the first are indented a little more and start with a
     /// grey arrow, which is not part of the text when it is copied.
-    fn code_lines(&self, src: &str, st: Style, room: i32, warnings: &mut Vec<String>) -> Vec<Line> {
-        let whole = |s: &[char], w: &mut Vec<String>| self.code_line(&s.iter().collect::<String>(), st, w);
+    fn code_lines(&self, src: &str, colors: &[Option<Rgb>], st: Style, room: i32, warnings: &mut Vec<String>) -> Vec<Line> {
+        let whole = |s: &[char], colors: &[Option<Rgb>], w: &mut Vec<String>| self.code_line(&s.iter().collect::<String>(), colors, st, w);
         let sw = self.fonts.space_width(st).max(1);
         let chars: Vec<char> = src.trim_end().chars().collect();
         // (a glyph is rarely narrower than half a space: a short line is
         // set once only)
-        let first = self.code_line(src, st, warnings);
+        let first = self.code_line(src, colors, st, warnings);
         if first.x0 + first.width <= room || first.glyphs.is_empty() {
             return vec![first];
         }
         // the end of a line that starts at `from` and has room `w`
         let fits = |from: usize, w: i32| {
             let ok = |n: usize| {
-                let l = whole(&chars[from..from + n], &mut Vec::new());
+                let l = whole(&chars[from..from + n], &[], &mut Vec::new());
                 l.x0 + l.width <= w
             };
             let left = chars.len() - from;
@@ -3251,9 +3294,9 @@ impl Renderer {
         while at < chars.len() {
             let start = if at == 0 { 0 } else { indent + 2 * sw };
             let end = fits(at, room - start);
-            let mut line = whole(&chars[at..end], &mut Vec::new());
+            let mut line = whole(&chars[at..end], colors.get(at..).unwrap_or(&[]), &mut Vec::new());
             if at > 0 {
-                let arrow = whole(&['\u{21AA}'], &mut Vec::new());
+                let arrow = whole(&['\u{21AA}'], &[], &mut Vec::new());
                 let from = 2 * sw + line.x0;
                 for (x, _) in &mut line.glyphs {
                     *x += from;

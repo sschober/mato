@@ -66,6 +66,8 @@ the last declaration wins.
 | `a` | `color` |
 | `img` | `width` and `max-height` of diagrams and of images without a size of their own |
 | `pre` | `background` and `color` of code blocks |
+| `pre .keyword` `.string` `.comment` `.number` `.added` `.removed` | `color` of these parts of code, see [below](#code-in-colors) |
+| `pre .marked` | `background` of the lines of code that stand out |
 | `li::marker` | `color` of a list's bullets |
 | `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size`, `width`, `color`, `background` |
 | `.section-page` | the same for a page with nothing but a heading, where headings start new pages |
@@ -165,6 +167,29 @@ h1     { column-span: all; }
 - `.index` is the [index](syntax.md#index), which has columns of its own.
 
 To set only a part of a text in columns, use [`//columns`](syntax.md#columns) in the document.
+
+## Code in colors
+
+Code whose [language is given](syntax.md#code-in-colors) has colors without any style sheet. On a dark ground mato takes lighter
+ones by itself. To choose your own, name the part of the code:
+
+```css
+pre .keyword { color: #7A3E9D; }
+pre .string  { color: #448C27; }
+pre .comment { color: #777777; }
+pre .number  { color: #0F6A8F; }
+pre .marked  { background: #E4F0FA; }
+```
+
+- `.added` and `.removed` are the lines of a `diff`.
+- `.marked` is the ground behind [lines that stand out](syntax.md#lines-that-stand-out).
+- `color: inherit` gives a part the color of the rest of the code.
+
+One line turns all these colors off, for example for a black and white print:
+
+```css
+:root { --code-colors: none; }
+```
 
 ## Slides
 

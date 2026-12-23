@@ -14,6 +14,8 @@
 //! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom`, `break-before`, `column-span` |
 //! | `code` | `font-family`, `font-size` |
 //! | `pre` | `background`, `color` |
+//! | `pre .keyword` `.string` `.comment` `.number` `.added` `.removed` | `color` |
+//! | `pre .marked` | `background` (lines of code that stand out) |
 //! | `li::marker` | `color` |
 //! | `a` | `color` |
 //! | `img` | `width`, `max-height` (images without a size, and diagrams) |
@@ -33,6 +35,7 @@ use crate::config::{Citations, Numbering};
 use std::path::{Path, PathBuf};
 
 use crate::font::Font;
+use crate::highlight::{KINDS, NAMES};
 use crate::typeset::{Background, Content, Face, MarginBox, Offset, PageStyle, TitlePage, PT};
 
 /// basic units per inch
@@ -41,6 +44,9 @@ const INCH: f64 = 72_000.0;
 const DEFAULT: &str = include_str!("../styles/default.css");
 
 type Rgb = (u16, u16, u16);
+
+/// of code: what has a color, and the lines that stand out
+const PARTS: usize = KINDS + 1;
 
 /// the margin boxes mato knows, `top` first, left to right
 const BOXES: [&str; 6] = ["@top-left", "@top-center", "@top-right", "@bottom-left", "@bottom-center", "@bottom-right"];
@@ -56,6 +62,8 @@ pub struct Setup {
     pub citations: Citations,
     /// `--numbering`
     pub numbering: Numbering,
+    /// `--code-colors` is not `none`
+    pub code_colors: bool,
     pub warnings: Vec<String>,
 }
 
@@ -290,7 +298,7 @@ impl Reader {
     }
 
     fn block(&mut self, sheet: &Sheet, head: &str, body: &str, line: usize, at: &str) {
-        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | "pre" | "li::marker" | ".title-page" | ".section-page" | ".note" | ".index") || BOXES.contains(s);
+        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | "pre" | "li::marker" | ".title-page" | ".section-page" | ".note" | ".index") || BOXES.contains(s) || code_part(s).is_some();
         let selectors: Vec<&str> = split_outside(head, &[',']);
         for s in selectors.iter().filter(|s| !known(s)) {
             self.warnings.push(format!("{at}: '{s}' means nothing in the PDF (for the web alone: @media screen {{ … }})"));
@@ -382,7 +390,36 @@ fn length(s: &str, rel: Rel) -> Option<i32> {
 }
 
 /// `#rgb`, `#rrggbb`, `rgb(…)`, or one of a few names
-fn color(s: &str) -> Option<Rgb> {
+/// `pre .keyword` and the like: which part of the code; the last are the lines that stand out
+fn code_part(selector: &str) -> Option<usize> {
+    let mut words = selector.split_whitespace();
+    if words.next() != Some("pre") {
+        return None;
+    }
+    let part = words.next().and_then(|w| if w == "code" { words.next() } else { Some(w) })?.strip_prefix('.')?;
+    if words.next().is_some() {
+        return None;
+    }
+    if part == "marked" { Some(KINDS) } else { NAMES.iter().position(|n| *n == part) }
+}
+
+/// mato's own colors for code, by the ground it is on
+pub(crate) fn set_code_colors(st: &mut PageStyle) {
+    let dark = dark_code(st);
+    st.code_colors = if dark { crate::highlight::DARK } else { crate::highlight::LIGHT }.map(color);
+    st.code_marked = color(crate::highlight::MARKED[usize::from(dark)]);
+}
+
+/// is code light on dark?
+pub(crate) fn dark_code(st: &PageStyle) -> bool {
+    let light = |c: Rgb| 3 * u32::from(c.0) + 6 * u32::from(c.1) + u32::from(c.2) > 5 * 65_535;
+    match (st.code_background, st.code_color.or(st.text_color)) {
+        (Some(ground), _) => !light(ground),
+        (None, text) => text.is_some_and(light),
+    }
+}
+
+pub(crate) fn color(s: &str) -> Option<Rgb> {
     let s = s.trim();
     if let Some(h) = s.strip_prefix('#') {
         if !h.is_ascii() {
@@ -743,6 +780,16 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
             v => warnings.push(format!("--numbering: chapters, sections or none, not '{v}'")),
         }
     }
+    let mut code_colors = true;
+    if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--code-colors") {
+        match unquote(v) {
+            "none" => code_colors = false,
+            "auto" => {}
+            v => warnings.push(format!("--code-colors: auto or none, not '{v}'")),
+        }
+    }
+    // Some(None): as the rest of the code
+    let mut parts: [Option<Option<Rgb>>; PARTS] = [None; PARTS];
     st.hyphenation_file = Some(format!("hyphen.{language}"));
     st.german_quotes = language == "den";
 
@@ -962,6 +1009,16 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
             }
             ("body", "color") => color(v).map(|c| st.text_color = Some(c)).is_some(),
             ("li::marker", "color") => color(v).map(|c| st.marker_color = Some(c)).is_some(),
+            (part, "color") if code_part(part).is_some_and(|i| i < KINDS) => {
+                let c = if matches!(v, "inherit" | "currentcolor") { Some(None) } else { color(v).map(Some) };
+                parts[code_part(part).unwrap_or(0)] = c;
+                c.is_some()
+            }
+            (part, "background" | "background-color") if code_part(part) == Some(KINDS) => {
+                let c = if matches!(v, "none" | "transparent") { Some(None) } else { color(v).map(Some) };
+                parts[KINDS] = c;
+                c.is_some()
+            }
             ("pre", "color") => color(v).map(|c| st.code_color = Some(c)).is_some(),
             ("pre", "background" | "background-color") => match v {
                 "none" | "transparent" => {
@@ -1010,9 +1067,14 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     }
     let [title, section] = lone.map(|(show, look)| show.then_some(look));
     (st.title_page, st.section_page) = (title, section);
+    set_code_colors(&mut st);
+    for (c, part) in st.code_colors.iter_mut().zip(parts) {
+        *c = part.unwrap_or(*c).filter(|_| code_colors);
+    }
+    st.code_marked = parts[KINDS].unwrap_or(st.code_marked);
     st.code_font = face_name(&code.0, code.1);
     st.note_font = face_name(&note.0, note.1);
-    Ok(Setup { style: st, line_height, lang: language.into(), citations, numbering, warnings })
+    Ok(Setup { style: st, line_height, lang: language.into(), citations, numbering, code_colors, warnings })
 }
 
 /// how many columns: `2`, or `auto` for one
@@ -1368,6 +1430,26 @@ mod tests {
     }
 
     /// each name that `mato fonts` prints leads back to the font it stands for
+    #[test]
+    fn colors_of_code() {
+        let read = |css: &str| super::read(&[Sheet::text("t", css)], None).unwrap();
+        let of = |css: &str| {
+            let s = read(css);
+            assert!(s.warnings.is_empty(), "{css}: {:?}", s.warnings);
+            s.style
+        };
+        let rgb = |c: &str| super::color(c);
+        let (light, dark) = (crate::highlight::LIGHT, crate::highlight::DARK);
+        assert_eq!(of("").code_colors[0], rgb(light[0]));
+        assert_eq!(of("pre { background: #222; }").code_colors[0], rgb(dark[0]));
+        assert_eq!(of("@media print { body { color: white; } }").code_colors[1], rgb(dark[1]));
+        let own = of("pre .keyword, pre  code .string { color: #123456; } pre .comment { color: inherit; } pre .marked { background: none; }");
+        assert_eq!(own.code_colors[..4], [rgb("#123456"), rgb("#123456"), None, rgb(light[3])]);
+        assert_eq!(own.code_marked, None);
+        assert!(of(":root { --code-colors: none; }").code_colors.iter().all(Option::is_none));
+        assert_eq!(read(":root { --code-colors: blue; } pre .type { color: red; } pre .keyword { color: 7; }").warnings.len(), 3);
+    }
+
     #[test]
     fn listed_names_work_in_a_style_sheet() {
         for i in installed_families() {

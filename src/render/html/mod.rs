@@ -8,6 +8,7 @@
 //! CSS: HTML has no page margin to place a note in.
 use std::fmt::Write as _;
 
+use crate::highlight;
 use crate::config::Config;
 use crate::syntax::Align;
 use crate::{css, escapes, locate, Render, Tree};
@@ -232,6 +233,43 @@ fn in_address(url: &str) -> String {
 
 /// escapes text for safe placement in HTML text content (not attributes --
 /// callers embedding into an attribute value additionally need to escape `"`).
+/// code with its parts and the lines that stand out in elements of their own,
+/// each within its line
+fn colored(src: &str, marks: &[(std::ops::Range<usize>, highlight::Kind)], stand_out: &[std::ops::RangeInclusive<usize>]) -> String {
+    let mut out = String::with_capacity(2 * src.len());
+    let mut marks = marks.iter().peekable();
+    let mut at = 0;
+    for (i, line) in src.split_inclusive('\n').enumerate() {
+        let marked = stand_out.iter().any(|r| r.contains(&(i + 1)));
+        if marked {
+            out.push_str("<span class=\"marked\">");
+        }
+        let end = at + line.len();
+        while let Some((r, kind)) = marks.peek() {
+            if r.start >= end {
+                break;
+            }
+            let (from, to) = (r.start.max(at), r.end.min(end));
+            let text = src[from..to].trim_end_matches('\n');
+            out.push_str(&escape_html(&src[at..from]));
+            if !text.is_empty() {
+                let _ = write!(out, "<span class=\"{}\">{}</span>", highlight::NAMES[*kind as usize], escape_html(text));
+            }
+            at = from + text.len();
+            if r.end > end {
+                break;
+            }
+            marks.next();
+        }
+        out.push_str(&escape_html(&src[at..end]));
+        at = end;
+        if marked {
+            out.push_str("</span>");
+        }
+    }
+    out
+}
+
 fn escape_html(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -445,14 +483,20 @@ impl Renderer<'_> {
             },
             Tree::SmallCaps(b) => format!("<span class=\"smallcaps\">{}</span>", self.render_inner(*b)),
             Tree::CodeBlock(lang, code) => {
+                let info = crate::diagram::code_source(&lang);
+                let stand_out = highlight::lines(&info);
                 let lang_str = self.render_inner(*lang);
+                let lang_str = highlight::language(&lang_str);
+                let src = crate::diagram::code_source(&code);
+                let marks = if self.config.code_colors { highlight::marks(lang_str, &src) } else { Vec::new() };
+                let code = if marks.is_empty() && stand_out.is_empty() { self.render_inner(*code) } else { colored(&src, &marks, &stand_out) };
                 let class = if lang_str.is_empty() {
                     String::new()
                 } else {
                     // (what follows the language is for other programs)
-                    format!(" class=\"language-{}\"", lang_str.split_whitespace().next().unwrap_or("").replace('"', "&quot;"))
+                    format!(" class=\"language-{}\"", lang_str.replace('"', "&quot;"))
                 };
-                format!("<pre><code{}>{}</code></pre>", class, self.render_inner(*code))
+                format!("<pre><code{class}>{code}</code></pre>")
             }
             Tree::InlineCode(b) => {
                 let s = escapes::code(&b).map_or_else(|| self.render_inner(*b), |s| render_literal_text(&s));
@@ -1021,12 +1065,13 @@ impl Renderer<'_> {
         format!(
             "<!doctype html>\n<html lang=\"{html_lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <title>{title}</title>\n<style>\n{DEFAULT_CSS}\n</style>\n\
+             <title>{title}</title>\n<style>\n{DEFAULT_CSS}\n{code_css}</style>\n\
              <style>\n{preamble_css}\n</style>\n\
              {script}</head>\n<body>\n{title_page}<article>\n{article_body}\n{footnotes_html}\n\
              </article>\n</body>\n</html>\n",
             article_body = own_paragraphs(&article_body),
             title = escape_html(&title),
+            code_css = self.config.code_css,
             script = if self.config.justif { format!("{JUSTIF_SCRIPT}\n") } else { String::new() },
         )
     }
@@ -1052,6 +1097,23 @@ fn leading_color(t: &Tree) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn code_in_colors_keeps_its_text() {
+        let config = crate::config::Config::default();
+        let page = |md: &str| {
+            let html = crate::Render::render(&mut super::new(&config), crate::parser::Parser::parse(md));
+            html.split_once("<article>").unwrap().1.split_once("</article>").unwrap().0.trim().to_owned()
+        };
+        assert_eq!(page("```js {2}\nif (a<b)\n`x\ny`\n```"), "<pre><code class=\"language-js\"><span class=\"keyword\">if</span> (a&lt;b)\n<span class=\"marked\"><span class=\"string\">`x</span>\n</span><span class=\"string\">y`</span>\n</code></pre>");
+        assert_eq!(page("```\nif 1\n```"), "<pre><code>if 1\n</code></pre>");
+        assert_eq!(page("``` {1}\n\n```"), "<pre><code><span class=\"marked\">\n</span></code></pre>");
+        for (lang, src) in [("rust", "/* a\n\nb */ 'x' \"é\n🍅\" 1\n"), ("html", "<a b=\"c\nd\">&amp;</a>\n"), ("diff", "+\n-\n\n@@\n")] {
+            let html = page(&format!("```{lang} {{1,3}}\n{src}```"));
+            let text = super::without_tags(&html).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+            assert_eq!(text.trim(), src.trim(), "{html}");
+        }
+    }
+
     #[test]
     fn text_has_paragraphs_of_its_own() {
         for (html, own) in [

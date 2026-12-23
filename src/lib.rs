@@ -27,6 +27,7 @@ pub mod escapes;
 pub mod fallback;
 pub mod font;
 pub mod fontinstall;
+pub mod highlight;
 pub mod lint;
 pub mod log;
 pub mod opts;

@@ -185,7 +185,7 @@ fn main() {}
 
 The block ends at a line of three backticks, or of as many as it began with, so that a block between
 four can show one between three. The language after the opening
-backticks is optional. Lines of `~~~` do the same. The language `pikchr` (or `pic`) draws the block as a
+backticks is optional. With it, the code is [in colors](#code-in-colors). Lines of `~~~` do the same. The language `pikchr` (or `pic`) draws the block as a
 diagram with [Pikchr](https://pikchr.org/), a language in the spirit of pic:
 centered like an image, at Pikchr's scale and at most as wide as the line,
 labels in the text font (`mono` ones in the code font), inline SVG in HTML. A block Pikchr cannot draw stays
@@ -197,6 +197,48 @@ A line too long for the page goes on in the next one, indented a little more
 and marked with a small grey arrow, which is not copied along with the code. The
 line is broken at a space if there is one, else after a sign such as `/` or `,`.
 On a web page the block scrolls instead.
+
+#### Code in colors
+
+When a block names its language, mato sets its keywords, strings, comments and numbers in colors, in the PDF as on the web page.
+It knows these languages, each also by its usual short name such as `rs`, `py` or `ts`:
+
+Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell scripts, SQL, JSON, YAML, TOML, HTML, XML, CSS and `diff`.
+
+The code of any other language stays in one color, and so does a block without a language. mato goes by words and signs and does not
+understand the code, so types and the names of functions have no color. The [style sheet](style.md#code-in-colors) can
+change the colors or turn them off.
+
+#### Lines that stand out
+
+To point at some lines of a block, give their numbers in braces after the language. They get a colored ground:
+
+````
+```rust {2,4-5}
+let mut n = 0;
+for word in text.split(' ') {
+    // a word such as "Rome", but not "I"
+    if word.starts_with(char::is_uppercase) && word != "I" {
+        n += 1;
+    }
+}
+```
+````
+
+It then looks like this:
+
+```rust {2,4-5}
+let mut n = 0;
+for word in text.split(' ') {
+    // a word such as "Rome", but not "I"
+    if word.starts_with(char::is_uppercase) && word != "I" {
+        n += 1;
+    }
+}
+```
+
+Here these are line 2 and lines 4 to 5, counted from the first line of the code. It works without a language too: ```` ``` {2} ````. The
+code itself stays as it is, so it can be copied without any marks in it.
 
 ### Meta data block
 

@@ -154,6 +154,10 @@ impl Job {
             config.german_quotes = setup.style.german_quotes;
             config.citations = setup.citations;
             config.numbering = setup.numbering;
+            config.code_colors = setup.code_colors;
+            if setup.style.code_background.is_some() {
+                config.code_css = crate::highlight::page_css(css::dark_code(&setup.style));
+            }
             config.skip_preamble = self.no_style;
             config.justif = self.justif;
             if !self.styles.is_empty() {
