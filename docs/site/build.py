@@ -319,7 +319,8 @@ def benchmarks(out):
         for f in (f"{p}.pdf", f"{p}.webp"):
             shutil.copy(src / f, out / "benchmarks" / f)
     for p in ("mato", "latex"):
-        shutil.copy(src / f"thesis-{p}.webp", out / "benchmarks")
+        for kind in ("webp", "pdf"):
+            shutil.copy(src / f"thesis-{p}.{kind}", out / "benchmarks")
     pages = r["pages"]
     cols = [p for p in PROGRAMS if p in pages]
     rows = [
@@ -343,7 +344,7 @@ def benchmarks(out):
     t = r["thesis"]
     names = {"mato": "mato, 1 run", "pdflatex": f'pdfLaTeX, {t["pdflatex"]["runs"]} runs', "latex": f'LuaLaTeX, {t["latex"]["runs"]} runs'}
     looks = "".join(
-        f'<figure class="spread"><img src="benchmarks/thesis-{p}.webp" alt="Contents, a page with a picture and the index, set by {name}"><figcaption>{name}, {t[q]["pages"]} pages, {t[q]["bytes"] / 1e6:.1f} MB</figcaption></figure>'
+        f'<figure class="spread"><a href="benchmarks/thesis-{p}.pdf"><img src="benchmarks/thesis-{p}.webp" alt="Contents, a page with a picture and the index, set by {name}"></a><figcaption><a href="benchmarks/thesis-{p}.pdf">{name}</a>, {t[q]["pages"]} pages, {t[q]["bytes"] / 1e6:.1f} MB</figcaption></figure>'
         for p, q, name in (("mato", "mato", "mato"), ("latex", "pdflatex", "pdfLaTeX")))
     v = r["versions"]
     text = markdown((DOCS / "site" / "benchmarks.md").read_text())

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """A document like a thesis, for mato and for LaTeX:
 
-    thesis.py time-machine.md OUTDIR FONTDIR
+    thesis.py time-machine.md OUTDIR FONTDIR [small]
+
+small: with photographs of fewer pixels, for PDFs to put on a web page.
 
 The book's text, and with it chapters and sections, a table of contents,
 figures (curves as vectors, photographs as JPEG), tables, numbered captions,
@@ -190,7 +192,7 @@ if __name__ == "__main__":
         curve(out, i, rnd)
     def photo(i):
         # (a photograph's size, 1800 x 1200 points)
-        subprocess.run(["magick", "-seed", str(i + 1), "-size", "1800x1200", "plasma:fractal", "-attenuate", "0.3", "+noise", "gaussian", "-quality", "88", str(out / f"photo{i}.jpg")], check=True)
+        subprocess.run(["magick", "-seed", str(i + 1), "-size", "1800x1200", "plasma:fractal", "-attenuate", "0.3", "+noise", "gaussian", *(["-resize", "600x400", "-quality", "75"] if len(sys.argv) > 4 else ["-quality", "88"]), str(out / f"photo{i}.jpg")], check=True)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(photo, range(PHOTOS)))
     (out / "works.bib").write_text(works(rnd))

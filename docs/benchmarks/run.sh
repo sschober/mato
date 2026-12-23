@@ -57,6 +57,12 @@ if [[ " $* " = *" thesis "* ]]; then
         magick "t-$p-1.png" "t-$p-3.png" "t-$p-$last.png" -bordercolor '#cfdacf' -border 1 +append -quality 80 "$here/thesis-$p.webp"
     done
     mv "$here/thesis-pdf.webp" "$here/thesis-latex.webp"
+    # the same again to look at, with smaller photographs (7 MB each otherwise)
+    mkdir small
+    python3 "$here/thesis.py" "$here/time-machine.md" small "$fonts" small
+    (cd small && ../mato --style thesis.css thesis.md -o thesis-mato.pdf && ../latex.sh pdflatex thesis-pdf clean) >&2
+    cp small/thesis-mato.pdf "$here/thesis-mato.pdf"
+    cp small/thesis-pdf.pdf "$here/thesis-latex.pdf"
 fi
 if [ "$1" != --pages ]; then
     for text in chapters book; do

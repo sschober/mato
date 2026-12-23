@@ -40,7 +40,8 @@ has read the fonts and pictures already. After a small change LaTeX often gets b
 
 [[thesis pages]]
 
-The contents, a page with a picture, and the index. LaTeX sets them with its class *report*, mato
+The contents, a page with a picture, and the index. Click one for the whole PDF; its photographs have fewer
+pixels here than in the test, so that it is quick to load. LaTeX sets them with its class *report*, mato
 in its own way, so the pages do not match line by line. LaTeX moves figures and tables to where
 there is room; mato leaves them where they stand in the text, so some pages stay partly empty. pdfLaTeX uses Computer Modern, LuaLaTeX Alegreya
 like mato. groff is missing: its *ms* macros do not number captions and references by themselves, and a
