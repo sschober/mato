@@ -4,6 +4,13 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.17.1
+
+- Footnotes on a page with columns stand in their order: those of the text above the
+  columns come first.
+- A long footnote in columns that begin low on a page no longer runs over the text,
+  nor does a line of text over the caption of a picture that fills a page.
+
 ## 0.17.0
 
 - Columns: `//columns 2` sets what follows in two columns, `//columns 1` goes back to

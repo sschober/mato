@@ -235,7 +235,8 @@ or the end. They end level, and the text after `//columns 1` goes on below them.
   Smaller headings stand in their column.
 - Tables, pictures and code are made as wide as a column. Put one that needs the whole
   width behind a `//columns 1`.
-- A footnote stands below its own column. Notes in the margin go to the outer margin, those of the
+- A footnote stands below its own column, those of the text above further up and those of
+  the text below further down. Notes in the margin go to the outer margin, those of the
   left column to the left, whichever sign they are written with.
 - `//pagebreak` ends the page, not the column.
 

@@ -1944,8 +1944,16 @@ struct Pages {
     /// the page as it is
     sheet: Rc<PageStyle>,
     cols: Option<Columns>,
-    /// the rule of footnotes that already have their place on this page
+    /// the rule of footnotes that already have their room on this page
     foot: Option<i32>,
+    /// these footnotes, from the bottom up, and how high they are: those of
+    /// the text above columns, of the columns, of the text below. The page
+    /// gets them when it is done, the first at the top.
+    feet: Vec<(Vec<Mark>, i32)>,
+    /// they stay from the bottom up: a column's text reaches down to them
+    feet_stay: bool,
+    /// on that page all columns end above there
+    reserve: Option<(usize, i32)>,
     /// counts pages and columns
     serial: usize,
     pages: Vec<Vec<Mark>>,
@@ -1986,8 +1994,11 @@ struct Columns {
     /// the first grid line below those that are done, and the lines in them
     end: i32,
     used: i32,
-    /// the highest rule above footnotes in them
+    /// the highest rule above footnotes in them, and these
     foot: Option<i32>,
+    notes: Vec<Mark>,
+    /// for every page: `foot`, and `end`
+    pages: Vec<(Option<i32>, i32)>,
 }
 
 /// what `Renderer::fill` has to know of the blocks before
@@ -2064,20 +2075,58 @@ impl Pages {
     /// this column is done: its footnotes and all of it get their place
     fn close_column(&mut self) {
         let rule = Some(self.rule_y(self.notes.len())).filter(|_| !self.notes.is_empty());
-        self.flush_notes();
+        let mut notes = self.note_marks();
         let (n, pitch) = (self.n, self.s.line_length() + self.sheet.column_gap());
         let Some(c) = &mut self.cols else { return };
         c.foot = c.foot.into_iter().chain(rule).min();
         c.end = c.end.max(n);
         c.used += n - c.top;
         let page = self.pages.last_mut().unwrap();
-        for m in &mut page[c.start..] {
+        for m in page[c.start..].iter_mut().chain(&mut notes) {
             match m {
                 Mark::Line { x, .. } | Mark::Rule { x, .. } | Mark::Image { x, .. } => *x += c.i * pitch,
                 Mark::Bookmark { .. } => {}
             }
         }
         c.start = page.len();
+        c.notes.append(&mut notes);
+    }
+
+    /// the columns are done on this page
+    fn close_columns(&mut self) {
+        self.close_column();
+        let level = self.foot_level();
+        let Some(c) = &mut self.cols else { return };
+        c.pages.push((c.foot, c.end));
+        if let Some(y) = c.foot {
+            self.feet.push((std::mem::take(&mut c.notes), level - y));
+            self.foot = Some(y);
+        }
+    }
+
+    /// what the next footnotes stand above
+    fn foot_level(&self) -> i32 {
+        self.foot.unwrap_or(self.s.notes_end() + 6 * PT)
+    }
+
+    /// this page's footnotes, in their order from the top
+    fn place_feet(&mut self) {
+        let feet = std::mem::take(&mut self.feet);
+        let all: i32 = feet.iter().map(|(_, h)| h).sum();
+        let mut below = 0;
+        for (mut marks, h) in feet {
+            // from `below` the bottom to what the later ones leave
+            let down = if self.feet_stay { 0 } else { below - (all - below - h) };
+            for m in &mut marks {
+                if let Mark::Line { y, .. } | Mark::Rule { y, .. } = m {
+                    *y += down;
+                }
+            }
+            below += h;
+            self.page().append(&mut marks);
+        }
+        self.feet_stay = false;
+        self.foot = None;
     }
 
     fn page(&mut self) -> &mut Vec<Mark> {
@@ -2089,15 +2138,17 @@ impl Pages {
     }
 
     fn notes_bottom(&self) -> i32 {
-        self.foot.map_or(self.s.notes_end(), |y| y - 6 * PT)
+        self.foot_level() - 6 * PT
     }
 
     /// y of the highest footnote rule with `extra` more footnote lines
     fn foot_with(&self, extra: usize) -> Option<i32> {
-        match self.notes.len() + extra {
+        let own = match self.notes.len() + extra {
             0 => self.foot,
             n => Some(self.rule_y(n)),
-        }
+        };
+        let reserve = self.reserve.filter(|(page, _)| self.cols.is_some() && *page == self.pages.len());
+        own.into_iter().chain(reserve.map(|(_, y)| y)).min()
     }
 
     /// y of the footnote rule when `lines` footnote lines are on the page
@@ -2119,16 +2170,28 @@ impl Pages {
         self.foot_with(0).map_or(bottom, |y| bottom.min(y - self.s.leading - FN_LEAD + FN_GAP))
     }
 
-    fn flush_notes(&mut self) {
-        if self.notes.is_empty() {
-            return;
-        }
+    /// the footnotes collected, with their rule
+    fn note_marks(&mut self) -> Vec<Mark> {
         let notes = std::mem::take(&mut self.notes);
+        if notes.is_empty() {
+            return Vec::new();
+        }
         let (x, rule_y) = (self.s.left, self.rule_y(notes.len()));
-        self.page().push(Mark::Rule { y: rule_y, x, len: FN_RULE, thickness: 500 });
+        let mut marks = vec![Mark::Rule { y: rule_y, x, len: FN_RULE, thickness: 500 }];
         for (i, l) in notes.into_iter().enumerate() {
             let y = rule_y + FN_GAP + (i as i32 + 1) * FN_LEAD;
-            self.page().push(Mark::Line { y, x, line: l, color: None });
+            marks.push(Mark::Line { y, x, line: l, color: None });
+        }
+        marks
+    }
+
+    /// the footnotes collected so far get their room
+    fn flush_notes(&mut self) {
+        if !self.notes.is_empty() {
+            let (level, rule) = (self.foot_level(), self.rule_y(self.notes.len()));
+            let marks = self.note_marks();
+            self.feet.push((marks, level - rule));
+            self.foot = Some(rule);
         }
     }
 
@@ -2152,22 +2215,25 @@ impl Pages {
     /// the next page, or the next column of this one
     fn new_page(&mut self) {
         self.serial += 1;
-        if self.cols.is_some() {
-            self.close_column();
+        match self.cols.as_ref().map(|c| c.i + 1 < c.n) {
+            Some(true) => self.close_column(),
+            Some(false) => self.close_columns(),
+            None => {}
         }
         if let Some(c) = self.cols.as_mut().filter(|c| c.i + 1 < c.n) {
             c.i += 1;
-            (self.n, self.top_n) = (c.top, c.top);
-            self.notes = std::mem::take(&mut self.deferred_notes);
+            let top = c.top;
+            (self.n, self.top_n) = (top, top);
+            // (columns that begin below other text can be too low for them)
+            if top == 0 || self.fits(top, self.deferred_notes.len()) {
+                self.notes = std::mem::take(&mut self.deferred_notes);
+            }
             self.waiting_images();
             return;
         }
-        if let Some(c) = &self.cols {
-            self.foot = self.foot.into_iter().chain(c.foot).min();
-        }
         let carry = self.flush_margin();
         self.flush_notes();
-        self.foot = None;
+        self.place_feet();
         self.pages.push(Vec::new());
         self.n = 0;
         self.top_n = 0;
@@ -2186,9 +2252,18 @@ impl Pages {
         }
         let start = self.page().len();
         if let Some(c) = &mut self.cols {
-            *c = Columns { i: 0, top: 0, start, end: 0, used: 0, foot: None, ..*c };
+            (c.i, c.top, c.start, c.end, c.used, c.foot) = (0, 0, start, 0, 0, None);
         }
         self.waiting_images();
+    }
+
+    /// a page or column where the next line has room: not one that an image
+    /// that waited fills alone
+    fn next_page(&mut self) {
+        self.new_page();
+        while !self.at_top() && !self.fits(self.n, 0) {
+            self.new_page();
+        }
     }
 
     /// the images that did not fit, at the top of a page or column
@@ -2261,6 +2336,7 @@ impl Pages {
             self.new_page();
         }
         self.flush_notes();
+        self.place_feet();
         self.pages
     }
 }
@@ -2284,6 +2360,9 @@ impl Renderer {
             sheet: s,
             cols: None,
             foot: None,
+            feet: Vec::new(),
+            feet_stay: false,
+            reserve: None,
             serial: 0,
             pages: vec![Vec::new()],
             n: 1,
@@ -2320,11 +2399,7 @@ impl Renderer {
         while !p.deferred_notes.is_empty() || !p.deferred_images.is_empty() || !p.at_top() && !p.fits(p.n + 1, 0) {
             p.new_page();
         }
-        if !p.notes.is_empty() {
-            let rule = p.rule_y(p.notes.len());
-            p.flush_notes();
-            p.foot = Some(rule);
-        }
+        p.flush_notes();
         let sheet = p.sheet.clone();
         let (top_n, begun) = (p.top_n, p.pages.len());
         let mut narrow = (*sheet).clone();
@@ -2333,33 +2408,47 @@ impl Renderer {
         // (the pages that are done need not be copied)
         let mut done: Vec<Vec<Mark>> = p.pages[..begun - 1].iter_mut().map(std::mem::take).collect();
         let notes = self.typo_notes.borrow().len();
-        let set = |limit: Option<(usize, i32)>| {
+        let set = |limit: Option<(usize, i32)>, reserve: Option<i32>, stay: bool| {
             self.typo_notes.borrow_mut().truncate(notes);
             let (mut p, mut st) = (p.clone(), st.clone());
             p.s = narrow.clone();
             // (the first page's top line is no text line)
             let top = if p.at_top() && begun > 1 { 0 } else { p.n };
             p.top_n = top;
-            p.cols = Some(Columns { n, i: 0, top, start: p.pages[begun - 1].len(), limit, end: 0, used: 0, foot: None });
+            p.cols = Some(Columns { n, i: 0, top, start: p.pages[begun - 1].len(), limit, end: 0, used: 0, foot: None, notes: Vec::new(), pages: Vec::new() });
+            p.reserve = reserve.map(|y| (begun, y));
+            p.feet_stay |= stay;
             self.fill(&mut p, &mut st, blocks, first..last, footnotes);
             while !p.deferred_notes.is_empty() || !p.deferred_images.is_empty() {
                 p.new_page();
             }
-            p.close_column();
+            p.close_columns();
+            p.reserve = None;
             (p, st)
         };
         // once as they come, then on their last page as low as they can be
         // without another page
-        let mut best = set(None);
-        let pages = best.0.pages.len();
-        if let Some(c) = &best.0.cols {
-            let (low, high) = (c.top + (c.used + n - 1) / n - 3, best.0.s.lines_per_page());
-            let level = (low.max(c.top)..high).map(|l| set(Some((pages, l)))).find(|(p, _)| p.pages.len() == pages);
-            best = match level {
-                Some(b) => b,
-                // (again, for the notes on typography)
-                None => set(None),
-            };
+        let level = |reserve: Option<i32>, stay: bool| {
+            let first = set(None, reserve, stay);
+            let pages = first.0.pages.len();
+            let Some(c) = &first.0.cols else { return first };
+            let (low, high) = (c.top + (c.used + n - 1) / n - 3, first.0.s.lines_per_page());
+            let level = (low.max(c.top)..high).map(|l| set(Some((pages, l)), reserve, stay)).find(|(p, _)| p.pages.len() == pages);
+            // (again, for the notes on typography)
+            level.unwrap_or_else(|| set(None, reserve, stay))
+        };
+        // the footnotes of the text above go above the columns' own, as wide
+        // as all of them: none may reach down beside the notes of another
+        let (mut best, mut reserve) = (level(None, false), None);
+        for again in 0..5 {
+            let Some((Some(y), end)) = best.0.cols.as_ref().and_then(|c| c.pages.first().copied()) else { break };
+            let clear = sheet.grid(end - 2) + sheet.leading + FN_LEAD - FN_GAP < y;
+            if p.foot.is_none() || clear {
+                break;
+            }
+            reserve = Some(reserve.map_or(y, |r: i32| r.min(y)));
+            // (it does not settle: they stay where they are)
+            best = if again < 4 { level(reserve, false) } else { level(None, true) };
         }
         (*p, *st) = best;
         for (page, marks) in p.pages.iter_mut().zip(done.drain(..)) {
@@ -2367,7 +2456,6 @@ impl Renderer {
         }
         if let Some(c) = p.cols.take() {
             p.n = c.end;
-            p.foot = p.foot.into_iter().chain(c.foot).min();
         }
         p.s = sheet;
         p.top_n = if p.pages.len() == begun { top_n } else { 0 };
@@ -2432,7 +2520,7 @@ impl Renderer {
                     // the page is full: the blank line goes to the top of
                     // the next one
                     if !p.fits(p.n, 0) {
-                        p.new_page();
+                        p.next_page();
                     }
                     p.n += 1;
                 }
@@ -2473,7 +2561,7 @@ impl Renderer {
                     let more = if s.lines_per_page() < 16 { 2 } else { 4 };
                     let need = before + lines.len() as i32 * step + rule + hs.space_after + more;
                     if !p.at_top() && !p.fits(p.n + need - 1, 0) {
-                        p.new_page();
+                        p.next_page();
                     }
                     if !p.at_top() || st.first_block || hs.new_page {
                         p.n += before;
@@ -2515,7 +2603,7 @@ impl Renderer {
                     // the note spills over: it lands at the top of the next
                     // page, beside the paragraph's first line
                     if !p.fits(p.n, 0) {
-                        p.new_page();
+                        p.next_page();
                     }
                     // the space between paragraphs comes above the note
                     let above = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::LeftNote { .. }));
@@ -2553,7 +2641,7 @@ impl Renderer {
                         _ => None,
                     };
                     if term(block).is_some_and(|x| blocks.get(bi + 1).and_then(term).is_some_and(|below| below > x)) && !p.at_top() && !p.fits(p.n + 1, 0) {
-                        p.new_page();
+                        p.next_page();
                     }
                     let page = item.as_ref().and_then(|i| i.page.as_ref());
                     // a table of contents' numbers have the right edge for
@@ -2575,7 +2663,7 @@ impl Renderer {
                     // letter, and the paragraph gets its indent
                     if let Some(dc) = dropcap {
                         if !p.fits(p.n + dc.lines as i32 - 1, 0) {
-                            p.new_page();
+                            p.next_page();
                         }
                     }
                     let mut own_items;
@@ -2630,12 +2718,12 @@ impl Renderer {
                     }
                     // a drop cap needs all its lines on one page
                     if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
-                        p.new_page();
+                        p.next_page();
                     }
                     if !notes.is_empty() {
                         // margin notes start level with the paragraph's first line
                         if !p.fits(p.n, 0) {
-                            p.new_page();
+                            p.next_page();
                         }
                         let mut y = p.note_y();
                         for note in notes {
@@ -2676,7 +2764,7 @@ impl Renderer {
                     let last = lines.len().saturating_sub(1);
                     for (i, l) in lines.into_iter().enumerate() {
                         if !p.fits(p.n, 0) {
-                            p.new_page();
+                            p.next_page();
                         }
                         let y = s.grid(p.n);
                         if let Some(number) = page.filter(|_| i == last) {
@@ -2739,12 +2827,12 @@ impl Renderer {
                             // an empty line at a page break is dropped
                             if l.glyphs.is_empty() && (!p.fits(p.n, 0) || p.at_top()) {
                                 if !p.fits(p.n, 0) {
-                                    p.new_page();
+                                    p.next_page();
                                 }
                                 continue;
                             }
                             if !p.fits(p.n, 0) {
-                                p.new_page();
+                                p.next_page();
                             }
                             let y = s.grid(p.n);
                             p.page().extend(field(y, 1));
@@ -2761,7 +2849,7 @@ impl Renderer {
                         p.n -= 1;
                     }
                     if !p.fits(p.n, 0) {
-                        p.new_page();
+                        p.next_page();
                     }
                     let y = s.grid(p.n) - s.size * 3 / 10;
                     let mark = self.bar(s.left + ll / 3, y, ll / 3, PT / 2);
@@ -2828,7 +2916,7 @@ impl Renderer {
                         trap = trap.min(p.trap());
                     }
                     if !p.at_top() && s.grid(p.n - 1) + lines * s.leading > trap {
-                        p.new_page();
+                        p.next_page();
                     }
                 }
                 Block::ChapterMark { text, color } => {
@@ -3057,7 +3145,7 @@ impl Renderer {
         let above = caption.len() as i32;
         let need: i32 = above + set.iter().take(3).map(|r| height(r)).sum::<i32>();
         if !p.at_top() && !p.fits(p.n + need - 1, 0) {
-            p.new_page();
+            p.next_page();
         }
         // the body a little lower than the head, clear of the rule between
         // them
@@ -3087,7 +3175,7 @@ impl Renderer {
         let put = |p: &mut Pages, row: &[Vec<Line>], again: bool| {
             for i in 0..height(row) as usize {
                 if !p.fits(p.n, 0) {
-                    p.new_page();
+                    p.next_page();
                     if again {
                         head(p);
                     }
@@ -4293,6 +4381,69 @@ mod tests {
         // every note is there, once
         let notes = d.pages.iter().map(|p| p.marks.iter().filter(|m| matches!(m, Mark::Line { line, .. } if line.glyphs.iter().any(|(_, g)| g.size < s.size))).count()).sum::<usize>();
         assert!(notes >= 120, "{notes}");
+    }
+
+    #[test]
+    fn no_text_runs_over_the_caption_of_a_high_image() {
+        let Some(mut r) = diary() else { return };
+        let words = "Eine Zeile Text, die zu lang ist und umbrochen wird. ".repeat(12);
+        let table = "| Kopfzeile | Zelle |\n|---|---|\n| Zelle eins | Zelle zwei drei |\n";
+        let code = "```\nZeile eins im Code\n```\n";
+        for (h, next) in (400..620).step_by(3).flat_map(|h| [(h, &words[..]), (h, table), (h, code)]) {
+            let d = prepared(&mut r, &format!("{words}\n\n![Unterschrift|100x{h}](drawing.svg)\n\n{next}\n\n{words}\n"));
+            let (page, y, ..) = find(&d, "Unterschrift");
+            for m in &d.pages[page].marks {
+                // (the page's number has its own place)
+                if let Mark::Line { y: other, line, .. } = m {
+                    assert!(line.glyphs.len() < 4 || *other == y && line.glyphs.len() == 12 || (*other < y && *other <= r.style.grid(r.style.lines_per_page())), "{h}: {other} and {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_footnote_waits_for_a_column_with_room() {
+        let Some(mut r) = diary() else { return };
+        let words = "Eine Zeile Text, die zu lang ist und umbrochen wird. ".repeat(3);
+        let d = prepared(&mut r, &format!("Oben.\n\n//space 32\n\n//columns 3\n\n{words}^({}) {words}\n", words.repeat(3)));
+        // it is not on the page whose columns have a few lines only
+        assert!(d.pages.len() > 1);
+        assert!(!d.pages[0].marks.iter().any(|m| matches!(m, Mark::Rule { len: FN_RULE, .. })));
+        assert!(d.pages[1].marks.iter().any(|m| matches!(m, Mark::Rule { len: FN_RULE, .. })));
+    }
+
+    #[test]
+    fn footnotes_around_columns_keep_their_order() {
+        let Some(mut r) = diary() else { return };
+        let words = "Eine Zeile Text, die zu lang ist und umbrochen wird. ".repeat(3);
+        // short ones, and columns that fill the page, with the notes in the
+        // right one only
+        for (k, after) in [(2, true), (14, false)] {
+            let mut text = format!("Davor.^(Note eins.)\n\n//columns 2\n\n{}", format!("{words}\n\n").repeat(k));
+            text += &format!("{words}^(Note zwei.)\n\n{words}^(Note drei.)\n\n");
+            if after {
+                text += "//columns 1\n\nDanach.^(Note vier.)\n";
+            }
+            let d = prepared(&mut r, &text);
+            let mut want = vec!["eins.", "zwei.", "drei."];
+            want.extend(after.then_some("vier."));
+            let places: Vec<(usize, i32)> = want.iter().map(|w| { let (page, y, ..) = find(&d, w); (page, y) }).collect();
+            // (two and three may stand side by side)
+            assert!(places[0] < places[1] && places[0] < places[2], "{places:?}");
+            if after {
+                assert!(places[3] > places[1] && places[3] > places[2], "{places:?}");
+            }
+            // no text reaches down to them
+            for (i, page) in d.pages.iter().enumerate() {
+                let rule = page.marks.iter().filter_map(|m| if let Mark::Rule { y, len: FN_RULE, .. } = m { Some(*y) } else { None }).min();
+                let small = |l: &Line| l.glyphs.iter().all(|(_, g)| g.size < r.style.size);
+                let text = page.marks.iter().filter_map(|m| if let Mark::Line { y, line, .. } = m { Some(*y).filter(|_| !small(line)) } else { None });
+                if let Some(rule) = rule.filter(|_| i == places[0].0) {
+                    let last = text.filter(|y| *y < r.style.notes_end()).max().unwrap();
+                    assert!(last < rule, "page {i}: {last} and {rule}");
+                }
+            }
+        }
     }
 
     #[test]
