@@ -4,7 +4,7 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
-## Unreleased
+## 0.20.0
 
 - Code in colors, in the PDF and on web pages: when a code block names its language, keywords, strings, comments and numbers have
   colors of their own. Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell, SQL, JSON, YAML, TOML, HTML, XML, CSS and diffs.

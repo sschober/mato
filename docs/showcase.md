@@ -187,16 +187,18 @@ A list:
 Fenced blocks keep their text as it is.
 
 ````text
-A code block keeps its text as it is:
+A code block keeps its text as it is. With its language it has colors, and
+lines can stand out:
 
-```rust
+```rust {3}
+// what is in a block is not Markdown
 fn main() {
     println!("_no markup_ in here");
 }
 ```
 ````
 
-<img src="../assets/showcase/12-code-blocks.png" alt="Code blocks, set by mato" width="305">
+<img src="../assets/showcase/12-code-blocks.png" alt="Code blocks, set by mato" width="399">
 
 ## Images
 
