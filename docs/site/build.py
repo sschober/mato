@@ -389,7 +389,19 @@ def benchmarks(out):
         "thesis": bars(r["seconds"]["thesis"], "The thesis, from nothing to the finished PDF", names), "thesis pages": looks,
         "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}.</p>',
     })
-    filled(out, "typography", "Typography", {"quality": table, "pages": sheets, "closeups": key + closeups})
+    hard = json.loads((src / "hard.json").read_text())
+    names = {"mato": "mato", "latex": "LuaLaTeX with microtype", "latex-sloppy": "LuaLaTeX, <code>\\sloppy</code>", "groff": "groff"}
+
+    def column(case, p, m):
+        shutil.copy(src / f"hard-{case}-{p}.svg", out / "benchmarks")
+        many = m["sticking_out"] > m["lines"] / 20
+        says = [f'{m["over200"]:.0f} % of the full lines with spaces over 200 %', f'{m["hyphens"] * m["justified"] / m["lines"]:.0f} % end in a hyphen']
+        says.append(f'{m["sticking_out"]:,} of {m["lines"]:,} stick out' if many else f'score {m["badness"][-1]:,.0f}')
+        alt = re.sub("<.*?>", "", names[p])
+        return f'<figure><img src="benchmarks/hard-{case}-{p}.svg" alt="The paragraph set by {alt}" loading="lazy"><figcaption><strong>{names[p]}.</strong> {", ".join(says)}.</figcaption></figure>'
+
+    columns = {case: f'<div class="columns">{"".join(column(case, p, m) for p, m in c["programs"].items())}</div>' for case, c in hard.items()}
+    filled(out, "typography", "Typography", {"quality": table, "pages": sheets, "closeups": key + closeups, **columns})
 
 
 def filled(out, name, title, fill):

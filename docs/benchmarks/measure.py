@@ -48,10 +48,10 @@ def lines(pdf):
 
 def measure(pdf):
     ls = lines(pdf)
-    ratios, hyphens, run, runs, worst, lasts, short, over = [], 0, 0, 0, [], 0, 0, 0
+    ratios, hyphens, run, runs, worst, lasts, short, over, alone = [], 0, 0, 0, [], 0, 0, 0, 0
     for i, (page, y, words) in enumerate(ls):
         right = words[-1][1]
-        end = i + 1 == len(ls) or ls[i + 1][2][0][0] > LEFT + 8 or right < LEFT + WIDTH - 6
+        end = i + 1 == len(ls) or ls[i + 1][2][0][0] > LEFT + 8 or len(words) > 1 and right < LEFT + WIDTH - 6
         hyphen = words[-1][2][-1] in "-\u00ad\u2010"
         run = run + 1 if hyphen else 0
         hyphens += hyphen
@@ -62,6 +62,8 @@ def measure(pdf):
             lasts += 1
             short += len(words) == 1 and right < LEFT + WIDTH / 6 and i > 0 and words[0][0] < LEFT + 8
             continue
+        # a single word that does not fill its line
+        alone += len(words) == 1 and right < LEFT + WIDTH - 6
         gaps = [b[0] - a[1] for a, b in zip(words, words[1:])]
         if gaps:
             r = statistics.mean(gaps) / SPACE
@@ -70,13 +72,13 @@ def measure(pdf):
     n = len(ratios)
     share = lambda k: round(100 * k / n, 1)
     spaces = sum(map(badness, ratios))
-    faults = FAULT * (runs + short + over)
+    faults = FAULT * (runs + short + over + alone)
     return {
         "pages": ls[-1][0], "lines": len(ls), "justified": n,
         "mean": round(statistics.mean(ratios), 2), "spread": round(statistics.pstdev(ratios), 2),
         "over150": share(sum(r > 1.5 for r in ratios)), "over200": share(sum(r > 2 for r in ratios)),
         "under75": share(sum(r < .75 for r in ratios)),
-        "hyphens": share(hyphens), "hyphen_runs": runs, "short_last": short, "sticking_out": over,
+        "hyphens": share(hyphens), "hyphen_runs": runs, "short_last": short, "sticking_out": over, "alone": alone,
         # per line: from the spaces, the hyphens, the other faults, and all
         "badness": [round(x / len(ls), 1) for x in (spaces, HYPHEN * hyphens, faults, spaces + HYPHEN * hyphens + faults)],
         "widest": sorted(worst)[-3:], "narrowest": sorted(worst)[:2],

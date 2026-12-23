@@ -115,6 +115,8 @@ json.dump({"versions": versions, "words": words, "seconds": times, "bytes": size
 E
 # one paragraph from close by
 for p in mato groff latex latex-plain; do python3 -B "$here/closeup.py" "chapters-$p.pdf" "$here/closeup-$p.svg"; done
+# paragraphs that are hard to set
+MATO=$mato FONTS=$fonts python3 -B "$here/hard.py"
 # one page whole
 for p in mato groff latex; do
     cp "chapters-$p.pdf" "$here/$p.pdf"

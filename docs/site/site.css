@@ -104,6 +104,8 @@ dd { margin: 0 0 1rem; }
 .spread { margin: 0 0 1.5rem; }
 .spread img { width: 100%; height: auto; display: block; }
 .sheets { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+.columns { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.5rem; align-items: start; }
+.columns img { width: 100%; height: auto; }
 .closeups { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 1.5rem; }
 .key { display: flex; flex-wrap: wrap; gap: .2rem 1.6rem; }
 .key i { display: inline-block; width: .8em; height: .95em; margin-right: .3em; vertical-align: -.12em; border: 1px solid var(--line); }

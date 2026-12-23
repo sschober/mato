@@ -279,7 +279,7 @@ fn plain_char(c: &InChar) -> Option<char> {
 
 fn breaks_after(c: &InChar) -> bool {
     match c {
-        InChar::Char('-') => true,
+        InChar::Char('-' | '\u{2014}') => true,
         InChar::Exact(c) => matches!(c, '\u{2014}' | '-'),
         _ => false,
     }
@@ -822,6 +822,13 @@ fn expand_room(glyphs: i32) -> i32 {
     (i64::from(glyphs.max(0)) * i64::from(MAX_EXPAND) / 100_000) as i32
 }
 
+/// the badness of a line whose spaces are three times as wide as they should
+/// be, and of the worst one
+const BAD: f64 = 10_000.0;
+const WORST: f64 = 40_000.0;
+/// what a word too long for its line costs: more than two of the worst lines
+const OVERFULL: i64 = 4_000_000_000;
+
 /// how far a line is too long, in parts of 10000 of the measure; limited,
 /// so that the sums of its squares stay far below `INF`
 fn overfull(nat: i32, tlen: i32) -> i64 {
@@ -842,18 +849,23 @@ impl Breaker {
         // the glyphs can give a little too (font expansion)
         let ex = expand_room(nat - stw);
         let pen = self.line_penalty;
-        let badness = |r: f64| -> i64 { (100.0 * r.abs().powi(3)).min(10_000.0) as i64 };
+        // TeX's, which takes all lines as equally bad from 10000 on; in a
+        // narrow column it matters how large the holes are
+        let badness = |r: f64| -> i64 {
+            let b = 100.0 * r.abs().powi(3);
+            (if b < BAD { b } else { (BAD + 1000.0 * (r.abs() - 4.64)).clamp(BAD, WORST) }) as i64
+        };
         let short = tlen - nat;
         if nsp == 0 || stw == 0 {
             if nat > tlen {
                 let f = overfull(nat, tlen);
-                return Some((f * f + pen * pen + 100_000_000, 2));
+                return Some((f * f + pen * pen + OVERFULL, 2));
             }
             if last {
                 return Some((pen * pen, 2));
             }
-            // nothing to stretch: as bad as it gets, unless it fits exactly
-            let b = if short == 0 { 0 } else { 10_000 };
+            // nothing to stretch, unless it fits exactly: the hole is at the end
+            let b = if short == 0 { 0 } else { (BAD + (WORST - BAD) * f64::from(short) / f64::from(tlen)) as i64 };
             return Some(((pen + b) * (pen + b), 0));
         }
         if short >= 0 {
@@ -1293,10 +1305,29 @@ impl Breaker {
 
 #[cfg(test)]
 mod tests {
+    use super::{breaks_after, Breaker, InChar};
     use super::is_joint;
 
     /// a word far wider than the measure takes a line of its own; the text
     /// around it is broken as ever
+    #[test]
+    fn very_wide_gaps_are_not_all_the_same() {
+        let b = Breaker::default();
+        let cost = |short: i32| b.line_cost(100_000 - short, 1, 2_000, 100_000, false).unwrap().0;
+        assert!(cost(20_000) < cost(40_000) && cost(40_000) < cost(60_000));
+        // a word alone, with the hole behind it
+        let alone = |nat: i32| b.line_cost(nat, 0, 0, 100_000, false).unwrap().0;
+        assert!(alone(90_000) < alone(30_000));
+        // still better than a word that sticks out
+        assert!(2 * alone(10_000) < alone(100_001));
+    }
+
+    #[test]
+    fn lines_break_after_typed_dashes() {
+        assert!(breaks_after(&InChar::Char('\u{2014}')) && breaks_after(&InChar::Exact('\u{2014}')));
+        assert!(!breaks_after(&InChar::Char('\u{2013}')));
+    }
+
     #[test]
     fn a_very_long_word() {
         use super::*;

@@ -53,15 +53,65 @@ margin and asks its author to look after them. groff's lines are the loosest.
 It is made up for this page and puts the rows above it in the table into one number. Each justified
 line gets the badness TeX itself would give it: 0 when its spaces are the font's own, 100 when they have grown by
 half or shrunk by a third, eight times as much at twice that. A hyphen at the end of a line adds 50, LaTeX's
-own penalty for it. Three hyphens below each other, a paragraph that ends in a scrap of a word and a line that sticks out add 100
+own penalty for it. Three hyphens below each other, a paragraph that ends in a scrap of a word, a line that sticks out and a word alone in a line that it does not fill add 100
 each. The sum is divided by the number of lines. mato and LuaLaTeX with microtype are as good as level; their spaces
 come out the same, and mato is ahead only by its fewer scraps of words, which LaTeX does not count as a fault.
 groff's score is high because wide gaps weigh so much. With other weights for the hyphens and the faults, from none to several times these,
 the order stays the same.
 
+## Hard cases
+
+A wide line forgives much, because a dozen spaces share what is left over. With three or four words in a line there is
+no good way out, and each program gives up something else. Each case is set by mato, by LuaLaTeX with microtype,
+by the same with `\sloppy`, which tells it to rather stretch a line than let it stick out, and by groff. The colors
+are those from above.
+
+### A narrow column
+
+The four chapters again, in lines 46 mm wide. The paragraph is the one from above.
+
+[[narrow]]
+
+LaTeX as it comes keeps its spaces even and pays with lines that stick out; it leaves them to the author.
+The others fill every line. mato has the smallest gaps of these, and breaks the most words for it.
+
+### A very narrow column
+
+The same in 28 mm, less than a column in a newspaper.
+
+[[narrowest]]
+
+Here nobody wins. In half of mato's lines and in more of the others' the spaces are over twice as wide as they should be, and
+mato has the most hyphens below each other. Text this narrow is better not justified; in mato that is
+`text-align: left` in the style sheet.
+
+### Long German words
+
+An invented paragraph full of words that German is known for, in lines 46 mm wide.
+
+[[german]]
+
+It is all about hyphens. mato breaks a word in most lines and has the fewest gaps of those that keep to the margin. `\sloppy` LaTeX would rather
+open a gap than break three words below each other.
+
+### Addresses
+
+Web addresses in the text, in lines 67 mm wide. LaTeX is given them in `\url`, mato and groff as they are.
+
+[[addresses]]
+
+mato and LaTeX break an address after a slash or a dot, without a hyphen, which would seem to be part of it. groff, told nothing
+about them, puts one in. Between two addresses there is little to stretch, and so mato has wide gaps here as well; `\sloppy` LaTeX is a little
+more even.
+
+The score has no fair price for a line that sticks out, so it is left out where many do. In German and with addresses it
+stands for a single paragraph and says less than for the chapters.
+
+These cases also showed two faults in mato that are now gone: it took all lines with very wide gaps as equally bad, and it did not
+break a line after a dash typed as `—`.
+
 ## What this does not show
 
-- This is one text in one language, at a comfortable width. Narrow columns or
-  German words would give other numbers. mato was tuned with this text among others, LaTeX was not.
+- Apart from the hard cases this is one text in one language, at a comfortable width. mato was tuned with this text among others, LaTeX was not.
 - An expert gets more out of groff and LaTeX than these plain settings do.
 - It is only about paragraphs. LaTeX also sets mathematics, which mato cannot.

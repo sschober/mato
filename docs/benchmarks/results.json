@@ -1,7 +1,7 @@
 {
  "versions": {
   "mato": "mato 0.19.0",
-  "groff": "groff 1.24.2",
+  "groff": "groff 1.23.0.4063-15ab3-modified",
   "latex": "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)",
   "computer": "Intel(R) Core(TM) i7-3740QM CPU @ 2.70GHz"
  },
@@ -83,8 +83,8 @@
   }
  },
  "bytes": {
-  "mato": 69293,
-  "groff": 61555,
+  "mato": 69287,
+  "groff": 61559,
   "latex": 67901,
   "latex-plain": 67512
  },
@@ -93,18 +93,19 @@
    "pages": 19,
    "lines": 623,
    "justified": 508,
-   "mean": 1.04,
+   "mean": 1.03,
    "spread": 0.14,
    "over150": 0.6,
    "over200": 0.0,
    "under75": 1.4,
-   "hyphens": 4.1,
+   "hyphens": 3.9,
    "hyphen_runs": 0,
    "short_last": 3,
    "sticking_out": 0,
+   "alone": 0,
    "badness": [
     5.7,
-    1.7,
+    1.6,
     0.5,
     7.8
    ],
@@ -140,26 +141,27 @@
   },
   "groff": {
    "pages": 20,
-   "lines": 653,
-   "justified": 538,
+   "lines": 654,
+   "justified": 539,
    "mean": 1.47,
    "spread": 0.35,
-   "over150": 38.1,
-   "over200": 8.2,
+   "over150": 38.0,
+   "over200": 8.3,
    "under75": 0.0,
-   "hyphens": 15.8,
+   "hyphens": 16.9,
    "hyphen_runs": 1,
-   "short_last": 14,
+   "short_last": 13,
    "sticking_out": 0,
+   "alone": 1,
    "badness": [
-    217.0,
-    6.5,
+    220.8,
+    7.0,
     2.3,
-    225.8
+    230.1
    ],
    "widest": [
     [
-     2.82,
+     2.81,
      19,
      "“Then I heard voices approaching me. Coming through the"
     ],
@@ -182,8 +184,8 @@
     ],
     [
      1.0,
-     14,
-     "“I can’t argue tonight. I don’t mind telling you the story, but I can’t"
+     17,
+     "but these new sensations. But presently a fresh series of impressions"
     ]
    ]
   },
@@ -200,6 +202,7 @@
    "hyphen_runs": 0,
    "short_last": 10,
    "sticking_out": 0,
+   "alone": 0,
    "badness": [
     5.7,
     1.8,
@@ -249,6 +252,7 @@
    "hyphen_runs": 4,
    "short_last": 9,
    "sticking_out": 13,
+   "alone": 0,
    "badness": [
     25.8,
     7.3,

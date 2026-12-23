@@ -26,6 +26,7 @@ impl ImageConverter<'_> {
             Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
             Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
             Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(self.walk(*b))),
+            Tree::HyperRef(b, url) => Tree::HyperRef(Box::new(self.walk(*b)), url),
             Tree::Figure(mut f) => {
                 f.body = self.walk(std::mem::replace(&mut f.body, Tree::Empty()));
                 Tree::Figure(f)
@@ -154,6 +155,14 @@ mod tests {
         let result = run(&config, input);
         // Relative path should be prefixed with the source file's parent directory
         assert!(format!("{result:?}").contains("/docs/subdir/pic.png"));
+    }
+
+    #[test]
+    fn images_in_links_too() {
+        let config = make_config("/docs/subdir/file.md");
+        let pic = image(lit("alt"), lit("pic.png"), image_size(lit("100"), lit("100")));
+        let input = Tree::Document(Box::new(crate::syntax::hyperref(pic, lit("https://a.b"))));
+        assert!(format!("{:?}", run(&config, input)).contains("/docs/subdir/pic.png"));
     }
 
     #[test]

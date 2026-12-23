@@ -23,12 +23,18 @@ def color(r):
     return VERY[1] if r > VERY[0] else WIDE[1] if r > WIDE[0] else NARROW[1] if r < NARROW[0] else None
 
 
-def closeup(pdf):
-    ls = [(y, words) for page, y, words in lines(pdf) if page == PAGE]
-    first = next(i for i, (_, w) in enumerate(ls) if tuple(t for *_, t in w[:3]) == START)
-    last = next((i for i in range(first + 1, len(ls)) if ls[i][1][0][0] > LEFT + 8), len(ls))
-    para = ls[first:last]
-    svg = subprocess.run(["pdftocairo", "-svg", "-f", str(PAGE), "-l", str(PAGE), pdf, "-"], capture_output=True, text=True, check=True).stdout
+def paragraph(pdf, start, page=None, width=WIDTH):
+    """the paragraph that begins with these words, its lines and their
+    baselines, and a drawing of it that is not shown yet"""
+    found = [(p, y, words) for p, y, words in lines(pdf) if page in (None, p)]
+    # (in a narrow column the words are on more than one line)
+    text = [re.sub("[-\u00ad\u2010]$", "", "".join(t for *_, t in words)) for *_, words in found]
+    first = next(i for i in range(len(found)) if "".join(text[i:i + 6]).startswith("".join(start)))
+    page = found[first][0]
+    ls = [(y, words) for p, y, words in found[first:] if p == page]
+    last = next((i for i in range(1, len(ls)) if ls[i][1][0][0] > LEFT + 8), len(ls))
+    para = ls[:last]
+    svg = subprocess.run(["pdftocairo", "-svg", "-f", str(page), "-l", str(page), pdf, "-"], capture_output=True, text=True, check=True).stdout
     glyphs = [(g, float(x), float(y)) for g, x, y in re.findall(r'<use xlink:href="#([\w-]+)" x="([\d.]+)" y="([\d.]+)"/>', svg)]
     # each line's baseline: where most of its letters stand
     ys = [y for *_, y in glyphs]
@@ -38,7 +44,7 @@ def closeup(pdf):
     shapes = [(i, d) for i, d in re.findall(r'<g id="([\w-]+)">\s*(<path d="[^"]*"/>)\s*</g>', svg) if i in used]
     # (groff's spaces are letters without a shape)
     drawn = {i for i, _ in shapes}
-    assert len(drawn) > 30
+    assert len(drawn) > 20
     out = ["<defs>"]
     out += [f'<g id="{i}">{re.sub(r"[0-9]+[.][0-9]+", lambda m: f"{float(m[0]):.2f}", d)}</g>' for i, d in shapes]
     out.append('<g id="page">')
@@ -47,9 +53,27 @@ def closeup(pdf):
         for a, b in zip(words, words[1:]) if y != base[-1] else ():
             if c := color((b[0] - a[1]) / SPACE):
                 out.append(f'<rect x="{a[1]:.2f}" y="{y - 8.5:.2f}" width="{b[0] - a[1]:.2f}" height="11" fill="{c}"/>')
-    out.append(f'<path d="M{EDGE} {base[0] - 10:.1f}V{base[-1] + 4:.1f}" stroke="#d2321e" stroke-width=".35"/>')
+    edge = LEFT + width
+    out.append(f'<path d="M{edge} {base[0] - 10:.1f}V{base[-1] + 4:.1f}" stroke="#d2321e" stroke-width=".35"/>')
     out += [f'<use href="#{g}" x="{x:.2f}" y="{y:.2f}"/>' for g, x, y in glyphs if g in drawn]
     out.append("</g></defs>")
+    return para, base, out
+
+
+def drawing(w, h, out):
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:.0f}" width="{w * 2:g}" height="{h * 2:.0f}"><rect width="100%" height="100%" fill="#fff"/>' + "\n".join(out) + "</svg>\n"
+
+
+def column(pdf, start, width, room=60):
+    """the paragraph alone, with room for what sticks out of the margin"""
+    _, base, out = paragraph(pdf, start, None, width)
+    x0, w, h = LEFT - 6, width + room, base[-1] - base[0] + 20
+    out.append(f'<svg x="0" y="0" width="{w}" height="{h:.1f}" viewBox="{x0} {base[0] - 13:.1f} {w} {h:.1f}"><use href="#page"/></svg>')
+    return drawing(w, h, out)
+
+
+def closeup(pdf):
+    para, base, out = paragraph(pdf, START, PAGE)
     x0, w, h = LEFT - 6, WIDTH + 14, base[-1] - base[0] + 17
 
     def view(x, y, width, height, sx, sy, sw, sh):
@@ -64,7 +88,7 @@ def closeup(pdf):
     wide = word[1] - word[0]
     view(6, top + 10, f"{3 * wide:.1f}", 42, word[0], y - 10, wide, 14)
     view(w - 146, top, 138, 62, EDGE - 58, base[k] - 24.5, 64, 28.75)
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {top + 64:.0f}" width="{w * 2}" height="{(top + 64) * 2:.0f}"><rect width="100%" height="100%" fill="#fff"/>' + "\n".join(out) + "</svg>\n"
+    return drawing(w, top + 64, out)
 
 
 if __name__ == "__main__":

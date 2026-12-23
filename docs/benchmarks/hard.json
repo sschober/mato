@@ -1,0 +1,822 @@
+{
+ "narrow": {
+  "width": 130,
+  "programs": {
+   "mato": {
+    "pages": 43,
+    "lines": 1449,
+    "justified": 1334,
+    "mean": 1.47,
+    "spread": 0.71,
+    "over150": 38.1,
+    "over200": 18.0,
+    "under75": 2.9,
+    "hyphens": 23.5,
+    "hyphen_runs": 11,
+    "short_last": 5,
+    "sticking_out": 0,
+    "alone": 1,
+    "badness": [
+     629.4,
+     10.8,
+     1.2,
+     641.4
+    ],
+    "widest": [
+     [
+      6.79,
+      11,
+      "“Experimental verifica-"
+     ],
+     [
+      7.19,
+      11,
+      "“Some sleight-of-hand"
+     ],
+     [
+      7.25,
+      18,
+      "“It sounds plausible"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.67,
+      8,
+      "down if we began our existence"
+     ],
+     [
+      0.67,
+      34,
+      "sun hopping swiftly across the"
+     ]
+    ]
+   },
+   "latex": {
+    "pages": 40,
+    "lines": 1364,
+    "justified": 1251,
+    "mean": 0.94,
+    "spread": 0.27,
+    "over150": 4.6,
+    "over200": 0.0,
+    "under75": 34.9,
+    "hyphens": 21.3,
+    "hyphen_runs": 10,
+    "short_last": 3,
+    "sticking_out": 252,
+    "alone": 1,
+    "badness": [
+     48.0,
+     9.8,
+     19.5,
+     77.2
+    ],
+    "widest": [
+     [
+      1.62,
+      34,
+      "confusion the earth seemed"
+     ],
+     [
+      1.63,
+      21,
+      "man with a beard—whom I"
+     ],
+     [
+      1.63,
+      30,
+      "my intellect had tricked me."
+     ]
+    ],
+    "narrowest": [
+     [
+      0.56,
+      23,
+      "wool-gathering. Then,“Remark-"
+     ],
+     [
+      0.57,
+      4,
+      "except that our consciousness moves"
+     ]
+    ]
+   },
+   "latex-sloppy": {
+    "pages": 43,
+    "lines": 1461,
+    "justified": 1346,
+    "mean": 1.7,
+    "spread": 0.92,
+    "over150": 48.6,
+    "over200": 27.9,
+    "under75": 2.5,
+    "hyphens": 14.8,
+    "hyphen_runs": 3,
+    "short_last": 4,
+    "sticking_out": 0,
+    "alone": 2,
+    "badness": [
+     1273.8,
+     6.8,
+     0.6,
+     1281.2
+    ],
+    "widest": [
+     [
+      6.79,
+      10,
+      "“Experimental verifica-"
+     ],
+     [
+      7.18,
+      11,
+      "“Some sleight-of-hand"
+     ],
+     [
+      7.25,
+      18,
+      "“It sounds plausible"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.65,
+      8,
+      "all directions of Space, but you"
+     ],
+     [
+      0.65,
+      34,
+      "of the stars, save now and then"
+     ]
+    ]
+   },
+   "groff": {
+    "pages": 44,
+    "lines": 1520,
+    "justified": 1405,
+    "mean": 2.44,
+    "spread": 1.36,
+    "over150": 74.5,
+    "over200": 53.5,
+    "under75": 0.0,
+    "hyphens": 18.8,
+    "hyphen_runs": 9,
+    "short_last": 3,
+    "sticking_out": 0,
+    "alone": 3,
+    "badness": [
+     2958.9,
+     8.7,
+     1.0,
+     2968.6
+    ],
+    "widest": [
+     [
+      12.13,
+      3,
+      "slight accession of"
+     ],
+     [
+      12.56,
+      17,
+      "you know, diluted"
+     ],
+     [
+      13.05,
+      34,
+      "excessively unpleasant."
+     ]
+    ],
+    "narrowest": [
+     [
+      1.0,
+      14,
+      "Traveller. Then, when we had"
+     ],
+     [
+      1.0,
+      21,
+      "time travelling in the interval"
+     ]
+    ]
+   }
+  }
+ },
+ "narrowest": {
+  "width": 80,
+  "programs": {
+   "mato": {
+    "pages": 71,
+    "lines": 2428,
+    "justified": 2299,
+    "mean": 2.54,
+    "spread": 1.73,
+    "over150": 66.0,
+    "over200": 53.4,
+    "under75": 1.3,
+    "hyphens": 24.9,
+    "hyphen_runs": 30,
+    "short_last": 1,
+    "sticking_out": 0,
+    "alone": 11,
+    "badness": [
+     3507.8,
+     11.8,
+     1.7,
+     3521.3
+    ],
+    "widest": [
+     [
+      12.28,
+      15,
+      "“To travel"
+     ],
+     [
+      12.79,
+      46,
+      "“Story be"
+     ],
+     [
+      12.98,
+      64,
+      "white stone,"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.67,
+      29,
+      "minute or so. Then"
+     ],
+     [
+      0.68,
+      21,
+      "fair,” said the Time"
+     ]
+    ]
+   },
+   "latex": {
+    "pages": 60,
+    "lines": 2048,
+    "justified": 1931,
+    "mean": 0.83,
+    "spread": 0.26,
+    "over150": 3.0,
+    "over200": 0.0,
+    "under75": 59.1,
+    "hyphens": 22.0,
+    "hyphen_runs": 14,
+    "short_last": 1,
+    "sticking_out": 795,
+    "alone": 2,
+    "badness": [
+     71.4,
+     10.4,
+     39.6,
+     121.4
+    ],
+    "widest": [
+     [
+      1.63,
+      20,
+      "Filby said he was"
+     ],
+     [
+      1.63,
+      28,
+      "take to do things"
+     ],
+     [
+      1.63,
+      30,
+      "attended the pre-"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.56,
+      3,
+      "Breadth, Thickness,"
+     ],
+     [
+      0.56,
+      3,
+      "length, breadth, and"
+     ]
+    ]
+   },
+   "latex-sloppy": {
+    "pages": 72,
+    "lines": 2494,
+    "justified": 2332,
+    "mean": 3.69,
+    "spread": 2.65,
+    "over150": 77.3,
+    "over200": 67.8,
+    "under75": 0.3,
+    "hyphens": 6.3,
+    "hyphen_runs": 0,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 39,
+    "badness": [
+     5121.3,
+     2.9,
+     1.6,
+     5125.9
+    ],
+    "widest": [
+     [
+      14.15,
+      34,
+      "the curious"
+     ],
+     [
+      14.18,
+      35,
+      "The next"
+     ],
+     [
+      14.9,
+      27,
+      "After an"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.68,
+      14,
+      "said the Time Trav-"
+     ],
+     [
+      0.68,
+      15,
+      "Dimensions. Long"
+     ]
+    ]
+   },
+   "groff": {
+    "pages": 75,
+    "lines": 2572,
+    "justified": 2410,
+    "mean": 4.21,
+    "spread": 3.1,
+    "over150": 87.1,
+    "over200": 75.0,
+    "under75": 0.0,
+    "hyphens": 18.5,
+    "hyphen_runs": 10,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 43,
+    "badness": [
+     5565.1,
+     8.7,
+     2.1,
+     5575.8
+    ],
+    "widest": [
+     [
+      20.08,
+      4,
+      "There is,"
+     ],
+     [
+      20.46,
+      42,
+      "“Tell you"
+     ],
+     [
+      21.41,
+      27,
+      "ished in"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.0,
+      11,
+      "about in the other"
+     ],
+     [
+      1.0,
+      61,
+      "the start were less"
+     ]
+    ]
+   }
+  }
+ },
+ "german": {
+  "width": 130,
+  "programs": {
+   "mato": {
+    "pages": 1,
+    "lines": 16,
+    "justified": 12,
+    "mean": 1.37,
+    "spread": 0.75,
+    "over150": 16.7,
+    "over200": 16.7,
+    "under75": 0.0,
+    "hyphens": 91.7,
+    "hyphen_runs": 2,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 1,
+    "badness": [
+     744.3,
+     34.4,
+     18.8,
+     797.4
+    ],
+    "widest": [
+     [
+      1.4,
+      1,
+      "gesellschaft verlangt für das"
+     ],
+     [
+      2.32,
+      1,
+      "Mehrfamilienhaus eine Un-"
+     ],
+     [
+      3.53,
+      1,
+      "zungsschilderhersteller hat"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.87,
+      1,
+      "waltung bleibt die Zwischenfi-"
+     ],
+     [
+      0.9,
+      1,
+      "nanzierungsvereinbarung un-"
+     ]
+    ]
+   },
+   "latex": {
+    "pages": 1,
+    "lines": 15,
+    "justified": 12,
+    "mean": 0.93,
+    "spread": 0.24,
+    "over150": 0.0,
+    "over200": 0.0,
+    "under75": 33.3,
+    "hyphens": 66.7,
+    "hyphen_runs": 1,
+    "short_last": 0,
+    "sticking_out": 4,
+    "alone": 0,
+    "badness": [
+     35.1,
+     26.7,
+     33.3,
+     95.1
+    ],
+    "widest": [
+     [
+      1.01,
+      1,
+      "kehrsgenehmigung und Woh-"
+     ],
+     [
+      1.28,
+      1,
+      "renordnung hilft dann nicht"
+     ],
+     [
+      1.4,
+      1,
+      "gesellschaft verlangt für das"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.63,
+      1,
+      "einbarung unwirksam, und auch"
+     ],
+     [
+      0.66,
+      1,
+      "denklichkeitsbescheinigung der"
+     ]
+    ]
+   },
+   "latex-sloppy": {
+    "pages": 1,
+    "lines": 17,
+    "justified": 12,
+    "mean": 4.81,
+    "spread": 4.28,
+    "over150": 75.0,
+    "over200": 66.7,
+    "under75": 0.0,
+    "hyphens": 66.7,
+    "hyphen_runs": 0,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 2,
+    "badness": [
+     4361.2,
+     23.5,
+     11.8,
+     4396.5
+    ],
+    "widest": [
+     [
+      6.92,
+      1,
+      "vereinbarung unwirksam,"
+     ],
+     [
+      11.16,
+      1,
+      "der Bezirksschornstein-"
+     ],
+     [
+      15.56,
+      1,
+      "fegermeisterin. Ohne"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.96,
+      1,
+      "Die Haftpflichtversicherungs-"
+     ],
+     [
+      1.0,
+      1,
+      "Mehrfamilienhaus eine Unbe-"
+     ]
+    ]
+   },
+   "groff": {
+    "pages": 1,
+    "lines": 17,
+    "justified": 12,
+    "mean": 4.73,
+    "spread": 2.85,
+    "over150": 91.7,
+    "over200": 75.0,
+    "under75": 0.0,
+    "hyphens": 83.3,
+    "hyphen_runs": 1,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 2,
+    "badness": [
+     4836.5,
+     29.4,
+     17.6,
+     4883.6
+    ],
+    "widest": [
+     [
+      6.67,
+      1,
+      "rungsgesellschaft verlangt"
+     ],
+     [
+      8.68,
+      1,
+      "Der Geschwindigkeitsbe-"
+     ],
+     [
+      10.72,
+      1,
+      "Die Haftpflichtversiche-"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.18,
+      1,
+      "nung hilft dann nicht weiter."
+     ],
+     [
+      1.57,
+      1,
+      "bleibt die Zwischenfinanzie-"
+     ]
+    ]
+   }
+  }
+ },
+ "addresses": {
+  "width": 190,
+  "programs": {
+   "mato": {
+    "pages": 1,
+    "lines": 12,
+    "justified": 9,
+    "mean": 2.67,
+    "spread": 1.71,
+    "over150": 66.7,
+    "over200": 66.7,
+    "under75": 0.0,
+    "hyphens": 0.0,
+    "hyphen_runs": 0,
+    "short_last": 1,
+    "sticking_out": 0,
+    "alone": 2,
+    "badness": [
+     3021.1,
+     0.0,
+     25.0,
+     3046.1
+    ],
+    "widest": [
+     [
+      3.06,
+      1,
+      "html and the rules of Markdown are"
+     ],
+     [
+      3.1,
+      1,
+      "at https://spec.commonmark.org/0.31.2/"
+     ],
+     [
+      6.87,
+      1,
+      "main/docs/benchmarks/measure.py as"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.0,
+      1,
+      "docs/benchmarks/hard.py from a few lines"
+     ],
+     [
+      1.0,
+      1,
+      "in https://github.com/sschober/mato/blob/"
+     ]
+    ]
+   },
+   "latex": {
+    "pages": 1,
+    "lines": 10,
+    "justified": 6,
+    "mean": 0.96,
+    "spread": 0.15,
+    "over150": 0.0,
+    "over200": 0.0,
+    "under75": 16.7,
+    "hyphens": 0.0,
+    "hyphen_runs": 0,
+    "short_last": 0,
+    "sticking_out": 3,
+    "alone": 0,
+    "badness": [
+     10.4,
+     0.0,
+     30.0,
+     40.4
+    ],
+    "widest": [
+     [
+      1.0,
+      1,
+      "The manual of groff is at https://www.gnu."
+     ],
+     [
+      1.0,
+      1,
+      "and it tells how lines are measured in https:"
+     ],
+     [
+      1.15,
+      1,
+      "the rules of Markdown are at https://spec."
+     ]
+    ],
+    "narrowest": [
+     [
+      0.66,
+      1,
+      "benchmarks/hard.py from a few lines of text,"
+     ],
+     [
+      0.96,
+      1,
+      "org/software/groff/manual/groff.html and"
+     ]
+    ]
+   },
+   "latex-sloppy": {
+    "pages": 1,
+    "lines": 13,
+    "justified": 5,
+    "mean": 3.6,
+    "spread": 1.59,
+    "over150": 80.0,
+    "over200": 80.0,
+    "under75": 0.0,
+    "hyphens": 0.0,
+    "hyphen_runs": 0,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 6,
+    "badness": [
+     2659.2,
+     0.0,
+     46.2,
+     2705.4
+    ],
+    "widest": [
+     [
+      4.04,
+      1,
+      "and the rules of Markdown are at"
+     ],
+     [
+      4.56,
+      1,
+      "from a few lines of text, and it"
+     ],
+     [
+      5.62,
+      1,
+      "tells how lines are measured in"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.0,
+      1,
+      "The manual of groff is at https://www.gnu."
+     ],
+     [
+      2.79,
+      1,
+      "for all to read. This page is made by"
+     ]
+    ]
+   },
+   "groff": {
+    "pages": 1,
+    "lines": 14,
+    "justified": 7,
+    "mean": 9.37,
+    "spread": 11.29,
+    "over150": 85.7,
+    "over200": 85.7,
+    "under75": 0.0,
+    "hyphens": 100.0,
+    "hyphen_runs": 0,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 6,
+    "badness": [
+     3206.6,
+     25.0,
+     42.9,
+     3274.5
+    ],
+    "widest": [
+     [
+      8.4,
+      1,
+      "The manual of groff is at"
+     ],
+     [
+      9.99,
+      1,
+      "rules of Markdown are at"
+     ],
+     [
+      35.99,
+      1,
+      "by https://github.com/ss-"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.02,
+      1,
+      "emphasis for all to read. This page is made"
+     ],
+     [
+      2.23,
+      1,
+      "marks/hard.py from a few lines of text,"
+     ]
+    ]
+   }
+  }
+ }
+}
