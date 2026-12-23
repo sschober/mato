@@ -239,6 +239,7 @@ pub fn marks(lang: &str, src: &str) -> Marks {
     match name.as_str() {
         "" => Vec::new(),
         "diff" | "patch" => diff(src),
+        "markdown" | "md" => markdown(src),
         "html" | "xml" | "svg" | "xhtml" => markup(src),
         name => LANGS.iter().find(|l| l.names.contains(&name)).map_or_else(Vec::new, |l| words(l, src)),
     }
@@ -262,6 +263,181 @@ fn diff(src: &str) -> Marks {
         at += line.len();
     }
     out
+}
+
+/// Markdown with mato's own marks: headings, commands and the marks of
+/// lists, notes and the like are keywords, code and addresses strings, and
+/// emphasized text has the color of numbers
+fn markdown(src: &str) -> Marks {
+    let mut out = Vec::new();
+    let line_at = |at: usize| &src[at..at + src[at..].find('\n').unwrap_or(src.len() - at)];
+    let mut at = 0;
+    // the meta data
+    if line_at(0).trim_end() == "---" {
+        if let Some(n) = src[3..].find("\n---") {
+            out.push((0..3, Kind::Comment));
+            out.extend(marks("yaml", &src[3..3 + n]).into_iter().map(|(r, k)| (r.start + 3..r.end + 3, k)));
+            out.push((3 + n + 1..3 + n + 4, Kind::Comment));
+            at = 3 + n + 4;
+        }
+    }
+    // where the paragraph that goes on here started
+    let mut para = at;
+    while at < src.len() {
+        let line = line_at(at);
+        let text = line.trim();
+        let from = at + line.len() - line.trim_start().len();
+        let next = (at + line.len() + 1).min(src.len());
+        let hashes = text.bytes().take_while(|c| *c == b'#').count();
+        let ticks = text.bytes().take_while(|c| *c == b'`').count();
+        let whole = if (1..=6).contains(&hashes) && matches!(text.as_bytes().get(hashes), None | Some(b' ')) || text.starts_with("//") {
+            Some(Kind::Keyword)
+        } else if text.len() >= 3 && text.bytes().all(|c| matches!(c, b'-' | b'|' | b':' | b' ')) || text.len() >= 3 && text.bytes().all(|c| c == b'*') {
+            Some(Kind::Comment)
+        } else {
+            None
+        };
+        if text.is_empty() || whole.is_some() {
+            inline(src, para, at, &mut out);
+            out.extend(whole.map(|k| (from..from + text.len(), k)));
+            (at, para) = (next, next);
+        } else if ticks >= 3 && !text[ticks..].contains('`') {
+            inline(src, para, at, &mut out);
+            out.push((from..from + text.len(), Kind::Comment));
+            let mut end = next;
+            while end < src.len() && !(line_at(end).trim().len() >= ticks && line_at(end).trim().bytes().all(|c| c == b'`')) {
+                end = (end + line_at(end).len() + 1).min(src.len());
+            }
+            // (Markdown in Markdown is left at one level)
+            let lang = language(text[ticks..].trim());
+            if !matches!(lang, "markdown" | "md") {
+                out.extend(marks(lang, &src[next..end]).into_iter().map(|(r, k)| (r.start + next..r.end + next, k)));
+            }
+            if end < src.len() {
+                let close = line_at(end);
+                let from = end + close.len() - close.trim_start().len();
+                out.push((from..from + close.trim().len(), Kind::Comment));
+                end = (end + close.len() + 1).min(src.len());
+            }
+            (at, para) = (end, end);
+        } else if text.starts_with("<!--") {
+            inline(src, para, at, &mut out);
+            let end = src[from..].find("-->").map_or(src.len(), |n| from + n + 3);
+            out.push((from..end, Kind::Comment));
+            (at, para) = (end, end);
+        } else {
+            at = next;
+        }
+    }
+    inline(src, para, src.len(), &mut out);
+    out
+}
+
+/// the marks within a paragraph
+fn inline(src: &str, from: usize, end: usize, out: &mut Marks) {
+    let b = &src.as_bytes()[..end];
+    let mut i = from;
+    // the open parentheses: is it a note's?
+    let mut open: Vec<bool> = Vec::new();
+    // no emphasis with this mark, once, twice or three times, and no code ends any more
+    let mut none = [[false; 3]; 3];
+    let mut no_code = false;
+    let word = |c: Option<&u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || *c >= 0x80);
+    while i < end {
+        let start = i == from || b[i - 1] == b'\n';
+        if start {
+            i += b[i..].iter().take_while(|c| **c == b' ' || **c == b'\t').count();
+            let rest = &b[i..];
+            let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+            let mark = match rest.first() {
+                Some(b'-' | b'*' | b'+') if matches!(rest.get(1), Some(b' ' | b'\t')) => 1,
+                Some(b'>') if rest.get(1) != Some(&b'(') && !rest.starts_with(b">>(") => 1,
+                Some(b':') if rest.get(1) == Some(&b' ') => 1,
+                Some(b'%') => rest.iter().take_while(|c| **c == b'%').count(),
+                _ if (1..10).contains(&digits) && matches!(rest.get(digits), Some(b'.' | b')')) && matches!(rest.get(digits + 1), Some(b' ')) => digits + 1,
+                _ => 0,
+            };
+            if mark > 0 {
+                out.push((i..i + mark, Kind::Keyword));
+                i += mark;
+                continue;
+            }
+            if i >= end {
+                break;
+            }
+        }
+        let rest = &b[i..];
+        let c = b[i];
+        let prev = i.checked_sub(1).filter(|p| *p >= from).map(|p| &b[p]);
+        // what ends at a sign on the same line
+        let to = |sign: u8| rest.iter().take(400).take_while(|c| **c != b'\n').position(|c| *c == sign);
+        // (counted for these only: it would be slow for every character)
+        let marks = matches!(c, b'`' | b'*' | b'_' | b'~');
+        let run = if marks { rest.iter().take_while(|x| **x == c).count() } else { 1 };
+        let part = match c {
+            b'\\' if rest.get(1) == Some(&b'{') => to(b'}').map(|n| (n + 1, Kind::Keyword)),
+            b'\\' => {
+                i += 1 + src[i + 1..end].chars().next().map_or(0, char::len_utf8);
+                continue;
+            }
+            b'`' if !no_code => {
+                let mut at = run;
+                let close = loop {
+                    let Some(n) = memchr::memchr(b'`', &rest[at..]) else { break None };
+                    let m = rest[at + n..].iter().take_while(|c| **c == b'`').count();
+                    at += n + m;
+                    if m == run {
+                        break Some(at);
+                    }
+                };
+                no_code = close.is_none();
+                close.map(|n| (n, Kind::String))
+            }
+            b'*' | b'_' | b'~' if run <= 3 && (c != b'~' || run == 2) => {
+                let failed = &mut none[usize::from(c == b'_') + 2 * usize::from(c == b'~')][run - 1];
+                let opens = rest.get(run).is_some_and(|c| !c.is_ascii_whitespace()) && (c == b'*' || !word(prev));
+                let mut at = run;
+                let mut close = None;
+                while opens && !*failed && close.is_none() {
+                    let Some(n) = memchr::memchr(c, &rest[at..]) else { break };
+                    let m = rest[at + n..].iter().take_while(|x| **x == c).count();
+                    if m == run && !rest[at + n - 1].is_ascii_whitespace() && (c == b'*' || !word(rest.get(at + n + m))) {
+                        close = Some(at + n + m);
+                    }
+                    at += n + m;
+                }
+                *failed |= opens && close.is_none();
+                close.map(|n| (n, Kind::Number))
+            }
+            b'{' => to(b'}').filter(|n| *n > 1).map(|n| (n + 1, Kind::Number)),
+            b'^' | b'<' | b'>' | b'#' if rest.get(1) == Some(&b'(') || rest.starts_with(b">>(") => {
+                let n = if rest[1] == b'(' { 2 } else { 3 };
+                open.push(true);
+                Some((n, Kind::Keyword))
+            }
+            b'<' if rest.starts_with(b"<http") => to(b'>').map(|n| (n + 1, Kind::String)),
+            b'(' => {
+                // (a link's address)
+                let address = if prev == Some(&b']') { to(b')') } else { None };
+                if address.is_none() {
+                    open.push(false);
+                }
+                address.map(|n| (n + 1, Kind::String))
+            }
+            b')' => (open.pop() == Some(true)).then_some((1, Kind::Keyword)),
+            b'[' if matches!(rest.get(1), Some(b'^' | b'@')) => to(b']').map(|n| (n + 1, Kind::Keyword)),
+            b'[' if start || matches!(prev, Some(b' ')) => to(b']').filter(|n| rest[*n..].starts_with(b"]: ")).map(|n| (rest.iter().take_while(|c| **c != b'\n').count(), n)).map(|(n, _)| (n, Kind::String)),
+            b'@' if !word(prev) && word(rest.get(1)) => Some((1 + rest[1..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')).count(), Kind::Keyword)),
+            b'|' => Some((1, Kind::Comment)),
+            _ => None,
+        };
+        if let Some((n, kind)) = part {
+            out.push((i..i + n, kind));
+            i += n;
+        } else {
+            i += if marks { run } else { src[i..].chars().next().map_or(1, char::len_utf8) };
+        }
+    }
 }
 
 fn markup(src: &str) -> Marks {
@@ -599,6 +775,11 @@ mod tests {
             ("css", "a:hover { color: #fff; margin: 1.5em 0 } /* x */", "k:color n:#fff k:margin n:1.5em n:0 c:/* x */"),
             ("html", "<!-- a --><p class=\"b\">c</p> 1 < 2", "c:<!-- a --> k:p s:\"b\" k:p"),
             ("diff", "--- a\n+++ b\n@@ 1 @@\n-x\n+y\n z", "c:--- a c:+++ b k:@@ 1 @@ r:-x a:+y"),
+            ("md", "# A *b*\n\n- *a* `b*` **c**\n  2. x", "k:# A *b* k:- n:*a* s:`b*` n:**c** k:2."),
+            ("md", "---\ntitle: x\n---\n\n%It is^(a *b* (c)) >(d) \\*e*", "c:--- k:title c:--- k:% k:^( n:*b* k:) k:>( k:)"),
+            ("md", "[a](b) ![c](d) [@e, 1] @f a@g [h]\n\n[i]: j", "s:(b) s:(d) k:[@e, 1] k:@f s:[i]: j"),
+            ("markdown", "| a | b |\n|:--|--|\n\n//toc\n\n> {Sm} snake_case_x\n>>(M)", "c:| c:| c:| c:|:--|--| k://toc k:> n:{Sm} k:>>( k:)"),
+            ("md", "```rust\nlet a;\n```\n<!-- x -->\n_a\nb_", "c:```rust k:let c:``` c:<!-- x --> n:_a\nb_"),
             ("text", "if \"a\"", ""),
             ("", "if \"a\"", ""),
         ] {
@@ -630,14 +811,14 @@ mod tests {
 
     #[test]
     fn whatever_comes_is_in_order_and_in_bounds() {
-        let bits = ["\"", "'", "`", "\\", "/", "*", "#", "é", "🍅", "\n", " ", "r#", "<", "-", "0", "1.", "a", ":", "{", "}", "//", "/*", "<!--", "'''", "@", "+"];
+        let bits = ["\"", "'", "`", "\\", "/", "*", "#", "é", "🍅", "\n", " ", "r#", "<", "-", "0", "1.", "a", ":", "{", "}", "//", "/*", "<!--", "'''", "@", "+", "[", "]", "(", ")", "^(", ">(", "_", "~~", "|", "%", "```", "---", "\n\n"];
         let mut n = 7u64;
         for round in 0..3000 {
             let src: String = (0..12 + round % 9).map(|_| {
                 n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
                 bits[(n >> 33) as usize % bits.len()]
             }).collect();
-            for lang in LANGS.iter().map(|l| l.names[0]).chain(["diff", "html"]) {
+            for lang in LANGS.iter().map(|l| l.names[0]).chain(["diff", "html", "md"]) {
                 let mut at = 0;
                 for (r, _) in marks(lang, &src) {
                     assert!(r.start >= at && r.end > r.start && src.get(r.clone()).is_some(), "{lang}: {src:?} {r:?}");

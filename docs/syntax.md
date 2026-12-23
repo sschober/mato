@@ -68,7 +68,7 @@ A blank line directly before a heading starts no extra paragraph.
 
 A heading starts with one to six `#` signs and a space. The more signs, the lower its level:
 
-```
+```markdown
 # Level one
 ## Level two
 ### Level three
@@ -104,14 +104,14 @@ bookmarks shown.
 
 Lists have bullets or numbers, can hold further lists, and can have boxes to tick:
 
-```
+```markdown
 - first item
   continued on an indented line
   - nested item (two more spaces)
 - second item
 ```
 
-```
+```markdown
 1. first step
 2. second step
    - with a detail
@@ -130,7 +130,7 @@ apart; it is still one list.
 After a blank line, everything indented to the item's text belongs to the item:
 paragraphs, quotations, code between backticks, lists.
 
-```
+```markdown
 1. Pack
 
    Boots, a map, and something to eat.
@@ -146,7 +146,7 @@ below each other.
 
 A quotation is set apart from the text around it. Each of its lines starts with `>`:
 
-```
+```markdown
 > Quoted text, indented on both sides.
 >
 > - it may hold lists, headings and
@@ -157,7 +157,7 @@ A quotation is set apart from the text around it. Each of its lines starts with 
 
 A table is written with bars between its columns and a line of hyphens under its head:
 
-```
+```markdown
 | Name   | Amount | Note  |
 |:-------|-------:|:-----:|
 | Apples |     12 | fresh |
@@ -177,7 +177,7 @@ which only the source has.
 
 Program code and other text that must stay exactly as typed goes between two lines of three backticks:
 
-````
+````markdown
 ```rust
 fn main() {}
 ```
@@ -203,7 +203,8 @@ On a web page the block scrolls instead.
 When a block names its language, mato sets its keywords, strings, comments and numbers in colors, in the PDF as on the web page.
 It knows these languages, each also by its usual short name such as `rs`, `py` or `ts`:
 
-Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell scripts, SQL, JSON, YAML, TOML, HTML, XML, CSS and `diff`.
+Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, shell scripts, SQL, JSON, YAML, TOML, HTML, XML, CSS, `diff` and
+Markdown with mato's own marks.
 
 The code of any other language stays in one color, and so does a block without a language. mato goes by words and signs and does not
 understand the code, so types and the names of functions have no color. The [style sheet](style.md#code-in-colors) can
@@ -213,7 +214,7 @@ change the colors or turn them off.
 
 To point at some lines of a block, give their numbers in braces after the language. They get a colored ground:
 
-````
+````markdown
 ```rust {2,4-5}
 let mut n = 0;
 for word in text.split(' ') {
@@ -244,7 +245,7 @@ code itself stays as it is, so it can be copied without any marks in it.
 
 What is to be known about a document, such as its title and its author, can stand in a block at its very beginning:
 
-```
+```markdown
 ---
 title: Why mato?
 author: Sven Schober
@@ -259,7 +260,7 @@ The block is a `---` line, then `key: value` lines, then a closing
 
 An image is written like a link with a `!` in front. The text in the brackets becomes its caption:
 
-```
+```markdown
 ![Caption](picture.jpg)
 ![Caption|200x120](drawing.svg)
 ![Caption](picture.jpg "Title")
@@ -283,7 +284,7 @@ the image.
 
 A chapter mark is a large ornamental letter in the margin that shows where something new begins:
 
-```
+```markdown
 >>(\{mato_dark_green}s)
 ```
 
@@ -297,7 +298,7 @@ marks as the weekday's initial.
 
 Some things are not text but instructions for setting it, such as starting a new page. Each is a line that starts with `//`:
 
-```
+```markdown
 //pagebreak
 //space 2
 //keep 5
@@ -324,7 +325,7 @@ Any other command is left out, with a warning. HTML leaves the first three out, 
 
 A part of a text, or all of it, can be set in several columns side by side, as in a newspaper:
 
-```
+```markdown
 //columns 2
 
 Text in two columns …
@@ -353,7 +354,7 @@ a phone.
 
 mato can make the table of contents and put in page numbers, so that you never have to count or update them:
 
-```
+```markdown
 ## Contents
 
 //toc
@@ -371,7 +372,7 @@ Lower levels are indented, and every entry is a link. A document has one such ta
 `//figures` lists the [figures](#numbered-figures-and-tables) that have a number, `//tables` the tables, both with their
 captions and pages. They can stand anywhere, for example below the contents:
 
-```
+```markdown
 # Figures
 
 //figures
@@ -412,7 +413,7 @@ h1    { break-before: page; }
 where the chapters are bold, and in the PDF's bookmarks. If a document has no
 `#`, its `##` count as the highest level.
 
-```
+```markdown
 # Preface {-}
 
 See [chapter #](#fonts) and [section #](#kerning).
@@ -427,7 +428,7 @@ one. In a link to a heading, `#` is the heading's number; after the word for a p
 
 Pictures and tables can have numbers, and the text can refer to them by name. mato counts, and puts the right number in each place:
 
-```
+```markdown
 [Figure #](#page) shows a page, [table #](#prices) what it costs.
 
 ![A page/page/](page.svg)
@@ -464,7 +465,7 @@ After the word for a page (page, p., Seite, S.) it is the number of the page.
 
 An index lists terms with the pages they are on. You mark the terms in the text, and mato makes the list:
 
-```
+```markdown
 No #(line) stands out for its wide #(spaces = word space). Where it must, a
 word is divided: #(hyphenation = line > hyphenation) follows the language.
 Small capitals#(= capitals > small) keep it calm.
@@ -501,7 +502,7 @@ A web page has no page numbers: the index names the sections the term is in.
 
 mato can cite books and articles from a file that describes them, and list the ones you cited at the end:
 
-```
+```markdown
 ---
 bibliography: books.bib
 ---

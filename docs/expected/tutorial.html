@@ -520,7 +520,7 @@ page itself is a mato document, <code>docs/tutorial/tutorial.md</code>.
 <p>Everything is one program, <code>mato</code>. Install it from mato's repository
 and fetch its fonts and hyphenation patterns:
 </p>
-<pre><code>cargo install --git https://github.com/sschober/mato matoset
+<pre><code class="language-sh">cargo install --git https://github.com/sschober/mato matoset
 mato fonts install
 mato check
 </code></pre>
@@ -539,7 +539,7 @@ and <code>man mato-html</code> and the like each one.
 
 <p>Write a file <code>hello.md</code>:
 </p>
-<pre><code># Hello
+<pre><code class="language-markdown"><span class="keyword"># Hello</span>
 
 This is my first document. It has two paragraphs, and this
 line break is only where I pressed return.
@@ -549,7 +549,7 @@ Here the second paragraph begins.
 
 <p>and set it:
 </p>
-<pre><code>mato hello.md
+<pre><code class="language-sh">mato hello.md
 mato html hello.md &gt; hello.html
 </code></pre>
 
@@ -563,7 +563,7 @@ paragraph does nothing, so you can wrap the source wherever you like.
 
 <p>Most marks look like ordinary Markdown:
 </p>
-<pre><code>_italic_, **bold**, `code`, "quotes", 1990--1999, and a dash---like this.
+<pre><code class="language-markdown"><span class="number">_italic_</span>, <span class="number">**bold**</span>, <span class="string">`code`</span>, "quotes", 1990--1999, and a dash---like this.
 </code></pre>
 
 <p>gives <em>italic</em>, <strong>bold</strong>, <code>code</code>, &ldquo;quotes&rdquo;, <span class="oldstyle-nums">1990</span>&ndash;<span class="oldstyle-nums">1999</span>, and a dash&mdash;like
@@ -573,7 +573,7 @@ and three an em dash.
 <p>Two marks are mato's own. A footnote follows its word directly, with a
 caret and the note in parentheses:
 </p>
-<pre><code>Knuth^(Donald E. Knuth, who wrote TeX.) broke paragraphs as a whole.
+<pre><code class="language-markdown">Knuth<span class="keyword">^(</span>Donald E. Knuth, who wrote TeX.<span class="keyword">)</span> broke paragraphs as a whole.
 </code></pre>
 
 <p>Knuth<sup class="footnote-ref" id="fnref-1"><a href="#fn-1">1</a></sup> broke paragraphs as a whole.
@@ -588,9 +588,9 @@ paragraph; it may stand on a line of its own above it.
 
 <p>Headings divide a text, and links lead from one place in it to another. A heading starts with <code>#</code> signs, one for each level:
 </p>
-<pre><code># Level one
-## Level two
-### Level three
+<pre><code class="language-markdown"><span class="keyword"># Level one</span>
+<span class="keyword">## Level two</span>
+<span class="keyword">### Level three</span>
 </code></pre>
 
 <p>There are six levels, as in Markdown; four to six look like three.
@@ -624,7 +624,7 @@ numbered, and with <code>footnotes</code> they stand at the foot of the page.
 initial, two lines deep, and two percent signs make it three lines
 deep. This tutorial begins with one:
 </p>
-<pre><code>%Markdown goes in, a typeset PDF ...
+<pre><code class="language-markdown"><span class="keyword">%</span>Markdown goes in, a typeset PDF ...
 </code></pre>
 
 <p>A chapter mark is a line of its own, <code>&gt;&gt;(M)</code>, which puts a large letter
@@ -643,7 +643,7 @@ are left as they are and show the font's default figures.
 
 <p>mato comes with page styles: <code>mato styles</code> lists them, and
 </p>
-<pre><code>mato --style modern hello.md
+<pre><code class="language-sh">mato --style modern hello.md
 </code></pre>
 
 <p>sets the document in one of them, here flush left in a sans serif with
@@ -653,15 +653,15 @@ and, for talks, <code>slides</code>.
 <p>The look of a document can also live next to it, in a style sheet called
 <code>style.css</code>. It is written in CSS, of which mato knows a small part:
 </p>
-<pre><code>@import "classic";
+<pre><code class="language-css"><span class="keyword">@import</span> <span class="string">"classic"</span>;
 
-:root { --lang: en; --accent: #127CA6; }
+:root { <span class="keyword">--lang</span>: en; <span class="keyword">--accent</span>: <span class="number">#127CA6</span>; }
 
-@page { size: A5; margin: 2cm; }
+<span class="keyword">@page</span> { <span class="keyword">size</span>: A5; <span class="keyword">margin</span>: <span class="number">2cm</span>; }
 
-body { font: 11pt/14pt Alegreya; }
-h2   { color: var(--accent); }
-p    { text-indent: 1.5em; }
+body { <span class="keyword">font</span>: <span class="number">11pt</span>/<span class="number">14pt</span> Alegreya; }
+h2   { <span class="keyword">color</span>: var(--accent); }
+p    { <span class="keyword">text-indent</span>: <span class="number">1.5em</span>; }
 </code></pre>
 
 <p>It starts from the style <code>classic</code> and sets the language for the
@@ -679,18 +679,18 @@ new one at every heading of level one.
 
 <p>Everything together, in a page of a diary:
 </p>
-<pre><code># 29. November 2026
-&gt;&gt;(\{mato_dark_green}s)
+<pre><code class="language-markdown"><span class="keyword"># 29. November 2026</span>
+<span class="keyword">&gt;&gt;(</span><span class="keyword">\{mato_dark_green}</span>s<span class="keyword">)</span>
 
-## Sunday
+<span class="keyword">## Sunday</span>
 
-&lt;(Morning)
-%Slept long, then a walk along the river^(The one behind the
-old mill, not the canal.). &gt;(Cold, 2 °C) The fog stayed until
+<span class="keyword">&lt;(</span>Morning<span class="keyword">)</span>
+<span class="keyword">%</span>Slept long, then a walk along the river<span class="keyword">^(</span>The one behind the
+old mill, not the canal.<span class="keyword">)</span>. <span class="keyword">&gt;(</span>Cold, 2 °C<span class="keyword">)</span> The fog stayed until
 noon.
 
-&lt;(Evening)
-Read about {pdf} fonts and _why_ small caps need their own
+<span class="keyword">&lt;(</span>Evening<span class="keyword">)</span>
+Read about <span class="number">{pdf}</span> fonts and <span class="number">_why_</span> small caps need their own
 glyphs.
 </code></pre>
 

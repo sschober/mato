@@ -248,7 +248,7 @@ def showcase(work, out):
         sections.append(
             f'<section class="feature" id="{sid}"><h2>{html.escape(title)}</h2>'
             f'<p>{note} <span class="also">As <a href="showcase/{b}.pdf">PDF</a>, as <a href="showcase/{b}.html">web page</a>.</span></p>'
-            f'<div class="pair"><pre><code>{html.escape(text)}</code></pre>'
+            f'<div class="pair">{in_colors("markdown", text.split(chr(10)))}'
             f'<a class="sheet" href="showcase/{b}.pdf"><img src="showcase/{b}.png" alt="{html.escape(title)}, set by mato" '
             f'width="{png_width(src / f"{b}.png") // 2}" loading="lazy"></a></div>{warn}</section>'
         )
@@ -456,12 +456,12 @@ def index(work, out):
     for f in [*hero.glob("*.webp"), *hero.glob("*.pdf")]:
         shutil.copy(f, out / "hero" / f.name)
     pick = "".join(f'<button type="button" data-style="{s}" aria-pressed="{str(s == STYLES[0]).lower()}">{s}</button>' for s in STYLES)
-    source = html.escape((hero / "tomato.md").read_text().rstrip())
+    source = in_colors("markdown", (hero / "tomato.md").read_text().rstrip().split("\n")).replace("<pre>", '<pre class="source">')
     body = f"""<section class="hero">
 <div class="words">
 <h1>Markdown, typeset like a book</h1>
 <p class="lead">You write plain text. mato breaks the paragraphs, hyphenates, kerns, places the notes and writes the PDF, in a few milliseconds and without TeX or a browser.</p>
-<pre class="source"><code>{source}</code></pre>
+{source}
 </div>
 <div class="set">
 <div class="pick" role="group" aria-label="Style of the page">{pick}</div>

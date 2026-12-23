@@ -19,7 +19,7 @@ page itself is a mato document, `docs/tutorial/tutorial.md`.
 Everything is one program, `mato`. Install it from mato's repository
 and fetch its fonts and hyphenation patterns:
 
-```
+```sh
 cargo install --git https://github.com/sschober/mato matoset
 mato fonts install
 mato check
@@ -46,7 +46,7 @@ and `man mato-html` and the like each one.
 
 Write a file `hello.md`:
 
-```
+```markdown
 # Hello
 
 This is my first document. It has two paragraphs, and this
@@ -57,7 +57,7 @@ Here the second paragraph begins.
 
 and set it:
 
-```
+```sh
 mato hello.md
 mato html hello.md > hello.html
 ```
@@ -73,7 +73,7 @@ paragraph does nothing, so you can wrap the source wherever you like.
 
 Most marks look like ordinary Markdown:
 
-```
+```markdown
 _italic_, **bold**, `code`, "quotes", 1990--1999, and a dash---like this.
 ```
 
@@ -84,7 +84,7 @@ and three an em dash.
 Two marks are mato's own. A footnote follows its word directly, with a
 caret and the note in parentheses:
 
-```
+```markdown
 Knuth^(Donald E. Knuth, who wrote TeX.) broke paragraphs as a whole.
 ```
 
@@ -101,7 +101,7 @@ paragraph; it may stand on a line of its own above it.
 
 Headings divide a text, and links lead from one place in it to another. A heading starts with `#` signs, one for each level:
 
-```
+```markdown
 # Level one
 ## Level two
 ### Level three
@@ -140,7 +140,7 @@ A percent sign before the first letter of a paragraph makes a large
 initial, two lines deep, and two percent signs make it three lines
 deep. This tutorial begins with one:
 
-```
+```markdown
 %Markdown goes in, a typeset PDF ...
 ```
 
@@ -161,7 +161,7 @@ are left as they are and show the font's default figures.
 
 mato comes with page styles: `mato styles` lists them, and
 
-```
+```sh
 mato --style modern hello.md
 ```
 
@@ -172,7 +172,7 @@ and, for talks, `slides`.
 The look of a document can also live next to it, in a style sheet called
 `style.css`. It is written in CSS, of which mato knows a small part:
 
-```
+```css
 @import "classic";
 
 :root { --lang: en; --accent: #127CA6; }
@@ -200,7 +200,7 @@ new one at every heading of level one.
 
 Everything together, in a page of a diary:
 
-```
+```markdown
 # 29. November 2026
 >>(\{mato_dark_green}s)
 
