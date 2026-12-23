@@ -1,0 +1,109 @@
+{
+ "version": "0.31.2",
+ "sections": {
+  "Tabs": [
+   1,
+   11
+  ],
+  "Backslash escapes": [
+   4,
+   13
+  ],
+  "Entity and numeric character references": [
+   7,
+   17
+  ],
+  "Precedence": [
+   0,
+   1
+  ],
+  "Thematic breaks": [
+   13,
+   19
+  ],
+  "ATX headings": [
+   11,
+   18
+  ],
+  "Setext headings": [
+   11,
+   27
+  ],
+  "Indented code blocks": [
+   3,
+   12
+  ],
+  "Fenced code blocks": [
+   10,
+   29
+  ],
+  "HTML blocks": [
+   1,
+   44
+  ],
+  "Link reference definitions": [
+   12,
+   27
+  ],
+  "Paragraphs": [
+   7,
+   8
+  ],
+  "Blank lines": [
+   1,
+   1
+  ],
+  "Block quotes": [
+   13,
+   25
+  ],
+  "List items": [
+   22,
+   48
+  ],
+  "Lists": [
+   19,
+   26
+  ],
+  "Inlines": [
+   1,
+   1
+  ],
+  "Code spans": [
+   13,
+   22
+  ],
+  "Emphasis and strong emphasis": [
+   105,
+   132
+  ],
+  "Links": [
+   35,
+   90
+  ],
+  "Images": [
+   2,
+   22
+  ],
+  "Autolinks": [
+   13,
+   19
+  ],
+  "Raw HTML": [
+   9,
+   20
+  ],
+  "Hard line breaks": [
+   13,
+   15
+  ],
+  "Soft line breaks": [
+   2,
+   2
+  ],
+  "Textual content": [
+   3,
+   3
+  ]
+ }
+}
