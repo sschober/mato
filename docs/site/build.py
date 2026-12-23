@@ -75,7 +75,7 @@ TOP = """<header class="top">
 """
 
 NAV = [("tutorial/tutorial.html", "Tutorial"), ("showcase.html", "Showcase"), ("syntax.html", "Markup"),
-       ("style.html", "Style sheets"), ("typography.html", "Typography"), ("benchmarks.html", "Benchmarks"), (REPO, "Source")]
+       ("style.html", "Style sheets"), ("typography.html", "Typography"), ("benchmarks.html", "Benchmarks"), ("accessibility.html", "Accessibility"), (REPO, "Source")]
 
 
 def typographic(page):
@@ -438,6 +438,7 @@ def benchmarks(out):
 
     columns = {case: f'<div class="columns">{"".join(column(case, p, m) for p, m in c["programs"].items())}</div>' for case, c in hard.items()}
     filled(out, "typography", "Typography", {"quality": table, "pages": sheets, "closeups": key + closeups, **columns})
+    filled(out, "accessibility", "Accessibility", {})
 
 
 def filled(out, name, title, fill):
@@ -505,6 +506,7 @@ h2    {{ color: #D3321D; }}</code></pre>
 <dt><a href="style.html">Style sheets</a></dt><dd>What a style sheet can set.</dd>
 <dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, groff and LaTeX, from close by and in numbers.</dd>
 <dt><a href="benchmarks.html">Benchmarks</a></dt><dd>How long mato, groff and LaTeX take for the same text.</dd>
+<dt><a href="accessibility.html">Accessibility</a></dt><dd>What screen readers find in the PDFs and web pages.</dd>
 </dl>
 </section>
 </main>

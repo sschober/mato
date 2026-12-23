@@ -94,6 +94,7 @@ impl Job {
         config.source_file = self.input.clone();
         let setup = self.setup()?;
         result.warnings = setup.warnings;
+        let lang = if setup.lang.starts_with("de") { "de".to_string() } else { setup.lang.clone() };
         config.lang = setup.lang;
         config.citations = setup.citations;
         config.numbering = setup.numbering;
@@ -102,7 +103,10 @@ impl Job {
         typesetter.typo = self.typo;
         let text = self.text()?;
         let tree = prepare(&mut create_default_chain(&config, true), &config, &text);
-        let doc = typesetter.typeset(&tree);
+        let mut doc = typesetter.typeset(&tree);
+        if !lang.is_empty() {
+            doc.lang = lang;
+        }
         tree.dispose();
         result.typography = typesetter.typography.take();
         result.warnings.append(&mut typesetter.warnings);

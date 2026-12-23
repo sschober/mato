@@ -47,7 +47,7 @@ fn lines(doc: &Document) -> Lines {
                         end = (gy, gx + g.w);
                     }
                 }
-                Mark::Image { y, x, w, h, path } => {
+                Mark::Image { y, x, w, h, path, .. } => {
                     let kind = if matches!(path, Pic::File(_)) { "image" } else { "drawing" };
                     out.entry((page, *y)).or_default().push((*x, format!("[{kind}:{w}x{h}]")));
                 }

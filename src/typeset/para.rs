@@ -62,6 +62,9 @@ pub enum Item {
     G(PGlyph),
     Kern(i32),
     Space(i32),
+    /// a word space of this width at which no line ends and which is never
+    /// stretched
+    Tie(i32),
     /// a break opportunity inside a word; when broken, the glyph (a
     /// hyphen) is appended to the line
     Disc(Option<PGlyph>),
@@ -73,7 +76,7 @@ impl Item {
     fn width(&self) -> i32 {
         match self {
             Item::G(g) => g.w,
-            Item::Kern(k) => *k,
+            Item::Kern(k) | Item::Tie(k) => *k,
             Item::Space(w) => *w,
             Item::Disc(_) | Item::Mark(_) => 0,
         }
@@ -500,7 +503,7 @@ impl<'a> ParaBuilder<'a> {
             }
             // `\~`: a word space without a break
             if *c == InChar::Char('\u{a0}') {
-                self.items.push(Item::Kern(self.fonts.space_width(*st)));
+                self.items.push(Item::Tie(self.fonts.space_width(*st)));
                 prev = None;
                 i += 1;
                 continue;
@@ -656,6 +659,13 @@ pub struct Line {
     /// the text the first n glyphs stand for, when it is not theirs
     /// (PDF /ActualText): a drop cap's first word with its letter
     pub actual: Option<(usize, String)>,
+    /// the word spaces: the glyph each comes before (at the end of the
+    /// line: the number of glyphs) and how many there are. They are for the
+    /// PDF's text; where the glyphs stand does not depend on them.
+    pub spaces: Vec<(usize, usize)>,
+    /// the element of the document's structure it belongs to (see
+    /// `structure::Element`), 0 for none
+    pub tag: usize,
     /// how the line was set, for the typography debug view
     /// (`MATO_DEBUG_TYPO`); None for lines not set by the breaker
     pub dbg: Option<Box<LineDebug>>,
@@ -1168,6 +1178,7 @@ impl Breaker {
             let mut glyphs = Vec::new();
             let mut spaces = Vec::new();
             let mut space_x = Vec::new();
+            let mut words: Vec<(usize, usize)> = Vec::new();
             let mut marks = Vec::new();
             let mut x = 0;
             for item in &it[from_item..to_item] {
@@ -1177,8 +1188,16 @@ impl Breaker {
                         x += g.w;
                     }
                     Item::Kern(k) => x += k,
+                    Item::Tie(k) => {
+                        words.push((glyphs.len(), 1));
+                        x += k;
+                    }
                     Item::Space(sw) => {
                         spaces.push((glyphs.len(), *sw));
+                        // (a line may end after a dash: that is no space)
+                        if glyphs.last().is_none_or(|(_, g): &(i32, PGlyph)| *sw > g.size / 20) {
+                            words.push((glyphs.len(), 1));
+                        }
                         space_x.push(x);
                         x += sw;
                     }
@@ -1257,6 +1276,9 @@ impl Breaker {
                 acc += added[k];
             }
             let ink = glyphs.iter().map(|(_, g)| g.w).sum();
+            if !last && !hyphen && bps[j - 1].space {
+                words.push((glyphs.len(), 1));
+            }
             let dbg = LineDebug {
                 spaces: dspaces,
                 hyphen,
@@ -1271,7 +1293,7 @@ impl Breaker {
                 edge_hyphen: edge,
                 weak_hyphen: weak,
             };
-            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, dbg: Some(Box::new(dbg)), expand });
+            lines.push(Line { x0: indent - lp, glyphs, width, marks, actual: None, spaces: words, tag: 0, dbg: Some(Box::new(dbg)), expand });
             from_item = if last { it.len() } else { bps[j - 1].p + 1 };
             if !last && !bps[j - 1].space && matches!(it.get(from_item), Some(Item::Kern(_))) {
                 from_item += 1;

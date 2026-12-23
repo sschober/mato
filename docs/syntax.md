@@ -277,6 +277,9 @@ and the text after it fills the page. mato embeds PNG, JPEG (upright,
 as the camera noted it), SVG and PDF (the first page); other formats leave the space empty, with a warning. HTML
 uses an `<img>`, which shows whatever the browser can.
 
+The caption is also what a screen reader says instead of the picture. A picture without one is passed over, see
+[Accessibility](https://sschober.github.io/mato/accessibility.html).
+
 The path may be defined elsewhere under a name, as a link's address may. A title shows on web pages, when the pointer is on
 the image.
 

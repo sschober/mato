@@ -6,6 +6,7 @@ mod document;
 mod fixpoint;
 mod navigation;
 mod reader;
+mod tags;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -16,12 +17,19 @@ use crate::font::Font;
 use crate::typeset::{Document, Line, Link, Mark, PGlyph, Page, Pic, Rgb, Seg, Shape, PT};
 use fixpoint::FixPoint;
 use navigation::{fmt_milli, pdf_name, text_plain, text_string, Dest, Outline};
+use tags::Tags;
 
 /// the size of a PDF's first page, for a picture
 pub fn picture_size(path: &str) -> Option<(f64, f64)> {
     let (_, b) = reader::embed_first_page(&mut document::Document::default(), path).ok()?;
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
     (w > 0.0 && h > 0.0).then_some((w, h))
+}
+
+/// data as it was before `compress`
+#[cfg(test)]
+pub(crate) fn unpacked(data: &[u8]) -> Result<Vec<u8>, String> {
+    document::decompress(data)
 }
 
 /// a link's area reaches this much beyond its text on every side
@@ -62,7 +70,16 @@ struct Writer<'a> {
     warnings: Vec<String>,
     /// the emoji embedded, by font and glyph
     pictures: HashMap<(usize, usize), Option<Embedded>>,
+    tags: Tags,
+    /// the element of the text to come
+    tag: usize,
+    /// the text is one that stands for other text: it is not divided
+    fixed: bool,
 }
+
+/// a link's part on a line: the link, the left edge, where it ends so
+/// far, and its text
+type OpenLink = (Rc<Link>, i64, i32, String);
 
 /// a picture's object, its size there, and its place (see
 /// `fallback::Picture`)
@@ -85,6 +102,9 @@ pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
         outlines: Vec::new(),
         warnings: Vec::new(),
         pictures: HashMap::new(),
+        tags: Tags::new(&src.elements),
+        tag: 0,
+        fixed: false,
     };
     for p in &src.pages {
         w.write_page(p);
@@ -93,6 +113,7 @@ pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
     w.set_y(h);
     w.finish_fonts()?;
     w.finish_navigation();
+    w.finish_structure();
     Ok((w.out.write(), w.warnings))
 }
 
@@ -223,6 +244,60 @@ impl Writer<'_> {
         page.graphics.cur_x = x;
     }
 
+    /// before text is written: it belongs to the element `self.tag` (0: to
+    /// none)
+    fn tag_text(&mut self) {
+        let (open, tag) = (self.text().tag, self.tag);
+        if open == Some(tag) || self.fixed {
+            return;
+        }
+        if open.is_some() {
+            self.text().raw_op("EMC");
+        }
+        let begin = self.tags.begin(&mut self.out, self.page, tag);
+        self.text().raw_op(&begin);
+        self.text().tag = Some(tag);
+    }
+
+    /// and so do the drawings
+    fn tag_graphics(&mut self, tag: usize) {
+        let open = self.page().graphics.tag;
+        if open == Some(tag) {
+            return;
+        }
+        let begin = self.tags.begin(&mut self.out, self.page, tag);
+        let g = &mut self.page().graphics;
+        if open.is_some() {
+            g.raw("EMC".into());
+        }
+        g.raw(begin);
+        g.tag = Some(tag);
+    }
+
+    /// the page is done
+    fn end_tags(&mut self) {
+        let page = self.page();
+        for t in [&mut page.text, &mut page.under] {
+            if t.tag.take().is_some() {
+                t.raw_op("EMC");
+            }
+        }
+        if page.graphics.tag.take().is_some() {
+            page.graphics.raw("EMC".into());
+        }
+        if !page.overlay.is_empty() {
+            page.overlay.insert(0, "/Artifact BMC".into());
+            page.overlay.push("EMC".into());
+        }
+    }
+
+    /// where a picture is, for its element
+    fn place(&mut self, tag: usize, x: i32, y: i32, w: i32, h: i32) {
+        let high = self.page().y as i64 * 1000;
+        let [x, y, w, h] = [x, y, w, h].map(i64::from);
+        self.tags.place(tag, [x, high - y - h, x + w, high - y]);
+    }
+
     fn write_page(&mut self, p: &Page) {
         let (w, h) = (self.fp(self.src.width).integer, self.fp(self.src.height).integer);
         self.page = self.out.add_page(w, h);
@@ -230,7 +305,7 @@ impl Writer<'_> {
         (self.font, self.size) = (None, 0);
         for m in &p.marks {
             match m {
-                Mark::Line { y, x, line, color } => self.line(*y, *x, line, *color),
+                Mark::Line { y, x, line, color } => self.line(*y, *x, line, *color, line.tag),
                 Mark::Under { y, x, line, color } => {
                     // into a text of its own, which is written first
                     for under in [true, false] {
@@ -238,12 +313,13 @@ impl Writer<'_> {
                         std::mem::swap(&mut page.text, &mut page.under);
                         (self.font, self.size) = (None, 0);
                         if under {
-                            self.line(*y, *x, line, *color);
+                            self.line(*y, *x, line, *color, 0);
                         }
                     }
                 }
                 Mark::Rule { y, x, len, thickness } => {
                     self.go(*x, *y);
+                    self.tag_graphics(0);
                     let (t, len) = (self.fp(*thickness), self.fp(*len));
                     let g = &mut self.page().graphics;
                     g.line_width(t);
@@ -258,8 +334,10 @@ impl Writer<'_> {
                         self.outlines.push(Outline { title: title.clone(), dest: name.clone(), level: i32::from(*level) });
                     }
                 }
-                Mark::Image { y, x, w, h, path: Pic::File(path) } => {
+                Mark::Image { y, x, w, h, path: Pic::File(path), tag } => {
                     self.go(*x, *y);
+                    self.tag_graphics(*tag);
+                    self.place(*tag, *x, *y, *w, *h);
                     let (w, h) = (self.fp(*w), self.fp(*h));
                     match reader::embed_first_page(&mut self.out, path) {
                         Ok((obj, b)) => {
@@ -272,8 +350,12 @@ impl Writer<'_> {
                         Err(e) => self.warnings.push(format!("image {path}: not embedded ({e})")),
                     }
                 }
-                Mark::Image { y, x, path: Pic::Drawing(d), .. } => {
+                Mark::Image { y, x, w, h, path: Pic::Drawing(d), tag } => {
                     self.go(*x, *y);
+                    self.tag_graphics(*tag);
+                    if self.src.elements.get(*tag).is_some_and(|e| e.kind == "Figure") {
+                        self.place(*tag, *x, *y, *w, *h);
+                    }
                     let g = &mut self.page().graphics;
                     let (gx, gy) = (g.cur_x.as_f64(), g.cur_y.as_f64());
                     for sh in &d.shapes {
@@ -284,7 +366,7 @@ impl Writer<'_> {
                             self.go(x + cx, y + cy);
                             self.rotate(deg);
                         }
-                        self.line(y + l.y, x + l.x, &l.line, l.color);
+                        self.line(y + l.y, x + l.x, &l.line, l.color, *tag);
                         if l.rotate.is_some() {
                             self.rotate(0.0);
                         }
@@ -295,6 +377,7 @@ impl Writer<'_> {
         let h = self.page().y as f64;
         let marks: Vec<String> = p.overlay.iter().map(|sh| shape_ops(sh, 0.0, h)).collect();
         self.page().overlay = marks;
+        self.end_tags();
     }
 
     /// the text that follows turned by an angle (degrees, counterclockwise)
@@ -355,6 +438,7 @@ impl Writer<'_> {
     /// glyphs next to each other as one string at the current position,
     /// letter spaced by `track`
     fn string(&mut self, run: &[&PGlyph], track: i32) {
+        self.tag_text();
         let codes: Vec<(Vec<u8>, u64)> = run.iter().map(|g| self.code(g)).collect();
         let size = self.size as u64;
         let t = self.text();
@@ -374,6 +458,7 @@ impl Writer<'_> {
 
     /// a single glyph; the next one has its own position
     fn glyph(&mut self, g: &PGlyph) {
+        self.tag_text();
         let code = self.code(g);
         self.text().add_without_move(&code);
     }
@@ -395,6 +480,8 @@ impl Writer<'_> {
             let [dx, up, w, h] = at.map(|v| (i64::from(v) * i64::from(g.size) / 1000) as i32);
             self.go(x + dx, y - up - h);
             let (w, h) = (self.fp(w), self.fp(h));
+            // (the letter on top of it is what is read)
+            self.tag_graphics(0);
             let page = self.page();
             let idx = page.xobjects.len();
             page.xobjects.push(obj);
@@ -408,6 +495,7 @@ impl Writer<'_> {
         let stretch = self.text().hscale;
         self.text().new_line();
         self.text().hscale = f64::from(g.w) / f64::from(letter.w.max(1));
+        self.tag_text();
         self.text().raw_op(&format!("/Span <</ActualText <FEFF{}>>> BDC 3 Tr", hex(fonts.text_of(g))));
         self.out.require_version((1, 5));
         self.text().flush_pos();
@@ -432,31 +520,65 @@ impl Writer<'_> {
     }
 
     /// the area of a link's part on this line, from `left` to `end`
-    fn close_link(&mut self, l: &Rc<Link>, left: i64, end: i32) {
+    fn close_link(&mut self, (l, left, end, text): OpenLink, tag: usize) {
+        let l = &l;
         self.go_x(end);
         let (height, depth) = self.link_extents.get(&Rc::as_ptr(l)).copied().unwrap_or((0, 0));
         let target = match &**l {
             Link::Url(u) => format!("/A << /S /URI /URI {} >>", uri(u)),
             Link::Anchor(a) => format!("/Dest /{}", pdf_name(a.as_bytes())),
         };
+        // (what an address looks like, and where another link leads)
+        let says = if let Link::Url(u) = &**l { text_string(u) } else { text_string(text.trim()) };
+        let element = self.tags.link(tag, l);
+        let mut more = if says.len() > 2 { format!(" /Contents {says}") } else { String::new() };
+        if element > 0 {
+            let _ = write!(more, " /StructParent {}", self.tags.next_area(self.src.pages.len()));
+        }
         let color = short_color(self.src.link_color);
         let t = self.text();
         let (right, y) = (t.e.milli() + i64::from(LINK_PAD), t.f.milli());
         let annot = format!(
             // /F 4: printed with the page, as PDF/A wants of every annotation
-            "/Type /Annot /Subtype /Link {target} /Border [0 0 0] /C [{color}] /F 4 /Rect [{} {} {} {}]",
+            "<</Type /Annot /Subtype /Link {target} /Border [0 0 0] /C [{color}] /F 4 /Rect [{} {} {} {}]{more}>>",
             fmt_milli(left),
             fmt_milli(y - i64::from(depth + LINK_PAD)),
             fmt_milli(right),
             fmt_milli(y + i64::from(height + LINK_PAD))
         );
-        let obj = self.out.add_raw(annot.into_bytes(), None);
+        let obj = self.out.add_packed(annot);
         self.page().annots.push(obj);
+        if element > 0 {
+            let page = self.page().obj_num;
+            self.tags.area(element, page, obj);
+        }
+    }
+
+    /// word spaces between glyphs, `from` where the first is: they move
+    /// nothing, but the PDF's text has its words from them, for those who
+    /// have it read to them
+    fn spaces(&mut self, n: usize, from: i32, beside: &PGlyph) {
+        let fonts = self.src.fonts.clone();
+        let space = |font: usize| {
+            let st = crate::typeset::Style { font, size: beside.size };
+            let g = fonts.glyph(st, &crate::typeset::InChar::Char(' '))?;
+            Some(if fonts.text_of(&g) == " " { g } else { PGlyph { text: Some(" ".into()), ..g } })
+        };
+        let Some(g) = space(beside.font).or_else(|| space(0)) else { return };
+        self.select(&g);
+        self.go_x(from);
+        for _ in 0..n {
+            self.glyph(&g);
+        }
     }
 
     /// a line in `color` (None: black); glyphs with a color of their own
     /// (links) switch to it and back
-    fn line(&mut self, y: i32, x: i32, line: &Line, color: Option<Rgb>) {
+    fn line(&mut self, y: i32, x: i32, line: &Line, color: Option<Rgb>, tag: usize) {
+        if line.glyphs.is_empty() {
+            return;
+        }
+        self.tag = tag;
         if color.is_some() {
             self.set_color(color);
         }
@@ -490,23 +612,34 @@ impl Writer<'_> {
                 }
             };
         }
-        // a link's part on this line: its left edge, where it ends so far
-        let mut open: Option<(Rc<Link>, i64, i32)> = None;
+        let mut open: Option<OpenLink> = None;
+        // the word spaces to come
+        let mut spaces = line.spaces.iter().copied().peekable();
         for (gi, (gx, g)) in line.glyphs.iter().enumerate() {
             // text the first n glyphs stand for
-            if let Some((n, t)) = line.actual.as_ref().filter(|a| a.0 > 0) {
-                if gi == 0 {
-                    self.text().raw_op(&format!("/Span <</ActualText <FEFF{}>>> BDC", hex(t)));
-                    // /ActualText on marked content: PDF 1.5
-                    self.out.require_version((1, 5));
-                }
-                if gi == *n {
-                    flush!();
-                    self.text().raw_op("EMC");
-                    run_end = i32::MIN;
-                }
+            let actual = line.actual.as_ref().filter(|a| a.0 > 0);
+            if actual.is_some_and(|(n, _)| gi == *n) {
+                flush!();
+                self.text().raw_op("EMC");
+                self.fixed = false;
+                run_end = i32::MIN;
             }
             let gx = base + gx;
+            let mut before = 0;
+            while let Some((_, n)) = spaces.next_if(|(at, _)| *at <= gi) {
+                before += n;
+            }
+            // where the glyph before ends, as wide as it is set
+            let last = gi.checked_sub(1).map(|i| &line.glyphs[i]).map(|(x, g)| base + x + scaled(g.w));
+            macro_rules! space {
+                () => {
+                    if before > 0 {
+                        flush!();
+                        let from = last.unwrap_or_else(|| gx - before as i32 * self.src.fonts.space_width(crate::typeset::Style { font: g.font, size: g.size }));
+                        self.spaces(before, from, gi.checked_sub(1).map_or(g, |i| &line.glyphs[i].1));
+                    }
+                };
+            }
             let want = g.color.or(color);
             if want != cur {
                 flush!();
@@ -520,16 +653,33 @@ impl Writer<'_> {
             };
             if !same_link {
                 flush!();
-                if let Some((l, left, end)) = open.take() {
-                    self.close_link(&l, left, end);
+                if let Some(l) = open.take() {
+                    self.close_link(l, tag);
+                    self.tag = tag;
                 }
+                space!();
                 if let Some(l) = &g.link {
-                    open = Some((l.clone(), self.open_link(l, gx), gx));
+                    self.tag = self.tags.link(tag, l);
+                    open = Some((l.clone(), self.open_link(l, gx), gx, String::new()));
                 }
                 run_end = i32::MIN;
+            } else if before > 0 {
+                space!();
+                run_end = i32::MIN;
             }
-            if let Some((.., end)) = open.as_mut() {
+            if let Some((.., end, text)) = open.as_mut() {
                 *end = gx + g.w;
+                if same_link && before > 0 {
+                    text.push(' ');
+                }
+                text.push_str(self.src.fonts.text_of(g));
+            }
+            if let Some((_, t)) = actual.filter(|_| gi == 0) {
+                self.tag_text();
+                self.text().raw_op(&format!("/Span <</ActualText <FEFF{}>>> BDC", hex(t)));
+                // /ActualText on marked content: PDF 1.5
+                self.out.require_version((1, 5));
+                self.fixed = true;
             }
             let change = self.font != Some(g.font) || g.size != self.size;
             let continues = !run.is_empty() && (gx - (run_end + g.track)).abs() <= slack && track.is_none_or(|t| t == g.track);
@@ -572,9 +722,14 @@ impl Writer<'_> {
         flush!();
         if line.actual.as_ref().is_some_and(|(n, _)| *n > 0 && *n >= line.glyphs.len()) {
             self.text().raw_op("EMC");
+            self.fixed = false;
         }
-        if let Some((l, left, end)) = open {
-            self.close_link(&l, left, end);
+        let after: usize = spaces.map(|(_, n)| n).sum();
+        if let Some((x, g)) = line.glyphs.last().filter(|_| after > 0) {
+            self.spaces(after, base + x + scaled(g.w), g);
+        }
+        if let Some(l) = open {
+            self.close_link(l, tag);
         }
         let t = self.text();
         t.new_line();
@@ -596,6 +751,18 @@ impl Writer<'_> {
             self.out.finish_cid_font(st.font, &p);
         }
         Ok(())
+    }
+
+    /// the tree of what the pages show, the language it is in, and that a
+    /// window's title is the document's
+    fn finish_structure(&mut self) {
+        let tags = std::mem::replace(&mut self.tags, Tags::new(&[]));
+        let mut entries = tags.finish(&mut self.out);
+        let _ = writeln!(entries, "/Lang {}", text_string(&self.src.lang));
+        if self.src.title.is_some() {
+            entries.push_str("/ViewerPreferences <</DisplayDocTitle true>>\n");
+        }
+        self.out.add_catalog_entries(&entries);
     }
 
     /// destinations, the bookmark tree and the document info

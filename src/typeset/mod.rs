@@ -7,6 +7,7 @@
 //! top margin.
 pub mod hyph;
 pub mod para;
+mod structure;
 pub mod preamble;
 
 use std::rc::Rc;
@@ -15,6 +16,8 @@ use crate::highlight;
 use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
 use hyph::Hyphenator;
+pub use structure::Element;
+use structure::Structure;
 pub use para::{Fonts, InChar, Style, Line, Link, PGlyph, Rgb};
 use para::{Breaker, Item, ParaBuilder, NOKERN, SHY};
 
@@ -189,7 +192,7 @@ impl Background {
     /// as the first mark of a page
     fn mark(&self, s: &PageStyle) -> Mark {
         let (w, h) = (s.paper_width, s.paper_height);
-        Mark::Image { y: 0, x: 0, w, h, path: Pic::Drawing(Rc::new(Drawn { shapes: self.shapes(w, h), labels: Vec::new() })) }
+        Mark::Image { y: 0, x: 0, w, h, path: Pic::Drawing(Rc::new(Drawn { shapes: self.shapes(w, h), labels: Vec::new() })), tag: 0 }
     }
 }
 
@@ -390,12 +393,13 @@ enum Block {
     /// `notes`: right margin notes, level with the paragraph's first line;
     /// `quote`: how many quotations it is in; `joined`: it goes on after a
     /// line break in the one above
-    Para { items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Vec<Item>>, item: Option<ListItem>, quote: i32, joined: bool },
+    /// `tag`, here and below: the element of the structure it is
+    Para { tag: usize, items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Tagged>, item: Option<ListItem>, quote: i32, joined: bool },
     /// a left margin note, level with the next line
-    LeftNote { items: Vec<Item> },
+    LeftNote(Tagged),
     /// `title` and `name` for the PDF bookmark
     /// `label`: "Chapter 1", on a line of its own above
-    Heading { level: u8, label: Vec<Item>, items: Vec<Item>, title: String, name: String },
+    Heading { tag: usize, level: u8, label: Vec<Item>, items: Vec<Item>, title: String, name: String },
     Space,
     /// the blank line an empty paragraph leaves before a list or a
     /// code block; unlike `Space` it is kept at the top of a page
@@ -408,7 +412,7 @@ enum Block {
     /// an image, centered, with its label below
     Image(Image),
     /// `caption`: above it, like an image's; `name`: a place links lead to
-    Table { align: Vec<Align>, rows: Vec<Vec<Vec<Item>>>, caption: Vec<Line>, name: Option<String> },
+    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, caption: Vec<Line>, name: Option<String> },
     /// a horizontal rule
     Rule,
     /// `//.SP n`: n lines of space (negative: up)
@@ -492,6 +496,7 @@ struct Image {
     label: Vec<Line>,
     /// a place links lead to
     name: Option<String>,
+    tag: usize,
 }
 
 /// the text after an image resumes on the first grid line at least `IMG_SHIM` plus one
@@ -523,8 +528,8 @@ struct ListItem {
 enum Bullet {
     /// a glyph or a number
     Line(Line),
-    /// an empty or ticked box
-    Box(bool),
+    /// an empty or ticked box, and its element
+    Box(bool, usize),
     /// none: the item goes on after a line break
     None,
 }
@@ -919,11 +924,14 @@ struct Collector<'a> {
     /// text's family, another for a heading's (`HeadingStyle::family`)
     fam_base: usize,
     /// footnote bodies, indexed by `Item::Mark`
-    footnotes: Vec<Vec<Item>>,
+    footnotes: Vec<Tagged>,
     /// right margin notes of the current paragraph
-    notes: Vec<Vec<Item>>,
+    notes: Vec<Tagged>,
     /// left ones that came after its first word
-    left_notes: Vec<Vec<Item>>,
+    left_notes: Vec<Tagged>,
+    structure: Structure,
+    /// the element of the next paragraph, if it is no `P` of its own
+    para_tag: Option<usize>,
     /// a left margin note eats the VSpace the parser puts after headings
     /// a right margin note was just closed: a source line break right
     /// after it ends the paragraph and leaves a blank line
@@ -985,6 +993,8 @@ impl<'a> Collector<'a> {
             footnotes: Vec::new(),
             notes: Vec::new(),
             left_notes: Vec::new(),
+            structure: Structure::default(),
+            para_tag: None,
             after_note: false,
             no_indent: false,
             at_para_break: false,
@@ -1196,7 +1206,8 @@ impl<'a> Collector<'a> {
             // the code face at the size asked for, not the code size
             let st = Style { size, ..self.style(face, size) };
             let chars: Vec<InChar> = l.text.chars().map(InChar::Char).collect();
-            let Some(line) = self.r.plain_line(&chars, st) else { continue };
+            let Some(mut line) = self.r.plain_line(&chars, st) else { continue };
+            line.spaces.push((line.glyphs.len(), 1));
             let font = self.r.fonts.get(st.font);
             let cap = font.text_glyph('H').map_or(650, |i| i32::from(font.glyphs[i].height));
             let x = match l.anchor {
@@ -1261,7 +1272,9 @@ impl<'a> Collector<'a> {
             }
         };
         let label = self.label(caption);
-        Image { shrinks, path, w, h, label, name: None }
+        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0 };
+        self.caption(&mut img, label, caption);
+        img
     }
 
     /// a caption: one line, or several where it is longer than the text's
@@ -1288,24 +1301,42 @@ impl<'a> Collector<'a> {
         }
     }
 
+    /// a picture's caption, which is also the picture in words. One
+    /// without is taken for an ornament, unless it is a diagram.
+    fn caption(&mut self, img: &mut Image, lines: Vec<Line>, caption: &Tree) {
+        if lines.is_empty() {
+            return;
+        }
+        if img.tag == 0 {
+            img.tag = self.structure.add("Figure");
+        }
+        let mut chars = Vec::new();
+        plain(caption, &mut chars, &mut None);
+        let text = plain_text(&chars, self.r.style.german_quotes).trim().to_string();
+        let e = &mut self.structure.elements[img.tag];
+        // (a diagram's is what it says)
+        e.alt = Some(e.alt.take().map_or(text.clone(), |says| format!("{text}: {says}")));
+        img.label = tagged(lines, self.structure.caption(img.tag));
+    }
+
     /// a picture, a table or a diagram with its name and caption
     fn figure(&mut self, f: &crate::syntax::Figure, face: Face, size: i32) {
         self.walk(&f.body, face, size);
         let lines = self.label(&f.caption);
         let its_name = Some(f.name.clone()).filter(|n| !n.is_empty());
-        match self.blocks.last_mut() {
-            Some(Block::Image(img)) => {
-                if !lines.is_empty() {
-                    img.label = lines;
-                }
+        match self.blocks.pop() {
+            Some(Block::Image(mut img)) => {
+                self.caption(&mut img, lines, &f.caption);
                 img.name = its_name;
+                self.blocks.push(Block::Image(img));
             }
-            Some(Block::Table { caption, name, .. }) => {
-                *caption = lines;
-                *name = its_name;
+            Some(Block::Table { tag, align, rows, .. }) => {
+                let caption = if lines.is_empty() { lines } else { tagged(lines, self.structure.caption(tag)) };
+                self.blocks.push(Block::Table { tag, align, rows, caption, name: its_name });
             }
             // a diagram shown as code
-            _ => {
+            other => {
+                self.blocks.extend(other);
                 self.walk(&f.caption, face, size);
                 self.end_para();
             }
@@ -1350,8 +1381,12 @@ impl<'a> Collector<'a> {
                 && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. } | Block::Table { .. }));
             let notes = std::mem::take(&mut self.notes);
             let joined = std::mem::take(&mut self.joined);
-            self.blocks.extend(self.left_notes.drain(..).map(|items| Block::LeftNote { items }));
-            self.blocks.push(Block::Para { items, indent, dropcap, notes, item, quote: self.quote, joined });
+            self.blocks.extend(self.left_notes.drain(..).map(Block::LeftNote));
+            // what goes on after a line break is the same paragraph
+            let above = self.blocks.iter().rev().find_map(|b| if let Block::Para { tag, .. } = b { Some(*tag) } else { None });
+            let tag = above.filter(|_| joined).or(self.para_tag).unwrap_or_else(|| self.structure.add("P"));
+            self.structure.place_notes();
+            self.blocks.push(Block::Para { tag, items, indent, dropcap, notes, item, quote: self.quote, joined });
             self.after_heading = false;
         }
     }
@@ -1376,26 +1411,35 @@ impl<'a> Collector<'a> {
     /// a table's cells, their notes numbered with the document's
     fn table(&mut self, t: &Table, size: i32) {
         let mut rows = Vec::new();
+        let tag = self.structure.add("Table");
         for (i, row) in t.rows.iter().enumerate() {
             let face = if i == 0 { Face::B } else { Face::R };
+            let line = self.structure.add_to(tag, "TR");
             rows.push(
                 row.iter()
                     .map(|cell| {
                         let mut sub = Collector::new(self.r);
                         sub.run = true;
+                        let tag = self.structure.add_to(line, if i == 0 { "TH" } else { "TD" });
+                        if i == 0 {
+                            self.structure.elements[tag].attributes = "/O /Table /Scope /Column";
+                        }
                         sub.footnotes = std::mem::take(&mut self.footnotes);
+                        sub.structure = std::mem::take(&mut self.structure);
                         sub.cur = Some(self.r.para_builder());
                         sub.walk(cell, face, size);
                         let (items, w) = sub.cur.take().map(|b| b.finish()).unwrap_or_default();
                         self.warnings.extend(w);
                         self.warnings.extend(sub.warnings);
                         self.footnotes = sub.footnotes;
-                        items
+                        self.structure = sub.structure;
+                        Tagged { items, tag }
                     })
                     .collect(),
             );
         }
-        self.blocks.push(Block::Table { align: t.align.clone(), rows, caption: Vec::new(), name: None });
+        self.structure.place_notes();
+        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, caption: Vec::new(), name: None });
     }
 
     fn open_list(&mut self, b: &Tree, number: Option<u32>, size: i32) {
@@ -1589,7 +1633,9 @@ impl<'a> Collector<'a> {
                 if across.is_some() {
                     self.set_columns(1);
                 }
-                self.blocks.push(Block::Heading { level: *level, label, items, title: number + &plain_text(&chars, self.r.style.german_quotes), name: _name.clone() });
+                let tag = self.structure.add(structure::heading(*level));
+                self.structure.place_notes();
+                self.blocks.push(Block::Heading { tag, level: *level, label, items, title: number + &plain_text(&chars, self.r.style.german_quotes), name: _name.clone() });
                 if let Some(n) = across {
                     self.set_columns(n);
                 }
@@ -1608,9 +1654,10 @@ impl<'a> Collector<'a> {
                 // the note itself: 2pt smaller, starting with its marker
                 let fsz = size - 2 * PT;
                 let mut m = self.r.marker(num, fsz);
-                m.push(Item::Kern(750));
+                m.push(Item::Tie(750));
                 let items = self.sub_items(b, Face::R, fsz, m, (2, 2));
-                self.footnotes.push(items);
+                let tag = self.structure.note();
+                self.footnotes.push(Tagged { items, tag });
             }
             Tree::LeftSidenote(b) if self.run => {
                 self.warnings.push("a left margin note within a note, a heading or a table: left out".into());
@@ -1618,17 +1665,19 @@ impl<'a> Collector<'a> {
             }
             Tree::LeftSidenote(b) => {
                 let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size, Vec::new(), (3, 3));
+                let note = Tagged { items, tag: self.structure.note() };
                 if self.cur.as_ref().is_some_and(|b| !b.is_empty()) {
-                    self.left_notes.push(items);
+                    self.left_notes.push(note);
                 } else {
-                    self.blocks.push(Block::LeftNote { items });
+                    self.blocks.push(Block::LeftNote(note));
                 }
             }
             Tree::RightSidenote(b) => {
                 // two points smaller than a left note; no break within
                 // the first or the last three letters of a word
                 let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size - 2 * PT, Vec::new(), (3, 3));
-                self.notes.push(items);
+                let tag = self.structure.note();
+                self.notes.push(Tagged { items, tag });
                 // the note separates the words around it
                 let st = self.style(face, size);
                 self.builder().push_space(st);
@@ -1677,6 +1726,7 @@ impl<'a> Collector<'a> {
                 let mut colors = highlight::marks(highlight::language(&info), &src).into_iter().map(|(r, k)| (r, s.code_colors[k as usize])).peekable();
                 let stand_out = highlight::lines(&info);
                 let (mut set, mut marked) = (Vec::new(), Vec::new());
+                let whole = self.structure.add("P");
                 let mut at = 0;
                 for (i, l) in lines.into_iter().enumerate() {
                     let mut of = Vec::new();
@@ -1687,7 +1737,8 @@ impl<'a> Collector<'a> {
                         }
                     }
                     at += l.len() + 1;
-                    set.extend(self.r.code_lines(l, &of, st, room, &mut warnings));
+                    let tag = if l.trim().is_empty() { 0 } else { self.structure.add_to(whole, "Code") };
+                    set.extend(tagged(self.r.code_lines(l, &of, st, room, &mut warnings), tag));
                     marked.resize(set.len(), stand_out.iter().any(|r| r.contains(&(i + 1))));
                 }
                 let lines = set;
@@ -1726,7 +1777,11 @@ impl<'a> Collector<'a> {
                         None
                     }
                 };
-                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None }));
+                let tag = self.structure.add("Figure");
+                let says = path.iter().flat_map(|p| if let Pic::Drawing(d) = p { d.labels.iter() } else { [].iter() });
+                let says: Vec<String> = says.map(|l| self.r.line_text(&l.line)).collect();
+                self.structure.elements[tag].alt = Some(if says.is_empty() { "Diagram".to_string() } else { says.join(", ") });
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -1753,9 +1808,13 @@ impl<'a> Collector<'a> {
                 if outermost && was_para_break {
                     self.blocks.push(Block::Blank);
                 }
-                self.open_list(b, if let Tree::OrderedList(_, _, n) = t { Some(*n) } else { None }, size);
+                let number = if let Tree::OrderedList(_, _, n) = t { Some(*n) } else { None };
+                self.open_list(b, number, size);
+                let list = self.structure.open_list();
+                self.structure.elements[list].attributes = if number.is_some() { "/O /List /ListNumbering /Decimal" } else { "/O /List /ListNumbering /Disc" };
                 self.walk(b, face, size);
                 self.end_para();
+                self.structure.close();
                 self.lists.pop();
                 if outermost {
                     self.after_block();
@@ -1766,11 +1825,13 @@ impl<'a> Collector<'a> {
             Tree::BlockQuote(b) => {
                 self.before_block(was_para_break);
                 self.quote += 1;
+                self.structure.open("BlockQuote");
                 self.cont_text = true;
                 self.at_para_break = false;
                 self.item = self.in_item.clone();
                 self.walk(b, face, size);
                 self.end_para();
+                self.structure.close();
                 self.quote -= 1;
                 self.after_block();
             }
@@ -1807,7 +1868,11 @@ impl<'a> Collector<'a> {
             }
             Tree::Checkbox(done) => {
                 if let Some(i) = self.item.as_mut() {
-                    i.bullet = Bullet::Box(*done);
+                    let tag = if let Bullet::Line(l) = &i.bullet { l.tag } else { 0 };
+                    if tag > 0 {
+                        self.structure.elements[tag].actual = Some(if *done { "\u{2611}" } else { "\u{2610}" }.to_string());
+                    }
+                    i.bullet = Bullet::Box(*done, tag);
                 }
             }
             Tree::Source(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => self.walk(b, face, size),
@@ -1820,11 +1885,15 @@ impl<'a> Collector<'a> {
                 if own {
                     self.set_columns(self.r.style.index_columns);
                 }
+                self.structure.open("Index");
+                self.structure.open("L");
                 for e in entries {
                     if e.new_letter {
                         self.blocks.push(Block::Blank);
                     }
                     let first = i32::from(e.level) * LIST_SHIFT;
+                    let item = self.structure.add("LI");
+                    self.para_tag = Some(self.structure.add_to(item, "LBody"));
                     self.item = Some(ListItem { text_x: first + 2 * LIST_SHIFT, bullet_x: 0, bullet: Bullet::None, first_x: Some(first), name: None, page: None, chapter: false });
                     self.walk(&e.text, face, size);
                     for (pages, anchor) in self.r.page_list(&e.places) {
@@ -1840,6 +1909,9 @@ impl<'a> Collector<'a> {
                     self.end_para();
                     self.item = None;
                 }
+                self.para_tag = None;
+                self.structure.close();
+                self.structure.close();
                 if own {
                     self.set_columns(1);
                 }
@@ -1874,7 +1946,11 @@ impl<'a> Collector<'a> {
                     let width = entries.iter().zip(&numbers).filter(|(e, _)| usize::from(e.level) + 1 == l).filter_map(|(_, n)| n.as_ref()).map(|n| n.width).max();
                     starts[l] = starts[l - 1] + if numbered { width.map_or(0, |w| w + size) } else { LIST_SHIFT };
                 }
+                self.structure.open("TOC");
                 for (i, (e, own)) in entries.iter().zip(numbers).enumerate() {
+                    let item = self.structure.add("TOCI");
+                    let tag = self.structure.add_to(item, "Reference");
+                    self.para_tag = Some(tag);
                     let chapter = numbered && e.level == 0;
                     let face = face_of(e.level);
                     if chapter && i > 0 {
@@ -1883,13 +1959,17 @@ impl<'a> Collector<'a> {
                     let link = Rc::new(Link::Anchor(e.anchor.clone()));
                     let linked = |mut l: Line| {
                         l.glyphs.iter_mut().for_each(|(_, g)| g.link = Some(link.clone()));
+                        l.tag = tag;
                         l
                     };
                     let number = self.r.page_number(&e.anchor).chars().map(InChar::Char).collect::<Vec<_>>();
                     let page = self.r.plain_line(&number, self.style(face, size)).map(linked);
                     let left = starts[usize::from(e.level)];
                     let text_x = if own.is_some() { starts[usize::from(e.level) + 1] } else { left };
-                    let bullet = own.map_or(Bullet::None, |l| Bullet::Line(linked(l)));
+                    let bullet = own.map_or(Bullet::None, |mut l| {
+                        l.spaces.push((l.glyphs.len(), 1));
+                        Bullet::Line(linked(l))
+                    });
                     self.item = Some(ListItem { text_x, bullet_x: left, bullet, first_x: None, name: None, page, chapter });
                     // (in the text's color: a page of links is no text)
                     let outer = self.link.replace(link.clone());
@@ -1898,6 +1978,8 @@ impl<'a> Collector<'a> {
                     self.item = None;
                     self.link = outer;
                 }
+                self.para_tag = None;
+                self.structure.close();
                 self.after_block();
             }
             Tree::Bibliography(works) => {
@@ -1915,13 +1997,21 @@ impl<'a> Collector<'a> {
                     .collect();
                 let width = labels.iter().flatten().map(|l| l.width).max();
                 let text_x = width.map_or(size * 3 / 2, |w| w + space);
-                for (w, label) in works.iter().zip(labels) {
+                self.structure.open("L");
+                for (w, mut label) in works.iter().zip(labels) {
+                    let item = self.structure.add("LI");
+                    if let Some(l) = &mut label {
+                        l.tag = self.structure.add_to(item, "Lbl");
+                    }
+                    self.para_tag = Some(self.structure.add_to(item, "LBody"));
                     let bullet_x = label.as_ref().map_or(0, |l| text_x - space - l.width);
                     let first_x = label.is_none().then_some(0);
                     self.item = Some(ListItem { text_x, bullet_x, bullet: label.map_or(Bullet::None, Bullet::Line), first_x, name: Some(w.anchor.clone()), page: None, chapter: false });
                     self.walk(&w.text, face, size);
                     self.end_para();
                 }
+                self.para_tag = None;
+                self.structure.close();
                 self.after_block();
             }
             Tree::ListItem(b, _) => {
@@ -1936,7 +2026,7 @@ impl<'a> Collector<'a> {
                 // a word space; numbers end where the widest does
                 let line = match number {
                     Some((n, _)) => self.number(n, st),
-                    None => self.r.fonts.glyph(st, &InChar::Exact('\u{2022}')).map(|g| Line { x0: 0, width: g.w, glyphs: vec![(0, g)], marks: Vec::new(), actual: None, dbg: None, expand: 0 }),
+                    None => self.r.fonts.glyph(st, &InChar::Exact('\u{2022}')).map(|g| Line { x0: 0, width: g.w, glyphs: vec![(0, g)], marks: Vec::new(), actual: None, spaces: Vec::new(), tag: 0, dbg: None, expand: 0 }),
                 };
                 if let Some((n, _)) = self.lists.last_mut().and_then(|l| l.number.as_mut()) {
                     *n = n.saturating_add(1);
@@ -1946,6 +2036,14 @@ impl<'a> Collector<'a> {
                     return;
                 };
                 let bullet_x = text_x - space - line.width;
+                // (an item is always in a list)
+                let alone = !self.structure.is_in("L");
+                if alone {
+                    self.structure.open("L");
+                }
+                self.structure.open("LI");
+                let line = Line { tag: self.structure.add("Lbl"), ..line };
+                self.structure.open("LBody");
                 self.item = Some(ListItem { text_x, bullet_x, bullet: Bullet::Line(line), first_x: None, name: None, page: None, chapter: false });
                 let around = self.in_item.replace(ListItem { text_x, bullet_x, bullet: Bullet::None, first_x: None, name: None, page: None, chapter: false });
                 if matches!(**b, Tree::Empty()) {
@@ -1957,6 +2055,9 @@ impl<'a> Collector<'a> {
                     self.builder();
                 }
                 self.end_para();
+                for _ in 0..if alone { 3 } else { 2 } {
+                    self.structure.close();
+                }
                 self.item = None;
                 self.in_item = around;
             }
@@ -2017,6 +2118,19 @@ fn code_text(t: &Tree, out: &mut String) {
     }
 }
 
+/// text set as it is and the element it belongs to: a note, a cell
+#[derive(Default)]
+struct Tagged {
+    items: Vec<Item>,
+    tag: usize,
+}
+
+/// the lines belong to this element
+fn tagged(mut lines: Vec<Line>, tag: usize) -> Vec<Line> {
+    lines.iter_mut().for_each(|l| l.tag = tag);
+    lines
+}
+
 /// something drawn on a page
 #[derive(Clone)]
 pub enum Mark {
@@ -2025,7 +2139,8 @@ pub enum Mark {
     Under { y: i32, x: i32, line: Line, color: Option<(u16, u16, u16)> },
     Rule { y: i32, x: i32, len: i32, thickness: i32 },
     /// a PDF drawn with its top left corner at (x, y)
-    Image { y: i32, x: i32, w: i32, h: i32, path: Pic },
+    /// (`tag`: like `Line::tag`)
+    Image { y: i32, x: i32, w: i32, h: i32, path: Pic, tag: usize },
     /// a named destination at y and a bookmark to it
     Bookmark { y: i32, name: String, title: String, level: u8 },
 }
@@ -2049,6 +2164,10 @@ pub struct Document {
     pub pages: Vec<Page>,
     pub title: Option<String>,
     pub author: Option<String>,
+    /// what the lines belong to
+    pub elements: Vec<Element>,
+    /// `en`, `de`
+    pub lang: String,
 }
 
 pub struct Page {
@@ -2057,6 +2176,9 @@ pub struct Page {
     /// drawn over all of them: the typography debug view
     pub overlay: Vec<Shape>,
 }
+
+/// the elements of the title page's title and author: the first ones
+const TITLE_PAGE: [usize; 2] = [1, 2];
 
 /// footnote layout
 const FN_LEAD: i32 = 11 * PT;
@@ -2486,7 +2608,7 @@ impl Pages {
         }
         if let Some(path) = &img.path {
             let x = s.left + (s.line_length() - img.w) / 2;
-            self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone() });
+            self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone(), tag: img.tag });
         }
         for (i, l) in img.label.iter().enumerate() {
             let x = s.left + ((s.line_length() - l.width) / 2).max(0);
@@ -2528,7 +2650,7 @@ impl Renderer {
         ((size + 50) / 100 * 100) as i32
     }
 
-    fn set_pages(&self, blocks: &[Block], footnotes: &[Vec<Item>]) -> (Vec<Vec<Mark>>, Vec<usize>) {
+    fn set_pages(&self, blocks: &[Block], footnotes: &[Tagged]) -> (Vec<Vec<Mark>>, Vec<usize>) {
         let s = Rc::new(self.style.clone());
         let mut p = Pages::new(s);
         let mut st = Fill { first_block: true, sections: Vec::new(), bookmarks: 1, prev_rule: false, note_lines_above: 0, rule_space: false };
@@ -2537,7 +2659,7 @@ impl Renderer {
     }
 
     /// the blocks from `from` on in columns; returns where they end
-    fn columns(&self, p: &mut Pages, st: &mut Fill, blocks: &[Block], from: usize, n: i32, footnotes: &[Vec<Item>]) -> usize {
+    fn columns(&self, p: &mut Pages, st: &mut Fill, blocks: &[Block], from: usize, n: i32, footnotes: &[Tagged]) -> usize {
         let end = (from..blocks.len()).find(|&i| matches!(blocks[i], Block::ColumnsEnd)).unwrap_or(blocks.len());
         let space = |i: &usize| matches!(blocks[*i], Block::Space | Block::Blank);
         let first = (from..end).find(|i| !space(i)).unwrap_or(end);
@@ -2625,7 +2747,7 @@ impl Renderer {
     }
 
     /// sets blocks where `p` is
-    fn fill(&self, p: &mut Pages, st: &mut Fill, blocks: &[Block], range: std::ops::Range<usize>, footnotes: &[Vec<Item>]) {
+    fn fill(&self, p: &mut Pages, st: &mut Fill, blocks: &[Block], range: std::ops::Range<usize>, footnotes: &[Tagged]) {
         let s = p.s.clone();
         let s = &*s;
         let ll = s.line_length();
@@ -2688,7 +2810,7 @@ impl Renderer {
                     p.n += 1;
                     blank = (p.serial, p.n);
                 }
-                Block::Heading { level, label, items, title, name } => {
+                Block::Heading { tag, level, label, items, title, name } => {
                     st.rule_space = false;
 
                     // one blank line before a heading; the document's first
@@ -2719,7 +2841,11 @@ impl Renderer {
                     let hsize = s.size + hs.size;
                     let step = ((hsize * 115 / 100 + s.leading - 1) / s.leading).max(1);
                     let mut lines = if label.is_empty() { Vec::new() } else { breaker.break_paragraph(label, ll, 0, (0, 0)) };
+                    if let Some(l) = lines.last_mut() {
+                        l.spaces.push((l.glyphs.len(), 1));
+                    }
                     lines.extend(breaker.break_paragraph(items, ll, 0, (0, 0)));
+                    let lines = tagged(lines, *tag);
                     let rule = i32::from(hs.rule);
                     // the heading only stays if 4 more lines fit (2 on a
                     // page as low as a slide)
@@ -2744,7 +2870,7 @@ impl Renderer {
                     };
                     if let Some(look) = s.section_page.as_ref().filter(|_| hs.new_page && alone()) {
                         st.sections.push(p.pages.len() - 1);
-                        let marks = self.lone_page(title, None, look);
+                        let marks = self.lone_page(title, None, look, [*tag, 0]);
                         p.page().extend(marks);
                         p.n = p.top_n + 1;
                         st.first_block = false;
@@ -2763,7 +2889,7 @@ impl Renderer {
                     }
                     p.n += hs.space_after;
                 }
-                Block::LeftNote { items } => {
+                Block::LeftNote(Tagged { items, tag }) => {
                     st.rule_space = false;
                     // the note spills over: it lands at the top of the next
                     // page, beside the paragraph's first line
@@ -2771,8 +2897,8 @@ impl Renderer {
                         p.next_page();
                     }
                     // the space between paragraphs comes above the note
-                    let above = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::LeftNote { .. }));
-                    let another = matches!(bi.checked_sub(1).map(|i| &blocks[i]), Some(Block::LeftNote { .. }));
+                    let above = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::LeftNote(_)));
+                    let another = matches!(bi.checked_sub(1).map(|i| &blocks[i]), Some(Block::LeftNote(_)));
                     if !another {
                         st.note_lines_above = 0;
                         if s.para_space > 0 && !p.at_top() && matches!(above, Some(Block::Para { .. })) {
@@ -2780,13 +2906,13 @@ impl Renderer {
                         }
                     }
                     if p.cols.is_some() {
-                        let lines = breaker.break_ragged(items, p.note_w());
+                        let lines = tagged(breaker.break_ragged(items, p.note_w()), *tag);
                         let mut y = p.note_y();
                         p.margin_note(lines, &mut y);
                         continue;
                     }
                     let note_n = p.n + st.note_lines_above;
-                    for (i, l) in breaker.break_ragged(items, s.note_w(true)).into_iter().enumerate() {
+                    for (i, l) in tagged(breaker.break_ragged(items, s.note_w(true)), *tag).into_iter().enumerate() {
                         st.note_lines_above += 1;
                         let n = note_n + i as i32;
                         let x = s.left - s.note_gutter - l.width;
@@ -2797,7 +2923,7 @@ impl Renderer {
                         }
                     }
                 }
-                Block::Para { items, indent, dropcap, notes, item, quote, joined } => {
+                Block::Para { tag, items, indent, dropcap, notes, item, quote, joined } => {
                     let inset = (quote * QUOTE_SHIFT).min(ll / 3);
                     let full = ll;
                     // a term of an index stays with the first one below it
@@ -2844,7 +2970,7 @@ impl Renderer {
                     // spare space of a line goes, see `Breaker::reverse`)
                     for it in items {
                         if let Item::Mark(m) = it {
-                            note_lines[*m] = breaker.break_greedy(&footnotes[*m], full);
+                            note_lines[*m] = tagged(breaker.break_greedy(&footnotes[*m].items, full), footnotes[*m].tag);
                         }
                     }
                     let shift = item.as_ref().map_or(0, |i| i.text_x) + inset;
@@ -2863,7 +2989,11 @@ impl Renderer {
                         .unwrap_or(0);
                     // (nor are the entries of an index stretched)
                     breaker.rag = s.ragged || page.is_some() || item.as_ref().is_some_and(|i| i.first_x.is_some() && i.name.is_none());
-                    let mut lines = breaker.break_paragraph(items, ll, shift, first);
+                    let mut lines = tagged(breaker.break_paragraph(items, ll, shift, first), *tag);
+                    // more of it follows after a line break
+                    if let (Some(Block::Para { joined: true, .. }), Some(l)) = (blocks.get(bi + 1), lines.last_mut()) {
+                        l.spaces.push((l.glyphs.len(), 1));
+                    }
                     breaker.rag = false;
                     if typo_on {
                         self.levers(items, &lines, ll, shift, first, breaker.trailing, p.pages.len());
@@ -2890,7 +3020,7 @@ impl Renderer {
                     let (orphans, widows) = if p.cols.is_some() { (1, 1) } else { (s.orphans, s.widows) };
                     let least = if count < orphans + widows { count } else { orphans };
                     let above = blocks[..bi].iter().rev().find(|b| !matches!(b, Block::Space | Block::Blank));
-                    let bound = matches!(above, Some(Block::Heading { .. } | Block::LeftNote { .. } | Block::ChapterMark { .. }));
+                    let bound = matches!(above, Some(Block::Heading { .. } | Block::LeftNote(_) | Block::ChapterMark { .. }));
                     if orphans.max(widows) > 1 && !bound && !p.at_top() && !p.fits(p.n + least - 1, notes_of(&lines[..least as usize])) {
                         p.next_page();
                     }
@@ -2905,7 +3035,7 @@ impl Renderer {
                         }
                         let mut y = p.note_y();
                         for note in notes {
-                            let lines = breaker.break_ragged(note, p.note_w());
+                            let lines = tagged(breaker.break_ragged(&note.items, p.note_w()), note.tag);
                             p.margin_note(lines, &mut y);
                         }
                     }
@@ -2918,6 +3048,8 @@ impl Renderer {
                             width: dc.glyph.w,
                             marks: Vec::new(),
                             actual: Some((1, String::new())),
+                            spaces: Vec::new(),
+                            tag: *tag,
                             dbg: None,
                             expand: 0,
                         };
@@ -2939,14 +3071,18 @@ impl Renderer {
                             self.add_notes(p, own, i as i32 >= orphans);
                         }
                         let y = s.grid(p.n);
-                        if let Some(number) = page.filter(|_| i == last) {
+                        let mut l = l;
+                        // a table of contents' page number, which comes after
+                        // the text
+                        let number = page.filter(|_| i == last).map(|number| {
                             let x = s.left + full - number.width;
                             let from = l.x0 + l.width + s.left;
-                            if item.as_ref().is_some_and(|i| !i.chapter) {
-                                p.page().extend(self.leader(from, x, y, number));
+                            let dots = self.leader(from, x, y, number).filter(|_| item.as_ref().is_some_and(|i| !i.chapter));
+                            if dots.is_none() {
+                                l.spaces.push((l.glyphs.len(), 1));
                             }
-                            p.page().push(Mark::Line { y, x, line: number.clone(), color: None });
-                        }
+                            dots.into_iter().chain([Mark::Line { y, x, line: number.clone(), color: None }])
+                        });
                         if let (0, Some(it)) = (i, item) {
                             if let Some(name) = &it.name {
                                 p.page().push(Mark::Bookmark { y: y - s.leading, name: name.clone(), title: String::new(), level: 0 });
@@ -2954,15 +3090,16 @@ impl Renderer {
                             let x = s.left + inset + it.bullet_x;
                             match &it.bullet {
                                 Bullet::Line(line) => p.page().push(Mark::Line { y, x, line: line.clone(), color: s.marker_color.clone().filter(|_| it.page.is_none()) }),
-                                Bullet::Box(done) => {
+                                Bullet::Box(done, tag) => {
                                     let side = s.size * 62 / 100;
                                     let right = s.left + inset + it.text_x - s.size / 3;
-                                    p.page().push(self.tick_box(right - side, y - side, side, *done));
+                                    p.page().push(self.tick_box(right - side, y - side, side, *done, *tag));
                                 }
                                 Bullet::None => {}
                             }
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
+                        p.page().extend(number.into_iter().flatten());
                         p.n += 1;
                     }
                 }
@@ -2981,14 +3118,14 @@ impl Renderer {
                         let fill = s.code_background?;
                         let shape = Shape::rect(0, 0, ll, k * s.leading + s.leading / 3, fill);
                         let path = Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() }));
-                        Some(Mark::Image { y: y - s.leading * 5 / 6, x: left, w: ll, h: k * s.leading, path })
+                        Some(Mark::Image { y: y - s.leading * 5 / 6, x: left, w: ll, h: k * s.leading, path, tag: 0 })
                     };
                     // ... and the band behind lines that stand out
                     let band = |y: i32, k: i32| {
                         let (x, w) = if s.code_background.is_some() { (left, ll) } else { (left + s.para_indent - s.leading / 2, ll - s.para_indent + s.leading / 2) };
                         let shape = Shape::rect(0, 0, w, k * s.leading, s.code_marked?);
                         let path = Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() }));
-                        Some(Mark::Image { y: y - s.leading * 5 / 6, x, w, h: k * s.leading, path })
+                        Some(Mark::Image { y: y - s.leading * 5 / 6, x, w, h: k * s.leading, path, tag: 0 })
                     };
                     if s.code_background.is_some() {
                         x = left + s.leading / 2;
@@ -3048,7 +3185,7 @@ impl Renderer {
                     p.page().push(mark);
                     p.n += 1;
                 }
-                Block::Table { align, rows, caption, name } => {
+                Block::Table { align, rows, caption, name, .. } => {
                     if std::mem::take(&mut st.rule_space) {
                         p.n -= 1;
                     }
@@ -3189,6 +3326,7 @@ impl Renderer {
             match i {
                 Item::G(g) => o.push_str(self.fonts.get(g.font).names.get(g.glyph)),
                 Item::Kern(k) => o.push_str(&format!("<{k}>")),
+                Item::Tie(_) => o.push('~'),
                 Item::Space(_) => o.push('_'),
                 Item::Disc(Some(_)) => o.push('|'),
                 Item::Disc(None) => o.push('/'),
@@ -3216,8 +3354,8 @@ impl Renderer {
         for (i, c) in src.chars().enumerate() {
             b.color = colors.get(i).copied().flatten();
             match c {
-                ' ' => b.push_items(vec![Item::Kern(sw)]),
-                '\t' => b.push_items(vec![Item::Kern(8 * sw)]),
+                ' ' => b.push_items(vec![Item::Tie(sw)]),
+                '\t' => b.push_items(vec![Item::Tie(8 * sw)]),
                 '\'' | '"' | '`' | '^' => b.push_char(InChar::Exact(c), st),
                 c => b.push_char(InChar::Char(c), st),
             }
@@ -3225,7 +3363,7 @@ impl Renderer {
         let (items, w) = b.finish();
         warnings.extend(w);
         let mut x = 0;
-        let mut glyphs = Vec::new();
+        let (mut glyphs, mut spaces) = (Vec::new(), Vec::new());
         for it in items {
             match it {
                 Item::G(g) => {
@@ -3233,16 +3371,27 @@ impl Renderer {
                     glyphs.push((x, g));
                     x += w;
                 }
+                Item::Tie(k) => {
+                    // (one space, or a tab's eight)
+                    let n = (k / sw.max(1)).max(1) as usize;
+                    match spaces.last_mut() {
+                        Some((at, m)) if *at == glyphs.len() => *m += n,
+                        _ => spaces.push((glyphs.len(), n)),
+                    }
+                    x += k;
+                }
                 Item::Kern(k) | Item::Space(k) => x += k,
                 Item::Disc(_) | Item::Mark(_) => {}
             }
         }
+        // (none at the end)
+        spaces.retain(|(at, _)| *at < glyphs.len());
         // leading spaces move the line start
         let x0 = glyphs.first().map_or(0, |(gx, _)| *gx);
         for (gx, _) in &mut glyphs {
             *gx -= x0;
         }
-        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None, dbg: None, expand: 0 }
+        Line { x0, glyphs, width: x - x0, marks: Vec::new(), actual: None, spaces, tag: 0, dbg: None, expand: 0 }
     }
 
     /// a line of a code block, over several lines where it is wider than
@@ -3304,6 +3453,7 @@ impl Renderer {
                 for (_, mut g) in arrow.glyphs.into_iter().take(1) {
                     g.color = Some((0x8888, 0x8888, 0x8888));
                     line.glyphs.insert(0, (0, g));
+                    line.spaces.iter_mut().for_each(|(at, _)| *at += 1);
                     line.actual = Some((1, String::new()));
                 }
                 line.x0 = indent;
@@ -3322,11 +3472,11 @@ impl Renderer {
     /// a filled bar in the text's color
     fn bar(&self, x: i32, y: i32, w: i32, h: i32) -> Mark {
         let shape = Shape::rect(0, 0, w, h, self.style.text_color.unwrap_or((0, 0, 0)));
-        Mark::Image { y, x, w, h, path: Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() })) }
+        Mark::Image { y, x, w, h, path: Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() })), tag: 0 }
     }
 
     /// a task's box with its top left corner at (x, y)
-    fn tick_box(&self, x: i32, y: i32, side: i32, done: bool) -> Mark {
+    fn tick_box(&self, x: i32, y: i32, side: i32, done: bool, tag: usize) -> Mark {
         let color = self.style.marker_color.or(self.style.text_color).unwrap_or((0, 0, 0));
         let stroke = |width| Some(Stroke { color, width, dash: None, round: true });
         let mut frame = Shape::rect(0, 0, side, side, color);
@@ -3336,13 +3486,13 @@ impl Renderer {
             let at = |a: i32| side * a / 100;
             shapes.push(Shape { fill: None, stroke: stroke(side / 6), path: vec![Seg::M(at(22), at(52)), Seg::L(at(43), at(74)), Seg::L(at(80), at(25))] });
         }
-        Mark::Image { y, x, w: side, h: side, path: Pic::Drawing(Rc::new(Drawn { shapes, labels: Vec::new() })) }
+        Mark::Image { y, x, w: side, h: side, path: Pic::Drawing(Rc::new(Drawn { shapes, labels: Vec::new() })), tag }
     }
 
     /// a table on the line grid, with a rule above, below and under its
     /// head: as wide as its text, or as the line with the wide columns
     /// broken; the head again on every page
-    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], rows: &[Vec<Vec<Item>>], footnotes: &[Vec<Item>], (caption, name): (&[Line], Option<&str>)) {
+    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], rows: &[Vec<Tagged>], footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>)) {
         let s = p.s.clone();
         let s = &*s;
         let ll = s.line_length();
@@ -3354,7 +3504,7 @@ impl Renderer {
         let mut widths = vec![0; align.len()];
         for row in rows {
             for (w, cell) in widths.iter_mut().zip(row) {
-                *w = breaker.break_ragged(cell, 40 * ll).iter().map(|l| l.x0 + l.width).max().unwrap_or(0).max(*w);
+                *w = breaker.break_ragged(&cell.items, 40 * ll).iter().map(|l| l.x0 + l.width).max().unwrap_or(0).max(*w);
             }
         }
         // columns narrower than a fair share keep their width, the others
@@ -3371,14 +3521,16 @@ impl Renderer {
         }
         let total: i32 = widths.iter().sum::<i32>() + gap * (cols - 1);
         let x0 = s.left + if s.ragged { 0 } else { ((ll - total) / 2).max(0) };
-        let set: Vec<Vec<Vec<Line>>> = rows.iter().map(|r| r.iter().zip(&widths).map(|(c, w)| breaker.break_ragged(c, *w)).collect()).collect();
+        let set: Vec<Vec<Vec<Line>>> = rows.iter().map(|r| r.iter().zip(&widths).map(|(c, w)| tagged(breaker.break_ragged(&c.items, *w), c.tag)).collect()).collect();
+        // the head on later pages, which is not read again
+        let repeated: Vec<Vec<Line>> = set.first().map_or_else(Vec::new, |r| r.iter().map(|c| tagged(c.clone(), 0)).collect());
         let height = |r: &[Vec<Line>]| r.iter().map(Vec::len).max().unwrap_or(0).max(1) as i32;
         let above = caption.len() as i32;
         // a numbered one that does not fit moves to the next page, unless
         // it is longer than a page
         let all = above + set.iter().map(|r| height(r)).sum::<i32>();
         let waits = p.floats.iter().any(|f| matches!(f, Float::Table(..)));
-        let notes = rows.iter().flatten().flatten().any(|i| matches!(i, Item::Mark(_)));
+        let notes = rows.iter().flatten().flat_map(|c| &c.items).any(|i| matches!(i, Item::Mark(_)));
         if name.is_some() && !notes && !p.at_top() && (waits || !p.fits(p.n + all - 1, 0)) && all < s.lines_per_page() {
             let mut own = Pages::new(p.s.clone());
             (own.n, own.top_n) = (0, 0);
@@ -3448,7 +3600,7 @@ impl Renderer {
                 p.page().push(self.bar(x0, y, total, PT * 4 / 5));
                 p.new_page();
                 head(p);
-                put(p, &set[0], false);
+                put(p, &repeated, false);
                 let y = grid(p, p.n - 1) + below + drop / 2;
                 p.page().push(self.bar(x0, y, total, PT * 2 / 5));
             }
@@ -3457,9 +3609,9 @@ impl Renderer {
                 let y = grid(p, p.n - 1) + below + drop / 2;
                 p.page().push(self.bar(x0, y, total, PT * 2 / 5));
             }
-            for m in rows[i].iter().flatten() {
+            for m in rows[i].iter().flat_map(|c| &c.items) {
                 if let Item::Mark(m) = m {
-                    let note = breaker.break_greedy(&footnotes[*m], ll);
+                    let note = tagged(breaker.break_greedy(&footnotes[*m].items, ll), footnotes[*m].tag);
                     if p.fits(p.n - 1, note.len()) && p.deferred_notes.is_empty() {
                         p.notes.extend(note);
                     } else {
@@ -3518,7 +3670,7 @@ impl Renderer {
         }
         let glyphs: Vec<(i32, PGlyph)> = (0..n).map(|i| (i * step, dot.clone())).collect();
         let actual = Some((glyphs.len(), " ".to_string()));
-        let line = Line { x0: 0, width: (n - 1) * step + dot.w, glyphs, marks: Vec::new(), actual, dbg: None, expand: 0 };
+        let line = Line { x0: 0, width: (n - 1) * step + dot.w, glyphs, marks: Vec::new(), actual, spaces: Vec::new(), tag: number.tag, dbg: None, expand: 0 };
         Some(Mark::Line { y, x: edge - end * step, line, color: None })
     }
 
@@ -3556,7 +3708,7 @@ impl Renderer {
         }
         let (items, _) = b.finish();
         let mut x = 0;
-        let mut glyphs = Vec::new();
+        let (mut glyphs, mut spaces) = (Vec::new(), Vec::new());
         for it in items {
             match it {
                 Item::G(g) => {
@@ -3564,15 +3716,31 @@ impl Renderer {
                     glyphs.push((x, g));
                     x += w;
                 }
-                Item::Kern(k) | Item::Space(k) => x += k,
+                Item::Space(k) | Item::Tie(k) => {
+                    spaces.push((glyphs.len(), 1));
+                    x += k;
+                }
+                Item::Kern(k) => x += k,
                 Item::Disc(_) | Item::Mark(_) => {}
             }
         }
         if glyphs.is_empty() {
             None
         } else {
-            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None, dbg: None, expand: 0 })
+            Some(Line { x0: 0, glyphs, width: x, marks: Vec::new(), actual: None, spaces, tag: 0, dbg: None, expand: 0 })
         }
+    }
+
+    /// a line as text
+    fn line_text(&self, l: &Line) -> String {
+        let mut out = String::new();
+        for (i, (_, g)) in l.glyphs.iter().enumerate() {
+            if l.spaces.iter().any(|(at, _)| *at == i) {
+                out.push(' ');
+            }
+            out.push_str(self.fonts.text_of(g));
+        }
+        out
     }
 
     /// the page number: "-n-", the number 462 units lower than the
@@ -3587,7 +3755,7 @@ impl Renderer {
         let total = 2 * hy.w + 2 * gap + num.width;
         let x = s.left + (s.line_length() - total) / 2;
         let y = s.paper_height - s.bottom + 18 * PT;
-        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None, dbg: None, expand: 0 };
+        let hyl = |_x: i32| Line { x0: 0, glyphs: vec![(0, hy.clone())], width: hy.w, marks: Vec::new(), actual: None, spaces: Vec::new(), tag: 0, dbg: None, expand: 0 };
         vec![
             Mark::Line { y: y - 462, x, line: hyl(x), color: None },
             Mark::Line { y, x: x + hy.w + gap, line: num.clone(), color: None },
@@ -3628,11 +3796,11 @@ impl Renderer {
     /// title
     fn title_page(&self, look: &TitlePage, meta: &[(String, String)]) -> Option<Vec<Mark>> {
         let of = |key: &str| meta.iter().rfind(|(k, _)| k == key).map(|(_, v)| v.trim()).filter(|v| !v.is_empty());
-        Some(self.lone_page(of("title")?, of("author"), look))
+        Some(self.lone_page(of("title")?, of("author"), look, TITLE_PAGE))
     }
 
     /// a page with nothing but a title, a little above its middle
-    fn lone_page(&self, title: &str, author: Option<&str>, look: &TitlePage) -> Vec<Mark> {
+    fn lone_page(&self, title: &str, author: Option<&str>, look: &TitlePage, tags: [usize; 2]) -> Vec<Mark> {
         let s = &self.style;
         let set = |text: &str, face: Face, size: i32, fam: usize| {
             let mut c = Collector::new(self);
@@ -3642,8 +3810,8 @@ impl Renderer {
             let items = c.cur.take().map(|b| b.finish().0).unwrap_or_default();
             Breaker::default().break_ragged(&items, look.width.unwrap_or(i32::MAX).min(s.line_length()))
         };
-        let title = set(title, s.headings[0].face, look.size, self.heading_fam[0]);
-        let author = author.map(|a| set(a, Face::R, s.size, 0)).unwrap_or_default();
+        let title = tagged(set(title, s.headings[0].face, look.size, self.heading_fam[0]), tags[0]);
+        let author = tagged(author.map(|a| set(a, Face::R, s.size, 0)).unwrap_or_default(), tags[1]);
         let lead = look.size * 115 / 100;
         let gap = if author.is_empty() { 0 } else { s.leading / 2 };
         let height = lead * title.len() as i32 + gap + s.leading * author.len() as i32;
@@ -3717,7 +3885,7 @@ impl Renderer {
 
     /// the set pages as a document: with the page numbers, the debug
     /// view's marks and the document info
-    fn document(&self, mut pages: Vec<Vec<Mark>>, mut bare: Vec<usize>, meta: &[(String, String)]) -> Document {
+    fn document(&self, mut pages: Vec<Vec<Mark>>, mut bare: Vec<usize>, meta: &[(String, String)], elements: Vec<Element>) -> Document {
         let title_page = self.style.title_page.as_ref().and_then(|t| self.title_page(t, meta));
         if let Some(marks) = title_page {
             // a document that is nothing but its title
@@ -3764,7 +3932,8 @@ impl Renderer {
                 }
                 Page { marks, overlay }
             })
-            .collect();
+            .collect::<Vec<Page>>();
+        let first = pages.iter().flat_map(|p: &Page| &p.marks).find_map(|m| if let Mark::Bookmark { title, .. } = m { Some(title.clone()) } else { None }.filter(|t| !t.is_empty()));
         let of = |key: &str| {
             let (_, v) = meta.iter().rfind(|(k, _)| k == key)?;
             Some(plain_text(&v.trim().chars().map(InChar::Char).collect::<Vec<_>>(), self.style.german_quotes))
@@ -3776,8 +3945,11 @@ impl Renderer {
             leading: self.style.leading,
             link_color: self.style.link_color,
             pages,
-            title: of("title"),
+            // (a window or a screen reader names a document by it)
+            title: of("title").or(first),
             author: of("author"),
+            elements,
+            lang: if self.style.german_quotes { "de" } else { "en" }.to_string(),
         }
     }
 
@@ -3813,11 +3985,17 @@ impl Renderer {
     fn pass(&mut self, tree: &Tree) -> (Document, std::collections::HashMap<String, usize>) {
         self.typo_notes.borrow_mut().clear();
         let mut c = Collector::new(self);
+        if self.style.title_page.is_some() {
+            let parts = [c.structure.add("P"), c.structure.add("P")];
+            debug_assert_eq!(parts, TITLE_PAGE);
+        }
         c.set_columns(self.style.columns);
         c.walk(tree, Face::R, self.style.size);
         c.set_columns(1);
         let blocks = std::mem::take(&mut c.blocks);
         let footnotes = std::mem::take(&mut c.footnotes);
+        c.structure.place_notes();
+        let elements = std::mem::take(&mut c.structure.elements);
         let mut warnings = std::mem::take(&mut c.warnings);
         if std::env::var_os("MATO_DEBUG_ITEMS").is_some() {
             for b in &blocks {
@@ -3832,7 +4010,7 @@ impl Renderer {
         warnings.sort();
         warnings.dedup();
         self.warnings = warnings;
-        let document = self.document(pages, sections, &meta);
+        let document = self.document(pages, sections, &meta, elements);
         let mut page_of = std::collections::HashMap::new();
         for (i, page) in document.pages.iter().enumerate() {
             for m in &page.marks {
@@ -4430,7 +4608,7 @@ mod tests {
         let s = r.style.clone();
         let (top, x) = (s.grid(4), s.left + (s.line_length() - 200 * PT) / 2);
         let placed = out.pages[0].marks.iter().any(|m| {
-            matches!(m, Mark::Image { y, x: ix, w, h, path: Pic::File(p) }
+            matches!(m, Mark::Image { y, x: ix, w, h, path: Pic::File(p), .. }
                 if (*y, *ix, *w, *h) == (top, x, 200 * PT, 120 * PT) && *p == pdf.canonicalize().unwrap().display().to_string())
         });
         assert!(placed, "no image at {top}, {x}");
@@ -4462,6 +4640,72 @@ mod tests {
         assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography), left out"]);
     }
 
+    /// the elements as text: `H1 P(Link) L(LI(Lbl LBody(P)))`
+    fn structure_of(d: &Document, i: usize) -> String {
+        let e = &d.elements[i];
+        let kids: Vec<String> = e.kids.iter().map(|k| structure_of(d, *k)).collect();
+        if kids.is_empty() { e.kind.to_string() } else { format!("{}({})", e.kind, kids.join(" ")) }
+    }
+
+    #[test]
+    fn the_document_has_a_structure() {
+        let Some(mut r) = diary() else { return };
+        let mut check = |text: &str, want: &str| {
+            let d = prepared(&mut r, text);
+            assert_eq!(structure_of(&d, 0), format!("Document({want})"), "{text}");
+            // every element without others in it has a line or a picture
+            let used: std::collections::HashSet<usize> = d.pages.iter().flat_map(|p| &p.marks).filter_map(|m| match m {
+                Mark::Line { line, .. } => Some(line.tag),
+                Mark::Image { tag, .. } => Some(*tag),
+                _ => None,
+            }).collect();
+            for (i, e) in d.elements.iter().enumerate().filter(|(_, e)| e.kids.is_empty() && e.kind != "TD") {
+                assert!(used.contains(&i), "nothing in {} {i}: {text}", e.kind);
+            }
+            d
+        };
+        check("# A\n\nText^(A note.) here.\n\n## B\n\n>(beside) More.\n", "H1 P Note H2 P Note");
+        check("- a\n- b\n  - c\n\n1. d\n", "L(LI(Lbl LBody(P)) LI(Lbl LBody(P L(LI(Lbl LBody(P)))))) L(LI(Lbl LBody(P)))");
+        check("> quoted\n>\n> - a\n\nText\n", "BlockQuote(P L(LI(Lbl LBody(P)))) P");
+        check("a\\\nb\n\n```\nx\n\n  y z\n```\n", "P P(Code Code)");
+        check("| a | b |\n|--|--|\n| 1^(n) |  |\n\n: Few/few/\n", "Table(Caption TR(TH TH) TR(TD TD)) Note");
+        check("# A\n\n//toc\n\n## B\n", "H1 TOC(TOCI(Reference)) H2");
+        let d = check("```pikchr\nbox \"in it\"\n```\n\n: What it is/x/\n", "Figure(Caption)");
+        let e = d.elements.iter().find(|e| e.kind == "Figure").unwrap();
+        assert_eq!(e.alt.as_deref(), Some("Figure 1: What it is: in it"));
+        let d = check("- [x] done\n- [ ] open\n", "L(LI(Lbl LBody(P)) LI(Lbl LBody(P)))");
+        let boxes: Vec<&str> = d.elements.iter().filter_map(|e| e.actual.as_deref()).collect();
+        assert_eq!(boxes, ["\u{2611}", "\u{2610}"]);
+    }
+
+    #[test]
+    fn lines_know_their_spaces() {
+        let Some(mut r) = diary() else { return };
+        let d = prepared(&mut r, "One 12 pages---and [figure #](#x) two.\n\n```\n  if (a)  b\n```\n");
+        let text: Vec<String> = d.pages[0].marks.iter().filter_map(|m| if let Mark::Line { line, .. } = m { Some(line).filter(|l| l.tag > 0) } else { None }).map(|l| {
+            let mut out = String::new();
+            for (i, (_, g)) in l.glyphs.iter().enumerate() {
+                let n: usize = l.spaces.iter().filter(|(at, _)| *at == i).map(|(_, n)| n).sum();
+                out.push_str(&" ".repeat(n));
+                out.push_str(d.fonts.text_of(g));
+            }
+            out
+        }).collect();
+        assert!(text[0].starts_with("One 12 pages\u{2014}and "), "{text:?}");
+        assert_eq!(text.last().unwrap(), "  if (a)  b");
+    }
+
+    /// a PDF as text, with what is in its object streams after it
+    fn with_packed(pdf: &[u8]) -> String {
+        let mut out = String::from_utf8_lossy(pdf).into_owned();
+        for at in memchr::memmem::find_iter(pdf, b"/Type /ObjStm") {
+            let from = at + memchr::memmem::find(&pdf[at..], b"stream\n").unwrap() + 7;
+            let len = memchr::memmem::find(&pdf[from..], b"\nendstream").unwrap();
+            out.push_str(&String::from_utf8_lossy(&crate::pdf::unpacked(&pdf[from..from + len]).unwrap()));
+        }
+        out
+    }
+
     #[test]
     fn bookmarks_and_document_info() {
         let Some(mut r) = diary() else { return };
@@ -4484,7 +4728,7 @@ mod tests {
 
         let (pdf, warnings) = crate::pdf::write(&out).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
-        let pdf = String::from_utf8_lossy(&pdf);
+        let pdf = with_packed(&pdf);
         for part in ["/PageMode /UseOutlines", "/Title <FEFF00DC0062", "/Author (A. Writer)", "/A << /S /URI /URI (https://www.example.org/) >>", "/Dest /here"] {
             assert!(pdf.contains(part), "no {part}");
         }

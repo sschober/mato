@@ -1,6 +1,7 @@
 //! the PDF object model: a document is a list of objects, numbered from
 //! one in the order they were added, written as PDF 1.1 with a classic
-//! cross-reference table
+//! cross-reference table, or as PDF 1.5 when some of them are packed into
+//! object streams
 
 use std::fmt::Write as _;
 
@@ -43,6 +44,8 @@ pub struct Graphics {
     pub lines: Vec<String>,
     pub cur_x: FixPoint,
     pub cur_y: FixPoint,
+    /// the element (see `structure`) the drawings belong to
+    pub tag: Option<usize>,
 }
 
 /// an RGB color, each part from 0 to 1
@@ -121,6 +124,8 @@ pub struct Text {
     pub rot: Option<(f64, f64, FixPoint, FixPoint)>,
     /// horizontal scaling of the glyphs (font expansion), 1.0 for none
     pub hscale: f64,
+    /// the element the text belongs to
+    pub tag: Option<usize>,
 }
 
 /// a literal string's bytes: a reader takes an end of line in it (CR,
@@ -347,6 +352,9 @@ pub struct Page {
     /// forms, as /Xo0, /Xo1, …
     pub xobjects: Vec<usize>,
     pub annots: Vec<usize>,
+    /// the objects of the elements that its marked content belongs to, by
+    /// its number there
+    pub marked: Vec<usize>,
     pub x: u64,
     pub y: u64,
 }
@@ -381,7 +389,12 @@ enum Obj {
     Contents(usize),
     Font(usize),
     Raw { dict: Vec<u8>, stream: Option<Vec<u8>>, literal: bool },
+    /// a dictionary or array that goes into an object stream
+    Packed(Vec<u8>),
 }
+
+/// objects in one object stream
+const PACK: usize = 200;
 
 pub struct Document {
     objs: Vec<Obj>,
@@ -483,6 +496,12 @@ impl Document {
         self.push(Obj::Raw { dict, stream, literal: false })
     }
 
+    /// a small object of which there are many
+    pub fn add_packed(&mut self, content: String) -> usize {
+        self.require_version((1, 5));
+        self.push(Obj::Packed(content.into_bytes()))
+    }
+
     pub fn add_literal(&mut self, content: Vec<u8>) -> usize {
         self.push(Obj::Raw { dict: content, stream: None, literal: true })
     }
@@ -511,6 +530,7 @@ impl Document {
             resources: Vec::new(),
             xobjects: Vec::new(),
             annots: Vec::new(),
+            marked: Vec::new(),
             x,
             y,
         });
@@ -548,6 +568,9 @@ impl Document {
                     s.push_str(">>\n");
                 }
                 s.push_str(">>\n");
+                if !p.marked.is_empty() {
+                    let _ = writeln!(s, "/StructParents {i}\n/Tabs /S");
+                }
                 if !p.annots.is_empty() {
                     s.push_str("/Annots [");
                     for (k, n) in p.annots.iter().enumerate() {
@@ -583,6 +606,7 @@ impl Document {
                 out.extend_from_slice(format!("<<\n/Type /Font\n{}\n", f.def).as_bytes());
                 out.extend_from_slice(b">>\n");
             }
+            Obj::Packed(_) => {}
             Obj::Raw { dict, stream, literal } => {
                 if *literal {
                     out.extend_from_slice(dict);
@@ -601,9 +625,9 @@ impl Document {
         }
     }
 
-    /// what PDF/A-2u asks beyond the fonts and their ToUnicode maps (with
+    /// what PDF/A-2a asks beyond the fonts and their ToUnicode maps (with
     /// those every glyph has its Unicode text, which is what `u` adds to
-    /// `b`): an XMP metadata stream that
+    /// `b`) and the structure (which is what `a` adds to that): an XMP metadata stream that
     /// names the conformance and repeats the document info (`info`: key
     /// and plain text, as in the info dictionary), and an sRGB output
     /// intent that the device colours of the pages refer to
@@ -632,11 +656,29 @@ impl Document {
         let mut out = format!("%PDF-{major}.{minor}\n%").into_bytes();
         out.extend_from_slice(&[0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
         let mut offsets = Vec::with_capacity(self.objs.len());
+        let mut packed = Vec::new();
+        let pack = self.objs.iter().any(|o| matches!(o, Obj::Packed(_)));
         for (i, o) in self.objs.iter().enumerate() {
             offsets.push(out.len());
+            match o {
+                Obj::Packed(content) => {
+                    packed.push((i, content.clone()));
+                    continue;
+                }
+                // (with some packed all may be, but for streams)
+                Obj::Raw { dict, stream: None, literal } if pack => {
+                    packed.push((i, if *literal { dict.clone() } else { [b"<<\n", &dict[..], b"\n>>"].concat() }));
+                    continue;
+                }
+                _ => {}
+            }
             out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
             self.write_obj(o, &mut out);
             out.extend_from_slice(b"endobj\n");
+        }
+        if !packed.is_empty() {
+            self.write_packed(&mut out, &offsets, &packed);
+            return out;
         }
         let start = out.len();
         let mut x = format!("xref\n0 {}\n0000000000 65535 f \n", self.objs.len() + 1);
@@ -657,6 +699,48 @@ impl Document {
     }
 }
 
+impl Document {
+    /// the objects in object streams, and the cross-reference stream that
+    /// these need
+    fn write_packed(&self, out: &mut Vec<u8>, offsets: &[usize], packed: &[(usize, Vec<u8>)]) {
+        let stream = |out: &mut Vec<u8>, num: usize, dict: &str, data: &[u8]| {
+            let data = compress(data);
+            out.extend_from_slice(format!("{num} 0 obj\n<<\n{dict}\n/Filter /FlateDecode\n/Length {}\n>>\nstream\n", data.len()).as_bytes());
+            out.extend_from_slice(&data);
+            out.extend_from_slice(b"\nendstream\nendobj\n");
+        };
+        // type, offset or object stream, place in that
+        let mut entries: Vec<(u8, usize, usize)> = offsets.iter().map(|o| (1, *o, 0)).collect();
+        for chunk in packed.chunks(PACK) {
+            let num = entries.len() + 1;
+            let (mut head, mut body) = (String::new(), Vec::new());
+            for (k, (i, content)) in chunk.iter().enumerate() {
+                let _ = write!(head, "{} {} ", i + 1, body.len());
+                body.extend_from_slice(content);
+                body.push(b'\n');
+                entries[*i] = (2, num, k);
+            }
+            entries.push((1, out.len(), 0));
+            let dict = format!("/Type /ObjStm\n/N {}\n/First {}", chunk.len(), head.len());
+            stream(out, num, &dict, &[head.as_bytes(), &body].concat());
+        }
+        let start = out.len();
+        let num = entries.len() + 1;
+        entries.push((1, start, 0));
+        let mut table = vec![0, 0, 0, 0, 0, 0xFF, 0xFF];
+        for (kind, a, b) in &entries {
+            table.push(*kind);
+            table.extend_from_slice(&(*a as u32).to_be_bytes());
+            table.extend_from_slice(&(*b as u16).to_be_bytes());
+        }
+        let id = file_id(out);
+        let info = self.info_obj.map_or_else(String::new, |i| format!("\n/Info {i} 0 R"));
+        let dict = format!("/Type /XRef\n/W [1 4 2]\n/Size {}\n/Root {CATALOG} 0 R{info}\n/ID [<{id}> <{id}>]", entries.len() + 1);
+        stream(out, num, &dict, &table);
+        out.extend_from_slice(format!("startxref\n{start}\n%%EOF\n").as_bytes());
+    }
+}
+
 /// sRGB, from Compact-ICC-Profiles (CC0, see data/icc)
 const SRGB_ICC: &[u8] = include_bytes!("../../data/icc/sRGB-v2-micro.icc");
 
@@ -671,7 +755,7 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-/// the XMP packet of a PDF/A-2u file: the conformance and, for each
+/// the XMP packet of a PDF/A-2a file: the conformance and, for each
 /// entry of the info dictionary that XMP has a property for, the same
 /// value (PDF/A wants the two to agree)
 fn xmp_packet(info: &[(String, String)]) -> Vec<u8> {
@@ -714,7 +798,7 @@ fn xmp_packet(info: &[(String, String)]) -> Vec<u8> {
          xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \
          xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\" \
          xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
-         <pdfaid:part>2</pdfaid:part>\n<pdfaid:conformance>U</pdfaid:conformance>\n\
+         <pdfaid:part>2</pdfaid:part>\n<pdfaid:conformance>A</pdfaid:conformance>\n\
          {dc}{pdf}{xmp}\
          </rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>"
     )
@@ -736,13 +820,34 @@ mod tests {
         assert!(text.contains("/OutputIntents ["));
         assert!(text.contains("/S /GTS_PDFA1"));
         assert!(text.contains("<pdfaid:part>2</pdfaid:part>"));
-        assert!(text.contains("<pdfaid:conformance>U</pdfaid:conformance>"));
+        assert!(text.contains("<pdfaid:conformance>A</pdfaid:conformance>"));
         assert!(text.contains("<rdf:li xml:lang=\"x-default\">Tag &amp; Nacht &lt;1&gt;</rdf:li>"));
         assert!(text.contains("<pdf:Producer>mato</pdf:Producer>"));
         // the same document, the same identifier
         let id = |t: &str| t[t.find("/ID [<").unwrap()..].split('>').next().unwrap().to_string();
         assert_eq!(id(&text), id(&String::from_utf8_lossy(&d.write())));
         assert_eq!(id(&text).len(), "/ID [<".len() + 32);
+    }
+
+    #[test]
+    fn packed_objects_are_found_again() {
+        let mut d = Document::default();
+        d.add_page(612, 792);
+        let nums: Vec<usize> = (0..PACK + 5).map(|i| d.add_packed(format!("<< /No {i} >>"))).collect();
+        let out = d.write();
+        assert!(out.starts_with(b"%PDF-1.5\n"));
+        // the last object is the table: a byte, four and two for each
+        let x = memchr::memmem::rfind(&out, b"stream\n").map(|e| memchr::memmem::rfind(&out[..e - 4], b"stream\n").unwrap() + 7).unwrap();
+        let end = memchr::memmem::rfind(&out, b"\nendstream").unwrap();
+        let table = decompress(&out[x..end]).unwrap();
+        let entry = |n: usize| (table[7 * n], u32::from_be_bytes(table[7 * n + 1..7 * n + 5].try_into().unwrap()) as usize, usize::from(table[7 * n + 6]));
+        for (i, n) in nums.iter().enumerate() {
+            let (kind, stream, place) = entry(*n);
+            assert_eq!((kind, place), (2, i % PACK));
+            let (kind, at, _) = entry(stream);
+            assert_eq!(kind, 1);
+            assert!(out[at..].starts_with(format!("{stream} 0 obj\n<<\n/Type /ObjStm").as_bytes()));
+        }
     }
 
     #[test]
