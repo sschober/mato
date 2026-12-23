@@ -130,6 +130,8 @@ pub struct Parser<'a> {
     no_fence: Option<usize>,
     /// up to where no run of so many backticks closes code
     no_code: HashMap<usize, usize>,
+    /// up to where nothing closes a formula, one in the line and one of its own
+    no_math: [std::cell::Cell<usize>; 2],
 }
 
 /// a problem in the input: the parser reports it and goes on
@@ -174,7 +176,7 @@ impl Parser<'_> {
             after_list: None,
             list_as_written: false,
             no_fence: None,
-            no_code: HashMap::new(),
+            no_code: HashMap::new(), no_math: Default::default(),
         }
     }
 
@@ -607,7 +609,7 @@ impl Parser<'_> {
     /// running text up to the next markup character or one of `break_chars`;
     /// `!`, `\\`, `<` and `~` only end it where they mean something
     fn parse_text(&mut self, break_chars: &[u8]) -> Tree {
-        let mut stops = b"-_*#\"^`&[{>\n!\\<~".to_vec();
+        let mut stops = b"-_*#\"^`&[{>\n!\\<~$".to_vec();
         stops.extend_from_slice(break_chars);
         if break_chars.contains(&b')') {
             stops.push(b'('); // nested pairs, see parse_nested_parens
@@ -620,7 +622,7 @@ impl Parser<'_> {
                 self.advance();
             }
             let soft = (self.current_char == b'!' && !self.peek(1, b'['))
-                || (matches!(self.current_char, b'\\' | b'<' | b'~') && !self.is_mark());
+                || (matches!(self.current_char, b'\\' | b'<' | b'~' | b'$') && !self.is_mark());
             if self.at_end() || !soft || break_chars.contains(&self.current_char) {
                 break;
             }
@@ -859,6 +861,7 @@ impl Parser<'_> {
                     let n = self.input[i..].iter().take_while(|c| **c == b'`').count();
                     i = self.code_end(i, n).unwrap_or(i + n);
                 }
+                b'$' => i = self.math_at(i).map_or(i + 1, |m| m.end),
                 _ => i += 1,
             }
         }

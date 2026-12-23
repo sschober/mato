@@ -175,6 +175,7 @@ fn path_of(address: &str) -> String {
 struct Chapter {
     body: String,
     drawings: bool,
+    formulas: bool,
 }
 
 struct Heading {
@@ -404,6 +405,10 @@ impl<'a> Divided<'a> {
                 add("xmlns", "http://www.w3.org/2000/svg");
             }
         }
+        if name == "math" {
+            self.here().formulas = true;
+            add("xmlns", "http://www.w3.org/1998/Math/MathML");
+        }
         out.push_str(if empty { "/>" } else { ">" });
         out
     }
@@ -430,7 +435,7 @@ impl<'a> Divided<'a> {
             self.here().body.push_str("</section>");
             self.notes.clear();
         }
-        self.chapters.push(Chapter { body: String::new(), drawings: false });
+        self.chapters.push(Chapter { body: String::new(), drawings: false, formulas: false });
     }
 }
 
@@ -544,7 +549,7 @@ pub fn write(html: &str, about: &About) -> Book {
     let article = article.rsplit_once("</article>").map_or(article, |(a, _)| a);
     let (text, list) = article.rsplit_once("<section class=\"footnotes\">").unwrap_or((article, ""));
     let mut d = Divided {
-        chapters: vec![Chapter { body: String::new(), drawings: false }],
+        chapters: vec![Chapter { body: String::new(), drawings: false, formulas: false }],
         headings: Vec::new(),
         pictures: Pictures { source: &about.source, all: Vec::new(), names: HashMap::new(), warnings: Vec::new() },
         files: HashMap::new(),
@@ -596,7 +601,7 @@ pub fn write(html: &str, about: &About) -> Book {
         let named = d.headings.iter().find(|h| h.file == i).map_or(title.clone(), |h| h.text.trim().to_string());
         let body = format!("<body>\n{}\n</body>", resolved(&c.body, &d.files, i).trim());
         files.push((name.clone(), page(&lang, &named, &body).into_bytes()));
-        item(&format!("text{}", i + 1), &name, XHTML, if c.drawings { "svg" } else { "" }, true);
+        item(&format!("text{}", i + 1), &name, XHTML, match (c.formulas, c.drawings) { (true, true) => "mathml svg", (true, _) => "mathml", (_, true) => "svg", _ => "" }, true);
     }
     for (i, p) in d.pictures.all.iter_mut().enumerate() {
         item(&format!("picture{}", i + 1), &p.name, p.kind, if cover == Some(i) { "cover-image" } else { "" }, false);
@@ -772,7 +777,7 @@ mod tests {
         let article = html.split_once("<article>").unwrap().1.rsplit_once("</article>").unwrap().0;
         let (text, list) = article.rsplit_once("<section class=\"footnotes\">").unwrap_or((article, ""));
         let mut d = Divided {
-            chapters: vec![Chapter { body: String::new(), drawings: false }],
+            chapters: vec![Chapter { body: String::new(), drawings: false, formulas: false }],
             headings: Vec::new(),
             pictures: Pictures { source: "", all: Vec::new(), names: HashMap::new(), warnings: Vec::new() },
             files: HashMap::new(), notes: Vec::new(), noted: HashSet::new(), texts: notes(list), no_alt: false,
@@ -798,6 +803,12 @@ mod tests {
         let c = chapters("# One\n\nA^(First.) b^(Second.)\n\n# Two\n\nC^(Third.)\n");
         assert!(c[0].contains("role=\"doc-noteref\" href=\"#fn-1\">1</a>") && c[0].contains("First.") && c[0].contains("Second.") && !c[0].contains("Third."), "{}", c[0]);
         assert!(c[1].contains("<aside id=\"fn-3\" epub:type=\"footnote\" role=\"doc-footnote\"><p><a href=\"#fnref-3\">3</a> Third.</p></aside>"), "{}", c[1]);
+    }
+
+    #[test]
+    fn formulas_say_what_they_are() {
+        let c = chapters("$x^2$\n");
+        assert!(c[0].contains("xmlns=\"http://www.w3.org/1998/Math/MathML\""), "{}", c[0]);
     }
 
     #[test]

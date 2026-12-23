@@ -17,23 +17,29 @@ pub struct Figures {
     german: bool,
     figures: u32,
     tables: u32,
+    equations: u32,
     /// "2." where the chapters have numbers
     chapter: String,
 }
 
 pub fn new(config: &Config) -> Box<dyn Process> {
-    Box::new(Figures { german: matches!(config.lang.as_str(), "den" | "de" | "det"), figures: 0, tables: 0, chapter: String::new() })
+    Box::new(Figures { german: matches!(config.lang.as_str(), "den" | "de" | "det"), figures: 0, tables: 0, equations: 0, chapter: String::new() })
 }
 
 /// the names of a document's figures and tables, in order
 #[must_use]
 pub fn names(tree: Tree) -> Vec<String> {
-    let mut tree = Figures { german: false, figures: 0, tables: 0, chapter: String::new() }.process(tree.resolve());
+    let mut tree = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(tree.resolve());
     let mut out = Vec::new();
     tree.each_in_order(|t| {
         if let Tree::Figure(f) = t {
             if !f.name.is_empty() {
                 out.push(f.name.clone());
+            }
+        }
+        if let Tree::Math(m) = t {
+            if !m.name.is_empty() {
+                out.push(m.name.clone());
             }
         }
     });
@@ -44,7 +50,7 @@ pub fn names(tree: Tree) -> Vec<String> {
 impl Process for Figures {
     fn process(&mut self, exp: Tree) -> Tree {
         m_trc!("{:?}", self);
-        (self.figures, self.tables) = (0, 0);
+        (self.figures, self.tables, self.equations) = (0, 0, 0);
         self.chapter.clear();
         self.walk(exp)
     }
@@ -59,11 +65,16 @@ impl Figures {
             Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
             Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
             Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(self.walk(*b))),
+            Tree::Math(mut m) if !m.name.is_empty() => {
+                self.equations += 1;
+                m.number = format!("{}{}", self.chapter, self.equations);
+                Tree::Math(m)
+            }
             Tree::Image(caption, path, size) => self.image(*caption, path, size),
             Tree::Heading(b, l, n) => {
                 if let Tree::HeadingNumber(number, label) = b.cat_parts()[0] {
                     if !label.is_empty() {
-                        (self.figures, self.tables) = (0, 0);
+                        (self.figures, self.tables, self.equations) = (0, 0, 0);
                         self.chapter = format!("{number}.");
                     }
                 }
@@ -245,7 +256,7 @@ mod tests {
 
     /// each figure as "label|name|caption"
     fn of(text: &str, german: bool) -> Vec<String> {
-        let mut t = Figures { german, figures: 0, tables: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
+        let mut t = Figures { german, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
         let mut out = Vec::new();
         t.each_in_order(|t| {
             if let Tree::Figure(f) = t {
@@ -287,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_text_after_a_caption_stays() {
-        let mut t = Figures { german: false, figures: 0, tables: 0, chapter: String::new() }.process(Parser::parse(&format!("{TABLE}\n: Cap/c/\n\nAfter.\n")).resolve());
+        let mut t = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(&format!("{TABLE}\n: Cap/c/\n\nAfter.\n")).resolve());
         let mut seen = false;
         t.each(|t| seen |= matches!(t, Tree::Literal(s) if s == "After."));
         assert!(seen);

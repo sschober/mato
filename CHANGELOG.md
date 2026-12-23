@@ -12,6 +12,10 @@ lists the changes that matter to users.
   PDF/A-2a now, checked with veraPDF. Nothing looks different. See [accessibility](https://sschober.github.io/mato/accessibility.html).
 - `mato epub book.md` writes the document as an e-book (EPUB 3): a chapter for each `#` heading, a table of contents, links between
   the chapters, notes that readers show in a window, pictures and diagrams, and a `cover` from the block at the start.
+- Formulas: `$E = mc^2$` in the line and `$$…$$` on a line of its own, written as in LaTeX, with fractions, roots, sums, matrices,
+  brackets that grow and other alphabets. The PDF sets them by the rules of the TeXbook with a font for mathematics that the computer has
+  (STIX Two Math, for example, or `--math-font` in the style sheet); web pages and e-books have them as MathML. `$$…$$/name/` numbers a formula, and
+  `[equation (#)](#name)` refers to it. See [formulas](https://sschober.github.io/mato/syntax.html#formulas).
 - A document without a `title` has its first heading as the title in the PDF's properties.
 - Markdown is one of the languages whose code has colors, with mato's own marks: ```` ```markdown ````.
 

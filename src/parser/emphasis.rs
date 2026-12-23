@@ -114,6 +114,8 @@ pub(super) fn pairs(text: &str) -> Pairs {
     // the links that `i` is in: where the text and the link end, and what was open before
     let links = links(text);
     let mut within: Vec<(usize, usize, Vec<Run>)> = Vec::new();
+    // up to where nothing closes a formula
+    let mut no_math = 0;
     let mut i = 0;
     while i < input.len() {
         if let Some((_, end, before)) = within.pop_if(|(close, ..)| i >= *close) {
@@ -145,6 +147,16 @@ pub(super) fn pairs(text: &str) -> Pairs {
                 i += 1;
             }
             b'<' => i = address_end(input, i).unwrap_or(i + 1),
+            // nor does a formula
+            b'$' if i >= no_math => match math(input, i) {
+                Ok(m) => i = m.end,
+                Err(none) => {
+                    if none {
+                        no_math = input[i..].windows(2).position(|w| w == b"\n\n").map_or(input.len(), |n| i + n);
+                    }
+                    i += 1;
+                }
+            },
             // code holds no marks
             b'`' => {
                 let n = input[i..].iter().take_while(|c| **c == b'`').count();
@@ -159,6 +171,42 @@ pub(super) fn pairs(text: &str) -> Pairs {
         }
     }
     found
+}
+
+/// a formula: what is in it, where it ends, and whether it stands by itself
+pub(super) struct Formula {
+    pub tex: std::ops::Range<usize>,
+    pub end: usize,
+    pub display: bool,
+}
+
+/// the formula that starts with the `$` at `from`. `$5 and $6` is none: after
+/// the first sign comes no space, before the last one neither, and no figure
+/// after it (Pandoc's rule). Err(true): nothing further on closes one.
+pub(super) fn math(input: &[u8], from: usize) -> Result<Formula, bool> {
+    let display = input.get(from + 1) == Some(&b'$');
+    let start = from + 1 + usize::from(display);
+    let first = *input.get(start).ok_or(true)?;
+    if !display && first.is_ascii_whitespace() {
+        return Err(false);
+    }
+    let mut i = start;
+    while let Some(&c) = input.get(i) {
+        match c {
+            b'\\' => i += 2,
+            // (an empty line ends the paragraph)
+            b'\n' if input.get(i + 1) == Some(&b'\n') => break,
+            b'$' if display && input.get(i + 1) == Some(&b'$') => {
+                let empty = input[start..i].iter().all(u8::is_ascii_whitespace);
+                return if empty { Err(false) } else { Ok(Formula { tex: start..i, end: i + 2, display }) };
+            }
+            b'$' if !display && !input[i - 1].is_ascii_whitespace() && !input.get(i + 1).is_some_and(u8::is_ascii_digit) => {
+                return if i == start { Err(false) } else { Ok(Formula { tex: start..i, end: i + 1, display }) };
+            }
+            _ => i += 1,
+        }
+    }
+    Err(true)
 }
 
 /// the end of the code that `n` backticks before `from` have opened, if it

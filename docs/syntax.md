@@ -465,6 +465,55 @@ A `#` in a link to such a name is its number, on paper and on the web page:
 After the word for a page (page, p., Seite, S.) it is the number of the page.
 `mato lint` reports links to a name that does not exist, and names given twice.
 
+### Formulas
+
+A formula stands between dollar signs and is written as in LaTeX. mato sets it itself, with an OpenType font for mathematics:
+
+```markdown
+Einstein's $E = mc^2$ is short. The solutions of a quadratic equation are longer:
+
+$$x_{1,2} = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$/solutions/
+
+[Equation (#)](#solutions) has two of them unless $b^2 = 4ac$.
+```
+
+One dollar sign on each side sets the formula in the line, where it can also be
+broken after `=` or `+`. Two set it on a line of its own, in the middle and with
+larger signs. An amount of money is no formula: after the first `$` comes no space, before the
+last one neither, and no digit after it. Where that is not enough, write `\$`.
+
+A `/name/` right after the closing `$$` gives the formula a number at the right edge, and a `#` in a
+link to it becomes that number, as for [figures and tables](#numbered-figures-and-tables).
+
+mato knows the part of LaTeX's mathematics that most texts need:
+
+| Source | What it is |
+|---|---|
+| `x_i^2`, `f'(x)` | index, exponent, prime |
+| `\frac{a}{b}`, `\dfrac`, `\tfrac`, `\binom{n}{k}` | fractions, binomial coefficients |
+| `\sqrt{x}`, `\sqrt[3]{x}` | roots |
+| `\sum`, `\prod`, `\int`, `\oint`, `\bigcup`, `\limits` | large signs with their limits |
+| `\alpha`, `\Omega`, `\varepsilon` | Greek letters |
+| `\le`, `\ne`, `\in`, `\subset`, `\to`, `\infty`, `\partial` | signs; `\not` strikes one through |
+| `\sin`, `\log`, `\lim`, `\operatorname{rank}` | functions, upright |
+| `\left( … \right)`, `\big(`, `\langle` | brackets that grow |
+| `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` | matrices: `matrix`, `bmatrix`, `vmatrix` … |
+| `\begin{cases}`, `\begin{aligned}` | cases, and lines aligned at `&` |
+| `\hat x`, `\vec v`, `\overline{AB}`, `\underbrace{…}_{…}` | accents, lines and braces |
+| `\mathbb{R}`, `\mathcal{L}`, `\mathbf{v}`, `\mathrm{d}` | other alphabets |
+| `\text{if } x > 0` | words in the font of the text |
+| `\,`, `\quad`, `\displaystyle` | spaces and sizes |
+
+Packages and definitions of your own (`\newcommand`) are not among them. A command that mato does
+not know is set as it is written, and mato names it. In a table, write `\mid` or `\vert` for a `|`.
+
+The font is the first one on the computer of STIX Two Math, Libertinus Math, TeX Gyre, Latin
+Modern Math, Cambria Math and Noto Sans Math; a style sheet can name another one with `--math-font`. macOS has STIX
+Two Math. Without any such font the formula stays as it was typed, and mato says so.
+
+On web pages and in e-books formulas are MathML, which browsers set themselves. In the PDF the LaTeX
+is their description for screen readers, and it is what you get when you copy a formula.
+
 ### Index
 
 An index lists terms with the pages they are on. You mark the terms in the text, and mato makes the list:
@@ -588,6 +637,7 @@ These are the marks within a line of text: what you write, what becomes of it, a
 | `{Small Caps}` | small caps | capitals stay capitals, lowercase letters become small capitals; a word of two or more capitals and no lowercase letter (`{USB}`, `{USB-C}`) becomes small capitals throughout. Needs a font with `.sc` glyphs |
 | `` `code` `` | code font | contents are not parsed; two backslashes become one; between double backticks it may hold a backtick |
 | `"quoted"` | typographic quotes | |
+| `$x^2$`, `$$x^2$$` | formula | as in LaTeX, see [Formulas](#formulas) |
 | `--` / `---` | en dash – / em dash — | |
 | `word^(footnote text)` | footnote | write it right after the word, without a space |
 | `word[^1]` and `[^1]: text` | footnote | the text on a line of its own anywhere; the name is not printed, notes are numbered in order |

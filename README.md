@@ -77,6 +77,7 @@ GitHub. For the page there is more:
 | `[figure #](#page)` | the number of a figure or table |
 | `[@knuth1981, p. 3]` | a citation, from a `.bib` file |
 | `//bibliography` | the list of works cited |
+| `$E = mc^2$`, `$$…$$` | a formula, in the line or on one of its own |
 | `#(line)`, `#(spaces = word space)` | a term for the index |
 | `//index` | the index, with page numbers |
 | `//columns 2` | what follows in two columns, until `//columns 1` |

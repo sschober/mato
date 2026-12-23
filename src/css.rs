@@ -772,6 +772,9 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
         }
     }
     let mut numbering = Numbering::None;
+    if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--math-font") {
+        st.math_font = Some(v.trim().trim_matches(['"', '\'']).to_string());
+    }
     if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--numbering") {
         match unquote(v) {
             "chapters" => numbering = Numbering::Chapters,

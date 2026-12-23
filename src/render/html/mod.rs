@@ -502,6 +502,15 @@ impl Renderer<'_> {
                 let s = escapes::code(&b).map_or_else(|| self.render_inner(*b), |s| render_literal_text(&s));
                 format!("<code>{s}</code>")
             }
+            Tree::Math(m) => {
+                let set = crate::math::mathml(&m.tex, m.display);
+                if !m.display {
+                    return set;
+                }
+                let id = if m.name.is_empty() { String::new() } else { format!(" id=\"{}\"", escape_attr(&m.name)) };
+                let number = if m.number.is_empty() { String::new() } else { format!("<span class=\"number\">({})</span>", m.number) };
+                format!("<div class=\"formula\"{id}>{set}{number}</div>")
+            }
             Tree::Diagram(svg) => format!("<figure class=\"diagram\">{}</figure>", crate::diagram::for_html(&svg)),
             Tree::Heading(b, level, name) => {
                 let tag = match level {

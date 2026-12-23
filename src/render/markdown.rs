@@ -189,6 +189,11 @@ fn raw_block(lines: &[&str]) -> usize {
     if blocks::is_rule(line) {
         return 1;
     }
+    if line.starts_with("$$") {
+        // a formula of its own keeps its lines
+        let end = lines.iter().take_while(|l| !l.is_empty()).position(|l| l.trim_start_matches("$$").contains("$$") || !std::ptr::eq(*l, line) && l.contains("$$"));
+        return end.map_or(1, |i| i + 1);
+    }
     let Some(next) = lines.get(1) else { return 0 };
     if blocks::starts_table(line, next) {
         return run(&|l| l.contains('|'));
@@ -203,12 +208,22 @@ fn words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut code = false;
+    // up to which byte a formula goes
+    let mut math = 0;
     let mut target = 0usize;
     // open parentheses, true for a margin note's
     let mut parens: Vec<bool> = Vec::new();
     let mut glue = false;
     let mut prev = ' ';
-    for c in text.chars() {
+    for (at, c) in text.char_indices() {
+        if c == '$' && !code && at >= math && prev != '\\' {
+            math = blocks::math_end(text, at).unwrap_or(0);
+        }
+        if at < math {
+            word.push(if c == '\n' { ' ' } else { c });
+            prev = c;
+            continue;
+        }
         match c {
             '`' => code = !code,
             '(' if target > 0 || prev == ']' => target += 1,
@@ -617,6 +632,10 @@ impl Render for Renderer {
             Tree::PassThrough(s) => format!("//{s}"),
             // only the renderers' chain draws diagrams; `mato fmt` keeps the block
             Tree::Diagram(_) => String::new(),
+            Tree::Math(m) => {
+                let name = if m.name.is_empty() { String::new() } else { format!("/{}/", m.name) };
+                self.put(if m.display { format!("$${}$${name}", m.tex) } else { format!("${}$", m.tex) })
+            }
         }
     }
 }
@@ -660,6 +679,16 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_formula_stays_in_one_piece() {
+        let src = "Some words before it, and then $a + b = c + d + e + f + g + h$ goes on.\n\n$$\na = b\n  + c\n$$/eq/\n";
+        let out = fmt(src);
+        assert!(out.contains("$a + b = c + d + e + f + g + h$"), "{out}");
+        assert!(out.contains("$$/eq/"), "{out}");
+        assert_eq!(fmt(&out), out);
+        assert_eq!(content(&out), content(src));
     }
 
     #[test]

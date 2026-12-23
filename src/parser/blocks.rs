@@ -4,6 +4,7 @@
 //!
 //! What is written differently from what it means (a table, `&copy;`) is a
 //! [`Tree::Source`]: `mato fmt` prints it as it was written.
+use super::emphasis;
 use std::borrow::Cow;
 use super::{Parser, MAX_DEPTH};
 use crate::escapes;
@@ -589,7 +590,7 @@ impl<'a> Parser<'a> {
 
     /// the text of a heading: its marks count, if it has any
     pub(super) fn heading_text(&mut self, text: &str, line: usize, col: usize) -> Tree {
-        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~']) || text.contains("#(") {
+        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~', '$']) || text.contains("#(") {
             self.sub(text, Part::Inline, line, col, 0)
         } else {
             lit(text)
@@ -1004,7 +1005,7 @@ impl<'a> Parser<'a> {
             Some(b'[') => self.named_sign().is_none(),
             // (`\&` alone is a mark for hyphenation)
             Some(b'&') => entity(self.slice(self.current_position + 1, self.input_len)).is_some(),
-            Some(b'*' | b'_' | b'#' | b'"' | b'^' | b'>' | b'`' | b'!' | b'<' | b'|' | b'@') => true,
+            Some(b'*' | b'_' | b'#' | b'"' | b'^' | b'>' | b'`' | b'!' | b'<' | b'|' | b'@' | b'$') => true,
             _ => false,
         }
     }
@@ -1030,8 +1031,50 @@ impl<'a> Parser<'a> {
             b'\\' => matches!(self.byte(1), Some(b'{' | b'[')) || self.escapes_mark() || self.breaks_line(),
             b'<' => self.byte(1) == Some(b'(') || self.angle().is_some(),
             b'~' => self.delimited("~~").is_some(),
+            b'$' => self.math_at(self.current_position).is_some(),
             _ => true,
         }
+    }
+
+    /// the formula that starts at `from`, where a `$` is
+    pub(super) fn math_at(&self, from: usize) -> Option<emphasis::Formula> {
+        let one = usize::from(self.input.get(from + 1) == Some(&b'$'));
+        // (looked for once, however many `$` there are)
+        if from < self.no_math[one].get() {
+            return None;
+        }
+        let end = self.ahead.para_end(from, self.input_len);
+        let found = emphasis::math(&self.input[..end], from);
+        if let Err(true) = found {
+            self.no_math[one].set(end);
+        }
+        found.ok()
+    }
+
+    fn parse_math(&mut self, break_chars: &[u8]) -> Option<Tree> {
+        let start = self.current_position;
+        let m = self.math_at(start)?;
+        // (within a line that is read by itself)
+        if break_chars.contains(&b'\n') && self.slice(start, m.end).contains('\n') {
+            return None;
+        }
+        let tex = self.slice(m.tex.start, m.tex.end).trim().to_string();
+        for w in crate::math::parse(&tex).warnings {
+            self.warn(format!("formula: {w}"));
+        }
+        let mut name = String::new();
+        let mut end = m.end;
+        if m.display {
+            // $$ … $$/name/
+            let rest = self.line_at(m.end);
+            let named = rest.strip_prefix('/').and_then(|r| r.split_once('/')).map(|(n, _)| n).filter(|n| !n.is_empty() && !n.contains(char::is_whitespace));
+            if let Some(n) = named {
+                name = n.to_string();
+                end += n.len() + 2;
+            }
+        }
+        self.go_to(end);
+        Some(self.written(Tree::Math(Box::new(crate::syntax::Math { tex, display: m.display, name, number: String::new() })), start))
     }
 
     /// where a comment that starts here ends (asked for each of a hundred
@@ -1308,6 +1351,7 @@ impl<'a> Parser<'a> {
                 Some(Tree::HardBreak)
             }
             b'~' => self.parse_delimited("~~", Tree::Strike, link),
+            b'$' => self.parse_math(break_chars),
             b'&' => {
                 let (c, n) = entity(self.slice(start, self.input_len))?;
                 self.go_to(start + n);
@@ -1346,6 +1390,12 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// where the formula ends that starts with the `$` at `at`
+#[must_use]
+pub fn math_end(text: &str, at: usize) -> Option<usize> {
+    emphasis::math(text.as_bytes(), at).ok().map(|m| m.end)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::parser::Parser;
@@ -1368,6 +1418,25 @@ mod tests {
     fn hasnt(s: &str, part: &str) {
         let t = format!("{:?}", Parser::parse(s));
         assert!(!t.contains(part), "{s:?}: {part} in\n{t}");
+    }
+
+    #[test]
+    fn formulas() {
+        has("Let $x_1*y*z_2$ be.", &["Math { tex: \"x_1*y*z_2\", display: false"]);
+        has("*a $b*c$ d*", &["Italic(", "tex: \"b*c\""]);
+        has("[a $x]$ b](#c)\n\n# c", &["tex: \"x]\"", "DocRef"]);
+        has("$$\na\n= b\n$$/eq/", &["tex: \"a\\n= b\", display: true, name: \"eq\""]);
+        has("# A $x$\n", &["Heading(Cat(L(\"A \"), Math("]);
+        // money, code, a sign by itself, one that is escaped, over an empty line
+        for none in ["It costs $5 and $6.", "a $ b $ c", "`$a$`", r"\$a\$", "$a\n\nb$", "$$", "$$$$", "$$ $$", "US$ and A$", "$HOME and $PATH"] {
+            hasnt(none, "Math");
+        }
+        // (quick, however many there are)
+        for s in ["$a ", "$$a ", "*$a", "[$"] {
+            let _ = Parser::parse(&s.repeat(20_000));
+        }
+        let (_, d) = Parser::parse_with_diagnostics("A $\\foo$.");
+        assert_eq!(d.len(), 1, "{d:?}");
     }
 
     #[test]

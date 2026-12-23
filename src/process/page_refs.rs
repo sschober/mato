@@ -111,6 +111,9 @@ impl Process for PageRefs {
                     listing[usize::from(matches!(f.body, Tree::Table(_)))].push(listed(f));
                 }
             }
+            Tree::Math(m) if !m.name.is_empty() => {
+                titles.entry(m.name.clone()).or_insert_with(|| Target::Figure(m.number.clone(), m.number.clone()));
+            }
             Tree::PassThrough(line) if toc_command(line).is_some() => begun = true,
             _ => {}
         });
@@ -175,6 +178,7 @@ pub fn entry(t: &Tree) -> Tree {
         Tree::Strike(b) => Tree::Strike(inner(b)),
         Tree::DocRef(_, b) | Tree::HyperRef(b, _) | Tree::Source(b, _) => entry(b),
         Tree::EmDash => Tree::EmDash,
+        Tree::Math(m) => Tree::Math(m.clone()),
         Tree::EnDash => Tree::EnDash,
         Tree::LineBreak() | Tree::HardBreak => lit(" "),
         _ => Tree::Empty(),

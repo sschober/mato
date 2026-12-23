@@ -114,4 +114,4 @@ break a line after a dash typed as `—`.
 
 - Apart from the hard cases this is one text in one language, at a comfortable width. mato was tuned with this text among others, LaTeX was not.
 - An expert gets more out of groff and LaTeX than these plain settings do.
-- It is only about paragraphs. LaTeX also sets mathematics, which mato cannot.
+- It is only about paragraphs. For [formulas](syntax.html#formulas) mato follows the rules of the TeXbook, but knows only a part of what LaTeX has.

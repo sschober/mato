@@ -55,7 +55,7 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let mut anchors: BTreeSet<String> = anchors::names(&w.headings).into_iter().collect();
     // (a second look at the text only where a figure can have a name)
-    if ["/](", "/|", "\n: "].iter().any(|s| text.contains(s)) {
+    if ["/](", "/|", "\n: ", "$$/"].iter().any(|s| text.contains(s)) {
         for name in figures::names(Parser::parse(text)) {
             if !anchors.insert(name.clone()) {
                 let (line, col) = [format!("/{name}/]"), format!("/{name}/|"), format!("/{name}/")].iter().map(|n| find(text, n, "")).find(|at| *at != (1, 1)).unwrap_or((1, 1));

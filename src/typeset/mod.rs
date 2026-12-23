@@ -7,7 +7,9 @@
 //! top margin.
 pub mod hyph;
 pub mod para;
+mod math;
 mod structure;
+pub use math::Setting;
 pub mod preamble;
 
 use std::rc::Rc;
@@ -81,6 +83,8 @@ pub struct PageStyle {
     /// of keywords, strings …, as in `highlight::Kind`, and behind lines that stand out
     pub code_colors: [Option<(u16, u16, u16)>; crate::highlight::KINDS],
     pub code_marked: Option<(u16, u16, u16)>,
+    /// the family for formulas (`--math-font`); None: the best there is
+    pub math_font: Option<String>,
     /// how wide diagrams and images without a size are set (None: a diagram
     /// at Pikchr's scale, an image 100 points square) ...
     pub image_width: Option<i32>,
@@ -285,6 +289,7 @@ impl PageStyle {
             code_color: None,
             code_colors: highlight::LIGHT.map(crate::css::color),
             code_marked: crate::css::color(highlight::MARKED[0]),
+            math_font: None,
             image_width: None,
             image_height: None,
             columns: 1,
@@ -413,6 +418,8 @@ enum Block {
     Image(Image),
     /// `caption`: above it, like an image's; `name`: a place links lead to
     Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, caption: Vec<Line>, name: Option<String> },
+    /// a formula on a line of its own; `number`: "(1)", at the right edge
+    Formula { line: Line, set: Rc<math::Setting>, number: Option<Line>, name: String, inset: i32 },
     /// a horizontal rule
     Rule,
     /// `//.SP n`: n lines of space (negative: up)
@@ -468,7 +475,7 @@ pub enum Seg {
 
 impl Shape {
     /// a filled rectangle at (x, y)
-    fn rect(x: i32, y: i32, w: i32, h: i32, fill: Rgb) -> Shape {
+    pub fn rect(x: i32, y: i32, w: i32, h: i32, fill: Rgb) -> Shape {
         Shape { fill: Some(fill), stroke: None, path: vec![Seg::M(x, y), Seg::L(x + w, y), Seg::L(x + w, y + h), Seg::L(x, y + h), Seg::Z] }
     }
 }
@@ -860,6 +867,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
             plain(b, out, color);
             out.push(InChar::Exact('\u{201D}'));
         }
+        Tree::Math(m) => out.extend(m.tex.chars().map(InChar::Char)),
         Tree::EmDash => out.push(InChar::Exact('\u{2014}')),
         Tree::EnDash => out.push(InChar::Exact('\u{2013}')),
         _ => {}
@@ -1358,6 +1366,62 @@ impl<'a> Collector<'a> {
         }
     }
 
+    #[inline(never)]
+    fn formula(&mut self, m: &crate::syntax::Math, face: Face, size: i32) {
+        let st = self.style(face, size);
+        let node = crate::math::parse(&m.tex).node;
+        let tex = m.tex.split_whitespace().collect::<Vec<_>>().join(" ");
+        let font = crate::fallback::math(self.r.style.math_font.as_deref());
+        let Some(mut set) = font.and_then(|f| math::Setter::new(&self.r.fonts, &f, st)) else {
+            let none = "no font for formulas found, so they stand as they are written: install STIX Two Math, for example".to_string();
+            if !self.warnings.contains(&none) {
+                self.warnings.push(none);
+            }
+            let st = self.style(Face::Code, size);
+            for (i, w) in tex.split(' ').enumerate() {
+                if i > 0 {
+                    self.builder().push_space(st);
+                }
+                w.chars().for_each(|c| self.builder().push_char(InChar::Char(c), st));
+            }
+            return;
+        };
+        if !m.display || self.run {
+            let pieces = set.pieces(&node);
+            self.warnings.append(&mut set.warnings);
+            self.builder().push_formula(pieces, st, &tex);
+            return;
+        }
+        self.end_para();
+        let number = if m.number.is_empty() { None } else { self.r.plain_line(&format!("({})", m.number).chars().map(InChar::Char).collect::<Vec<_>>(), self.style(Face::R, size)) };
+        let inset = self.in_item.as_ref().map_or(0, |i| i.text_x);
+        // no wider than the line
+        let room = self.measure - inset - number.as_ref().map_or(0, |n| n.width + size);
+        let mut whole = set.whole(&node, true);
+        let wide = whole.w;
+        if wide > room {
+            set.shrink((i64::from(room.max(1)) * 100 / i64::from(whole.w)).clamp(50, 100) as i32);
+            whole = set.whole(&node, true);
+            if room * 4 < wide * 3 {
+                self.warnings.push(format!("a formula is wider than the text and becomes small: {}…", tex.chars().take(40).collect::<String>()));
+            }
+        }
+        self.warnings.append(&mut set.warnings);
+        let tag = self.structure.add("Formula");
+        self.structure.elements[tag].alt = Some(tex.clone());
+        let mut g = self.r.fonts.indexed(st, 0);
+        let whole = Rc::new(whole);
+        (g.w, g.text, g.math) = (whole.w, Some(tex.into()), Some(whole.clone()));
+        let line = Line { x0: 0, width: g.w, glyphs: vec![(0, g)], marks: Vec::new(), actual: None, spaces: Vec::new(), tag, dbg: None, expand: 0 };
+        let number = number.map(|n| Line { tag, ..n });
+        self.blocks.push(Block::Formula { line, set: whole, number, name: m.name.clone(), inset });
+        self.after_heading = false;
+        self.after_block = false;
+        self.eat_linebreak = true;
+        self.item = self.in_item.clone();
+        self.cont_text = true;
+    }
+
     fn builder(&mut self) -> &mut ParaBuilder<'a> {
         let r = self.r;
         let color = self.color;
@@ -1587,6 +1651,7 @@ impl<'a> Collector<'a> {
                 Some(s) => self.text(&s, Face::Code, size),
                 None => self.walk(b, Face::Code, size),
             },
+            Tree::Math(m) => self.formula(m, face, size),
             Tree::EmDash => {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Exact('\u{2014}'), st);
@@ -3077,7 +3142,15 @@ impl Renderer {
                     }
                     let ends = count - widows;
                     let tail = if ends >= orphans { notes_of(&lines[ends as usize..]) } else { 0 };
+                    let more = self.more_room(&lines);
                     for (i, l) in lines.into_iter().enumerate() {
+                        // what is high in the line has a line more above it
+                        if more[i] > 0 {
+                            if !p.at_top() && !p.fits(p.n + more[i], 0) {
+                                p.next_page();
+                            }
+                            p.n += more[i];
+                        }
                         if !p.fits(p.n, 0) || i as i32 == ends && ends >= orphans && widows > 1 && !p.at_top() && !p.fits(p.n + widows - 1, tail) {
                             p.next_page();
                         }
@@ -3115,7 +3188,7 @@ impl Renderer {
                         }
                         p.page().push(Mark::Line { y, x: s.left, line: l, color: None });
                         p.page().extend(number.into_iter().flatten());
-                        p.n += 1;
+                        p.n += 1 + if i + 2 == more.len() { more[i + 1] } else { 0 };
                     }
                 }
                 Block::Code { lines, marked, inset } => {
@@ -3187,6 +3260,36 @@ impl Renderer {
                             p.n += 1;
                         }
                     }
+                }
+                Block::Formula { line, set, number, name, inset } => {
+                    // between the lines around it, which stay on the grid
+                    let (up, down, gap) = (s.size * 3 / 4, s.size / 4, s.leading * 2 / 5);
+                    let place = |p: &Pages| {
+                        let top = if p.at_top() { s.grid(p.n) - up } else { s.grid(p.n - 1) + down + gap };
+                        let end = top + set.h + set.d + gap + up;
+                        let k = ((end - s.grid(p.n)) + s.leading - 1).div_euclid(s.leading).max(1);
+                        let spare = s.grid(p.n + k) - end;
+                        (if p.at_top() { top } else { top + spare / 2 }, k)
+                    };
+                    let (mut top, mut k) = place(p);
+                    if !p.at_top() && !p.fits(p.n + k - 1, 0) {
+                        p.next_page();
+                        (top, k) = place(p);
+                    }
+                    let y = top + set.h;
+                    let (left, ll) = (s.left + inset, ll - inset);
+                    let mut x = (ll - set.w) / 2;
+                    if let Some(n) = number {
+                        x = x.min(ll - n.width - s.size - set.w).max(0);
+                    }
+                    if !name.is_empty() {
+                        p.page().push(Mark::Bookmark { y: top - s.leading / 2, name: name.clone(), title: String::new(), level: 0 });
+                    }
+                    p.page().push(Mark::Line { y, x: left + x, line: line.clone(), color: None });
+                    if let Some(n) = number {
+                        p.page().push(Mark::Line { y, x: left + ll - n.width, line: n.clone(), color: None });
+                    }
+                    p.n += k;
                 }
                 Block::Rule => {
                     if std::mem::take(&mut st.rule_space) {
@@ -3483,7 +3586,49 @@ impl Renderer {
         out
     }
 
-    /// a single unbroken line of plain text
+    /// how many lines more there must be above each line for the formulas
+    /// in it and in the line before, and below the last one
+    fn more_room(&self, lines: &[Line]) -> Vec<i32> {
+        let mut out = vec![0; lines.len() + 1];
+        let has = |l: &Line| l.glyphs.iter().any(|(_, g)| g.math.is_some());
+        if !lines.iter().any(has) {
+            return out;
+        }
+        let s = &self.style;
+        // each glyph from where to where, how high and how deep
+        let boxes = |l: &Line| -> Vec<[i32; 4]> {
+            let mut out = Vec::new();
+            let mut add = |x: i32, g: &PGlyph| {
+                let m = self.fonts.get(g.font).glyphs[g.glyph];
+                let v = |v: i16| i32::from(v) * g.size / 1000;
+                out.push([l.x0 + x, l.x0 + x + g.w, v(m.height) - g.rise, v(m.depth) + g.rise]);
+            };
+            for (x, g) in &l.glyphs {
+                match &g.math {
+                    Some(m) => m.glyphs.iter().for_each(|(gx, g)| add(x + gx, g)),
+                    None => add(*x, g),
+                }
+            }
+            out
+        };
+        let extra = |need: i32| if need > s.leading { (need - 1) / s.leading } else { 0 };
+        for (i, more) in out.iter_mut().enumerate() {
+            let (above, below) = (i.checked_sub(1).and_then(|i| lines.get(i)), lines.get(i));
+            *more = match (above, below) {
+                (Some(a), Some(b)) if has(a) || has(b) => {
+                    let b = boxes(b);
+                    let need = boxes(a).iter().map(|[x, e, _, d]| b.iter().filter(|o| o[0] < *e && o[1] > *x).map(|o| o[2] + d).max().unwrap_or(0)).max();
+                    extra(need.unwrap_or(0))
+                }
+                // (what comes before and after has ordinary letters)
+                (None, Some(b)) if has(b) => extra(boxes(b).iter().map(|o| o[2]).max().unwrap_or(0)),
+                (Some(a), None) if has(a) => extra(boxes(a).iter().map(|o| o[3]).max().unwrap_or(0) + s.size / 2),
+                _ => 0,
+            };
+        }
+        out
+    }
+
     /// a filled bar in the text's color
     fn bar(&self, x: i32, y: i32, w: i32, h: i32) -> Mark {
         let shape = Shape::rect(0, 0, w, h, self.style.text_color.unwrap_or((0, 0, 0)));
@@ -3585,6 +3730,10 @@ impl Renderer {
         };
         let put = |p: &mut Pages, row: &[Vec<Line>], again: bool| {
             for i in 0..height(row) as usize {
+                // (what is high in a formula)
+                let (up, down) = row.iter().filter_map(|c| c.get(i)).flat_map(|l| &l.glyphs).filter_map(|(_, g)| g.math.as_ref()).fold((0, 0), |(h, d), m| (h.max(m.h), d.max(m.d)));
+                let lines = |size: i32| (size - 1).div_euclid(s.leading).max(0);
+                p.n += lines(up + s.size / 5);
                 if !p.fits(p.n, 0) {
                     p.next_page();
                     if again {
@@ -3605,7 +3754,7 @@ impl Renderer {
                     }
                     x += w + gap;
                 }
-                p.n += 1;
+                p.n += 1 + lines(down + s.size * 7 / 10);
             }
         };
         head(p);
@@ -5223,5 +5372,38 @@ mod tests {
         let s = PageStyle::diary();
         assert_eq!(s.color("mdr"), Some((42662, 11822, 17476)));
         assert_eq!(s.color("lightgrey"), Some((61166, 61166, 61166)));
+    }
+
+    /// the formula that is set for `tex`, and the size of its letters
+    fn formula(d: &Document, tex: &str) -> Rc<math::Setting> {
+        find(d, tex).3[0].math.clone().unwrap()
+    }
+
+    #[test]
+    fn formulas_are_set() {
+        let Some(mut r) = diary() else { return };
+        if crate::fallback::math(None).is_none() {
+            return;
+        }
+        let d = prepared(&mut r, "Text $x^2$ and\n\n$$\\frac{a}{b}$$/f/\n\nin [(#)](#f), $\\sqrt{y}$, $\\left(\\frac{\\frac12}{3}\\right)$ and $-1$ $a-1$.\n");
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        // the exponent stands higher and is smaller
+        let m = formula(&d, "x^2");
+        assert!(m.glyphs[1].1.rise < 0 && m.glyphs[1].1.size < m.glyphs[0].1.size && m.glyphs[1].0 > 0, "{m:?}");
+        // one above the other, with a line between them, in the middle of the page
+        let m = formula(&d, "\\frac{a}{b}");
+        let [rx, ry, rw, rh] = m.rules[0];
+        assert!(m.glyphs[0].1.rise < ry && m.glyphs[1].1.rise > ry + rh && rx >= 0 && rx + rw <= m.w, "{m:?}");
+        assert!(at(&d, "(1)").0 > at(&d, "\\frac{a}{b}").0 || at(&d, "(1)").0 == at(&d, "\\frac{a}{b}").0);
+        // a root covers what is under it
+        let m = formula(&d, "\\sqrt{y}");
+        assert!(m.rules.len() == 1 && -m.rules[0][1] > 0 && m.h >= -m.rules[0][1], "{m:?}");
+        // brackets grow; a minus before a number has no space after it
+        let m = formula(&d, "\\left(\\frac{\\frac12}{3}\\right)");
+        assert!(m.h + m.d > 12_000, "{m:?}");
+        let gap = |m: &math::Setting, i: usize| m.glyphs[i + 1].0 - m.glyphs[i].0 - m.glyphs[i].1.w;
+        assert_eq!(gap(&formula(&d, "-1"), 0), 0);
+        let texts = lines_of(&d, 0).join(" ");
+        assert!(texts.contains("a-1"), "{texts}");
     }
 }

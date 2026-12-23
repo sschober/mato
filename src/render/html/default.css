@@ -155,6 +155,9 @@ blockquote {
 .title-page p + p { font-size: 1rem; margin: 0.5em 0 2em; }
 
 figure { margin: 1.5em 0; text-align: center; }
+math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Noto Sans Math", math; }
+.formula { display: flex; align-items: center; margin: 1em 0; overflow-x: auto; overflow-y: hidden; }
+.formula math { flex: 1; }
 figure img { max-width: 100%; height: auto; }
 figcaption, caption, .caption { font-size: 0.85em; color: var(--muted); font-style: italic; }
 figcaption { margin-top: 0.4em; }

@@ -31,6 +31,7 @@ pub mod fontinstall;
 pub mod highlight;
 pub mod lint;
 pub mod log;
+pub mod math;
 pub mod opts;
 pub mod otf;
 pub mod parser;

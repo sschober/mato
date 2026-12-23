@@ -464,6 +464,38 @@ impl Writer<'_> {
         self.text().add_without_move(&code);
     }
 
+    /// a formula: its glyphs, which stand for its LaTeX, and its lines
+    fn formula(&mut self, m: &crate::typeset::Setting, g: &PGlyph, x: i32, y: i32, expand: i32, color: Option<Rgb>) {
+        let scaled = |v: i32| v + (i64::from(v) * i64::from(expand) / 100_000) as i32;
+        if !m.glyphs.is_empty() {
+            self.tag_text();
+            let own = !self.fixed;
+            if own {
+                let tex = hex(self.src.fonts.text_of(g));
+                self.text().raw_op(&format!("/Span <</ActualText <FEFF{tex}>>> BDC"));
+                self.out.require_version((1, 5));
+                self.fixed = true;
+            }
+            for (gx, g) in &m.glyphs {
+                self.select(g);
+                self.go(x + scaled(*gx), y + g.rise);
+                self.glyph(g);
+            }
+            if own {
+                self.text().raw_op("EMC");
+                self.fixed = false;
+            }
+        }
+        for &[rx, ry, w, h] in &m.rules {
+            self.go(x + scaled(rx), y + ry);
+            self.tag_graphics(0);
+            let shape = Shape::rect(0, 0, scaled(w), h, color.unwrap_or((0, 0, 0)));
+            let g = &mut self.page().graphics;
+            let (gx, gy) = (g.cur_x.as_f64(), g.cur_y.as_f64());
+            g.raw(shape_ops(&shape, gx, gy));
+        }
+    }
+
     /// a glyph of a color font: its picture, and unseen on top of it a
     /// letter that stands for its text, to be found and copied
     fn emoji(&mut self, g: &PGlyph, x: i32, y: i32) {
@@ -688,6 +720,13 @@ impl Writer<'_> {
                 flush!();
             } else if !run.is_empty() {
                 track = Some(g.track);
+            }
+            if let Some(m) = &g.math {
+                flush!();
+                self.formula(m, g, gx, y, line.expand, want);
+                self.set_y(yf);
+                run_end = i32::MIN;
+                continue;
             }
             if self.src.fonts.get(g.font).pictures {
                 if !run.is_empty() {

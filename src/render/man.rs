@@ -157,6 +157,8 @@ impl Renderer {
                 let text = escape_code(&text);
                 if self.font == "\\fB" { text } else { format!("\\fB{text}{}", self.font) }
             }
+            Tree::Math(m) if m.display => format!("{}{}{}{}{}", request(".PP"), request(".RS 4"), escape(&line(&m.tex), exact), request(".RE"), request(".PP")),
+            Tree::Math(m) => escape(&line(&m.tex), exact),
             Tree::SmallCaps(t) => text_of(*t).to_uppercase(),
             Tree::Quote(t) => format!("\\(lq{}\\(rq", self.tree(*t)),
             Tree::EmDash => "\\(em".into(),
@@ -332,6 +334,7 @@ fn text_of(t: Tree) -> String {
         Tree::Literal(s) => plain(&s),
         Tree::EscapeLit(s) | Tree::PreformattedLiteral(s) => s,
         Tree::LineBreak() | Tree::HardBreak => "\n".into(),
+        Tree::Math(m) => m.tex,
         Tree::EmDash => "\u{2014}".into(),
         Tree::EnDash => "\u{2013}".into(),
         Tree::Quote(t) => format!("\u{201c}{}\u{201d}", text_of(*t)),

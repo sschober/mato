@@ -1,6 +1,8 @@
 /* The style of an e-book. Typeface, size, margins and the color of the page
    are the reader's to choose, so nothing here sets them. */
 p { margin: 0; text-indent: 1.4em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; widows: 2; orphans: 2; }
+.formula { margin: 1em 0; text-align: center; }
+.formula .number { float: right; }
 h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p, p:first-child, figure + p, table + p, pre + p, ul + p, ol + p, blockquote + p, hr + p { text-indent: 0; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-align: left; hyphens: none; -webkit-hyphens: none; break-after: avoid; page-break-after: avoid; }
 h1 { font-size: 1.6em; margin: 2em 0 1.2em; }

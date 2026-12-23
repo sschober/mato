@@ -33,6 +33,8 @@ pub enum Tree {
     /// as we ne a special escape sequence to activate this: \*[BDI]
     BoldItalic(Box<Tree>),
     SmallCaps(Box<Tree>),
+    /// `$a$`, `$$a$$`
+    Math(Box<Math>),
     /// Encapsulates code placed as a separate block, set apart from
     /// normal, flowing text
     CodeBlock(Box<Tree>, Box<Tree>),
@@ -114,6 +116,18 @@ pub enum Tree {
     /// a tree and how it was written, where that is not what `mato fmt`
     /// would write for it; [`Tree::resolve`] leaves only the tree
     Source(Box<Tree>, String),
+}
+
+/// a formula as LaTeX has it (see `crate::math`)
+#[derive(Debug, Clone)]
+pub struct Math {
+    pub tex: String,
+    /// on a line of its own
+    pub display: bool,
+    /// what links lead to; "": it has no number either
+    pub name: String,
+    /// "1", or "2.1" in a chapter
+    pub number: String,
 }
 
 /// see `process::figures`
@@ -427,7 +441,7 @@ impl fmt::Display for Tree {
             Tree::BoldItalic(_) => todo!(),
             Tree::SmallCaps(_) => todo!(),
             Tree::CodeBlock(_, _) => todo!(),
-            Tree::Diagram(_) => todo!(),
+            Tree::Diagram(_) | Tree::Math(_) => todo!(),
             Tree::InlineCode(t) => write!(
                 f,
                 "{} [label=\"C\"]; {} -> {};\n{}",

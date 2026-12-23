@@ -395,6 +395,30 @@ fn load(f: &Face) -> Option<Loaded> {
     Some(Loaded { font: Arc::new(font), data })
 }
 
+/// a font with the measures and the large signs that formulas need
+pub struct MathFont {
+    pub font: Arc<Font>,
+    pub data: &'static [u8],
+    pub index: u32,
+}
+
+/// in this order, then any other
+const MATH: &[&str] = &["STIX Two Math", "Libertinus Math", "TeX Gyre Termes Math", "TeX Gyre Pagella Math", "XITS Math", "Latin Modern Math", "Cambria Math", "Noto Sans Math"];
+
+/// the font for formulas: `wanted`, if there is such a family with a MATH
+/// table, else the best the system has
+#[must_use]
+pub fn math(wanted: Option<&str>) -> Option<MathFont> {
+    let sys = system();
+    let others = sys.families.keys().map(String::as_str).filter(|n| n.contains("Math"));
+    wanted.into_iter().chain(MATH.iter().copied()).chain(others).filter_map(|f| sys.families.get(f)).flatten().find_map(|&i| {
+        let f = &sys.faces[i];
+        let l = f.font.get_or_init(|| load(f)).as_ref()?;
+        ttf_parser::Face::parse(&l.data, f.index).ok()?.tables().math?.constants?;
+        Some(MathFont { font: l.font.clone(), data: &l.data, index: f.index })
+    })
+}
+
 /// a glyph of a color font as a picture
 pub struct Picture {
     /// a one-page PDF

@@ -56,8 +56,8 @@ The times are the median of five runs, and of two for LuaLaTeX.
 ## What this does not show
 
 - How good the pages are: that is on the page [Typography](typography.html).
-- LaTeX and groff can do far more than mato: LaTeX has mathematics and thousands of packages, groff has
-  formulas, drawings and manual pages. If you need those, a fraction of a second is no reason to
+- LaTeX and groff can do far more than mato: LaTeX has all of mathematics and thousands of packages, groff has
+  drawings and formats for every kind of paper; mato sets only [the formulas that most texts need](syntax.html#formulas). If you need those, a fraction of a second is no reason to
   go without.
 - An expert gets more out of groff and LaTeX than these plain settings do.
 - groff reads Alegreya from a description that mato's older versions made for it, with all kerning pairs.

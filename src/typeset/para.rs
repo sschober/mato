@@ -47,6 +47,9 @@ pub struct PGlyph {
     pub text: Option<Rc<str>>,
     /// the places with a name that are here
     pub places: Option<Rc<[String]>>,
+    /// it stands for a formula, or a piece of one (its own glyph is not
+    /// drawn): `text` is its LaTeX
+    pub math: Option<Rc<super::math::Setting>>,
 }
 
 /// where a link leads
@@ -171,7 +174,7 @@ impl Fonts {
     }
 
     /// a glyph by its index in the font
-    fn indexed(&self, st: Style, glyph: usize) -> PGlyph {
+    pub fn indexed(&self, st: Style, glyph: usize) -> PGlyph {
         PGlyph {
             font: st.font,
             size: st.size,
@@ -189,13 +192,19 @@ impl Fonts {
             simple: false,
             text: None,
             places: None,
+            math: None,
         }
     }
 
+    /// the index of a font of the system
+    pub fn adopt(&self, font: &std::sync::Arc<Font>) -> Option<usize> {
+        (self.names.len()..self.cells.len()).find(|&i| std::sync::Arc::ptr_eq(self.cells[i].get_or_init(|| font.clone()), font))
+    }
+
     /// what the style's font does not have, from another font
-    fn fallback(&self, st: Style, text: &str) -> Option<PGlyph> {
+    pub fn fallback(&self, st: Style, text: &str) -> Option<PGlyph> {
         let (font, glyph) = crate::fallback::find(self.get(st.font), text)?;
-        let at = (self.names.len()..self.cells.len()).find(|&i| std::sync::Arc::ptr_eq(self.cells[i].get_or_init(|| font.clone()), &font))?;
+        let at = self.adopt(&font)?;
         Some(PGlyph { text: Some(text.into()), ..self.indexed(Style { font: at, size: st.size }, glyph) })
     }
 
@@ -332,6 +341,27 @@ impl<'a> ParaBuilder<'a> {
     pub fn push_items(&mut self, items: Vec<Item>) {
         self.flush_word();
         self.items.extend(items);
+    }
+
+    /// the pieces of a formula: a line may end between them
+    pub fn push_formula(&mut self, pieces: Vec<super::math::Piece>, st: Style, tex: &str) {
+        self.flush_word();
+        let mut places = std::mem::take(&mut self.next_places);
+        let n = pieces.len();
+        for (i, p) in pieces.into_iter().enumerate() {
+            let mut g = self.fonts.indexed(st, 0);
+            g.w = p.set.w;
+            // (the first piece has the text of all)
+            g.text = Some(if i == 0 { tex.into() } else { "".into() });
+            (g.color, g.link, g.strike) = (self.color, self.link.clone(), self.strike);
+            g.math = Some(Rc::new(p.set));
+            add_places(&mut g, std::mem::take(&mut places));
+            self.items.push(Item::G(g));
+            if i + 1 < n {
+                self.items.push(Item::Disc(None));
+                self.items.push(Item::Kern(p.space));
+            }
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1353,7 +1383,7 @@ mod tests {
     #[test]
     fn a_very_long_word() {
         use super::*;
-        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, text: None, places: None };
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, text: None, places: None, math: None };
         let mut items = Vec::new();
         for letters in [2, 5_000, 2, 2, 2, 2, 2, 2, 2, 2] {
             items.extend((0..letters).map(|_| Item::G(g.clone())));
