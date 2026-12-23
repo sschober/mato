@@ -1,6 +1,6 @@
 //! `mato check`: is what mato needs installed? Its data directory (see
 //! `mato::data`) with the fonts and hyphenation patterns of the default
-//! layout; lists what else is there.
+//! layout, and are the other fonts in order? `mato fonts` lists those.
 use mato::font::Font;
 use mato::data;
 
@@ -10,24 +10,23 @@ use mato::data;
 const REQUIRED_FONTS: &[&str] =
     &["AlegreyaR", "AlegreyaI", "AlegreyaB", "AlegreyaBI", "IBMPlexMonoR", "GrenzeGothischR"];
 
-/// families `mato fonts install` knows, for style sheets that use them
-const OPTIONAL_FONTS: &[&str] = &[
-    "IosevkaCurlySlabR", "IosevkaCurlySlabI", "IosevkaCurlySlabB", "IosevkaCurlySlabBI",
-    "IBMPlexSansR", "IBMPlexSansI", "IBMPlexSansB", "IBMPlexSansBI",
-    "InterR", "InterI", "InterB", "InterBI",
-    "RobotoCondensedR", "RobotoCondensedI", "RobotoCondensedB", "RobotoCondensedBI",
-    "IBMPlexSerifR", "IBMPlexSerifI", "IBMPlexSerifB", "IBMPlexSerifBI",
-    "IBMPlexMonoI", "IBMPlexMonoB", "IBMPlexMonoBI",
-    "SourceSerifR", "SourceSerifI", "SourceSerifB", "SourceSerifBI",
-    "MinionR", "MinionI", "MinionB", "MinionBI",
-    "GrenzeGothischB",
-];
+const USAGE: &str = "\
+usage: mato check
+  says whether mato's data directory, its default fonts and the hyphenation
+  patterns are there, and whether each installed font can be read";
 
 const REQUIRED_HYPHEN: &[&str] = &["hyphen.en", "hyphen.den"];
 const OPTIONAL_HYPHEN: &[&str] = &["hyphenex.en"];
 
 /// the program with its arguments (`argv[0]` is its name)
-pub fn cli(_argv: Vec<String>) {
+pub fn cli(argv: Vec<String>) {
+    if let Some(a) = argv.get(1) {
+        if a == "-h" || a == "--help" {
+            return println!("{USAGE}");
+        }
+        eprintln!("mato check: unknown argument '{a}'\n{USAGE}");
+        std::process::exit(2);
+    }
     let mut ok = true;
 
     println!("📂 mato data directories (first match wins):");
@@ -47,11 +46,19 @@ pub fn cli(_argv: Vec<String>) {
 
     println!("Fonts of mato's default layout:");
     for f in REQUIRED_FONTS {
-        ok &= check_font(f, true);
+        ok &= check_font(f);
     }
-    println!("Other fonts (for style sheets that use them):");
-    for f in OPTIONAL_FONTS {
-        check_font(f, false);
+    // of the others only what is wrong with them
+    let others: Vec<String> = mato::css::installed_families()
+        .into_iter()
+        .flat_map(|i| i.faces)
+        .map(|(_, font)| font)
+        .filter(|f| !REQUIRED_FONTS.contains(&f.as_str()))
+        .collect();
+    let broken: Vec<(&String, String)> = others.iter().filter_map(|f| Some((f, font(f).err()?))).collect();
+    println!("Other fonts: {} in order (mato fonts lists them)", others.len() - broken.len());
+    for (f, problem) in &broken {
+        println!("  ❌ {f}  {problem}");
     }
     println!();
 
@@ -72,26 +79,28 @@ pub fn cli(_argv: Vec<String>) {
     }
 }
 
+/// the font, if it can be used, and where it is
+fn font(name: &str) -> Result<(std::path::PathBuf, Font), String> {
+    let path = Font::locate(name).map_err(|_| "is not installed".to_string())?;
+    let f = Font::read(&path)?;
+    if !f.file.is_file() {
+        return Err(format!("{} is missing: run `mato fonts install --reinstall`", f.file.display()));
+    }
+    Ok((path, f))
+}
+
 /// prints one line about a font; returns whether it can be used
-fn check_font(name: &str, required: bool) -> bool {
-    let missing = if required { "❌" } else { "·  " };
-    let path = match Font::locate(name) {
-        Ok(p) => p,
-        Err(_) => {
-            println!("  {missing} {name}{}", if required { "" } else { " (not installed)" });
-            return false;
-        }
-    };
-    let problem = match Font::read(&path) {
-        Ok(f) if f.file.is_file() => {
+fn check_font(name: &str) -> bool {
+    match font(name) {
+        Ok((path, f)) => {
             println!("  ✅ {name}  ({}; {} glyphs, {} kerning pairs)", path.display(), f.glyphs.len(), f.kern_pairs.len());
-            return true;
+            true
         }
-        Ok(f) => format!("{} is missing: run `mato fonts install --reinstall`", f.file.display()),
-        Err(e) => e,
-    };
-    println!("  ❌ {name}  {problem}");
-    false
+        Err(problem) => {
+            println!("  ❌ {name}  {problem}");
+            false
+        }
+    }
 }
 
 fn check_hyphen(file: &str, required: bool) -> bool {

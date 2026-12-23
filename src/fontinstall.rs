@@ -300,6 +300,12 @@ const FAMILIES: &[Family] = &[
 ];
 
 /// what `install` does
+/// the families `mato fonts install` knows: the name in a style sheet, and
+/// whether it downloads them
+pub fn known() -> Vec<(&'static str, bool)> {
+    FAMILIES.iter().map(|f| (crate::css::css_name(f.prefix), !f.download.is_empty())).collect()
+}
+
 pub struct InstallOptions {
     /// mato's data directory to fill
     pub target: PathBuf,

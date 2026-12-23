@@ -4,6 +4,14 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## Unreleased
+
+- `mato fonts` lists the font families, by the names a style sheet uses, with their faces, and
+  says which others mato knows. `mato fonts list` and `mato styles list` do the same as without `list`.
+- `mato man doc.md` writes a document as a man page. `mato man install` installs a page about mato and one
+  about each of its commands; their sources are in [docs/man](docs/man).
+- `mato check` only checks: of the fonts beyond the default ones it names those that are broken.
+
 ## 0.19.0
 
 - A table with a number that does not fit on its page moves to the top of the next one, and the

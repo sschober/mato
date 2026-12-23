@@ -36,9 +36,11 @@ Besides setting documents, `mato` has a few commands:
 - `mato lint` checks a document without setting it.
 - `mato fmt` writes it back in a normalized form.
 - `mato edit` opens an editor next to a live PDF preview.
-- `mato styles` lists the page styles.
+- `mato styles` lists the page styles, `mato fonts` the fonts.
+- `mato man` writes a man page.
 
-`mato help` lists them all.
+`mato help` lists them all. After `mato man install`, `man mato` explains them,
+and `man mato-html` and the like each one.
 
 ## A first document
 

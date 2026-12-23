@@ -14,6 +14,7 @@ mod fmt;
 mod fonts;
 mod html;
 mod lint;
+mod man;
 
 const USAGE: &str = "\
 mato - typesets Markdown into PDF
@@ -35,12 +36,15 @@ commands:
                     style.css to start from; styles samples [DIR] sets a
                     sample page in each (DIR/NAME.pdf); styles convert
                     preamble.mom makes a style sheet of an old preamble
-  check             is everything installed that mato needs?
-  fonts install     installs the fonts and hyphenation patterns
+  fonts             lists the fonts for a style.css; fonts install installs
+                    them and the hyphenation patterns
+  check             is everything installed that mato needs, and in order?
   html <file.md>    the document as a web page on stdout (-o file, -w)
   fmt <file.md>     the file in canonical form on stdout (--width N)
   lint [file...]    reports unclosed markup and other mistakes
   edit <file.md>    an editor beside a live preview (WezTerm or Alacritty)
+  man <file.md>     the file as a man page on stdout (-o file); man install
+                    installs mato's own
   help, version
 
 Each command takes -h.";
@@ -49,6 +53,12 @@ const FMT_USAGE: &str = "\
 usage: mato fmt [--width N] [file.md]
   the document in canonical form on stdout: paragraphs filled to N columns
   (default 42), one way of writing each mark; without a file it reads stdin";
+
+const STYLES_USAGE: &str = "\
+usage: mato styles [list]           the page styles
+       mato styles show NAME        one as a style.css, to start from
+       mato styles samples [DIR]    a sample page in each, DIR/NAME.pdf
+       mato styles convert FILE     an old preamble.mom as a style sheet";
 
 const EDIT_USAGE: &str = "\
 usage: mato edit <file.md>
@@ -97,6 +107,7 @@ fn main() -> ExitCode {
         }
         "styles" | "style" => styles(&args[1..]),
         "html" => html::cli(&args[1..]),
+        "man" => man::cli(&args[1..]),
         "fmt" | "edit" if args[1..].iter().any(|a| a == "-h" || a == "--help") => {
             println!("{}", if first == "fmt" { FMT_USAGE } else { EDIT_USAGE });
             ExitCode::SUCCESS
@@ -210,7 +221,11 @@ fn pdf_name(input: &str) -> String {
 fn styles(args: &[String]) -> ExitCode {
     use mato::styles::{get, listed, unknown};
     match args.first().map(String::as_str) {
-        None => {
+        Some("-h" | "--help") => {
+            println!("{STYLES_USAGE}");
+            ExitCode::SUCCESS
+        }
+        None | Some("list") => {
             for s in listed() {
                 println!("{:<10} {}", s.name, s.summary());
             }
@@ -281,7 +296,7 @@ fn styles(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some(other) => {
-            eprintln!("mato: styles [show NAME | samples [DIR] | convert preamble.mom], not '{other}'");
+            eprintln!("mato: styles [list | show NAME | samples [DIR] | convert preamble.mom], not '{other}'");
             ExitCode::from(2)
         }
     }

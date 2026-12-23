@@ -85,7 +85,8 @@ as a CSS gradient in which each color starts where the last one ends:
 side, `linear-gradient(105deg, red 80%, navy 80%)` a slanted edge. mato does not
 blend colors.
 
-**Fonts** are the ones `mato fonts install` has made; `mato check` lists them.
+**Fonts** are the ones `mato fonts install` has made; `mato fonts` lists
+them by the names that a style sheet uses.
 From a list, `font-family: "Iosevka Curly Slab", "IBM Plex Mono", monospace`,
 mato takes the first one that is installed. `serif`, `sans-serif` and
 `monospace` stand for Source Serif, IBM Plex Sans and IBM Plex Mono. A

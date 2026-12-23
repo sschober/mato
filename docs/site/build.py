@@ -290,7 +290,16 @@ def frame_rules():
 
 def reference(out, name, title):
     text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)").replace("](style.md#", "](style.html#").replace("](syntax.md)", "](syntax.html)").replace("](syntax.md#", "](syntax.html#")
-    (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{markdown(text)}\n</main>"))
+    (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{contents(markdown(text))}\n</main>"))
+
+
+def contents(body):
+    """with links to its sections before the first of them, as the showcase has them; a section
+    that is nothing but its parts is there by these"""
+    heads = re.findall(r'<h([23]) id="([^"]+)">(.*?)</h\1>(?=(\s*<h3)?)', body)
+    links = [(sid, text) for n, sid, text, part in heads if n == "3" or not part]
+    toc = "".join(f'<li><a href="#{sid}">{text}</a></li>' for sid, text in links)
+    return body.replace("<h2 ", f'<ul class="toc">{toc}</ul>\n<h2 ', 1)
 
 
 PROGRAMS = {"mato": "mato", "groff": "groff", "latex": "LuaLaTeX, microtype", "latex-plain": "LuaLaTeX, plain", "pdflatex": "pdfLaTeX, other font"}

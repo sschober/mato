@@ -123,9 +123,11 @@ sheet dresses the web page that `mato html doc.md` writes.
 | `mato fmt doc.md` | puts the source in order |
 | `mato edit doc.md` | opens an editor beside a live preview |
 | `mato styles` | lists the styles |
-| `mato check` | says whether the fonts are there |
+| `mato fonts` | lists the fonts |
+| `mato man doc.md` | writes a man page; `mato man install` installs mato's own |
+| `mato check` | says whether everything is installed and in order |
 
-`mato help` has the details. mato is also a Rust library: `mato::topdf::Job`
+`mato help` has the details, and after `mato man install` so has `man mato`. mato is also a Rust library: `mato::topdf::Job`
 sets documents in your own program.
 
 How it works inside is in [doc/internals.md](doc/internals.md), what changed in

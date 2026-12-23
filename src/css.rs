@@ -473,9 +473,48 @@ fn family(list: &str) -> Option<String> {
     names.into_iter().next().filter(|n| !n.is_empty())
 }
 
+/// a family there are fonts of in mato's data directories
+pub struct Installed {
+    /// as `font-family` in a style sheet names it
+    pub name: String,
+    /// its fonts: the face (`R`, `I`, `B`, `BI`) and mato's name of the font
+    pub faces: Vec<(&'static str, String)>,
+}
+
+/// the families that are installed, by name
+pub fn installed_families() -> Vec<Installed> {
+    let mut found: Vec<Installed> = Vec::new();
+    let files = crate::data::font_dirs().into_iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
+    let mut fonts: Vec<String> = files
+        .filter_map(|f| f.file_name().to_str().and_then(|n| n.strip_suffix(".font")).map(String::from))
+        .collect();
+    fonts.sort();
+    fonts.dedup();
+    for face in ["R", "I", "B", "BI"] {
+        for font in &fonts {
+            let (family, f) = split_face(font);
+            if face_name(family, f) != *font || !font.ends_with(face) || font.len() != family.len() + face.len() {
+                continue;
+            }
+            let name = css_name(family).to_string();
+            match found.iter_mut().find(|i| i.name == name) {
+                Some(i) => i.faces.push((face, font.clone())),
+                None => found.push(Installed { name, faces: vec![(face, font.clone())] }),
+            }
+        }
+    }
+    found.sort_by_key(|i| i.name.to_lowercase());
+    found
+}
+
 /// the name CSS uses for mato's family name
+pub(crate) fn css_name(name: &str) -> &str {
+    FAMILIES.iter().find(|(_, m)| *m == name).map_or(name, |(css, _)| css)
+}
+
+/// the same, in quotes if it needs them
 fn css_family(name: &str) -> String {
-    let n = FAMILIES.iter().find(|(_, m)| *m == name).map_or(name, |(css, _)| css);
+    let n = css_name(name);
     if n.contains(' ') { format!("\"{n}\"") } else { n.to_string() }
 }
 
@@ -1326,6 +1365,20 @@ mod tests {
 
     fn one(css: &str) -> Setup {
         read(&[Sheet::text("t.css", css)], None).unwrap()
+    }
+
+    /// each name that `mato fonts` prints leads back to the font it stands for
+    #[test]
+    fn listed_names_work_in_a_style_sheet() {
+        for i in installed_families() {
+            let f = family(&format!("\"{}\"", i.name)).unwrap();
+            for (face, font) in &i.faces {
+                assert_eq!(*font, format!("{f}{face}"), "{}", i.name);
+            }
+        }
+        for (name, _) in crate::fontinstall::known() {
+            assert_eq!(css_name(&family(&format!("\"{name}\"")).unwrap()), name);
+        }
     }
 
     #[test]
