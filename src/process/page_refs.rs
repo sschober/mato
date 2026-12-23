@@ -1,6 +1,7 @@
 //! page numbers in links, `[page #](#name)`, those of figures and tables,
 //! `[figure #](#name)`, and the table of contents,
-//! `//toc`. The numbers are known only when the pages are set (see
+//! `//toc`, with the lists of figures and tables, `//figures` and
+//! `//tables`. The numbers are known only when the pages are set (see
 //! `typeset`); a web page has none, there the link names the heading.
 
 use crate::process::anchors::plain;
@@ -43,21 +44,55 @@ pub fn toc_command(line: &str) -> Option<Result<u8, String>> {
     }
 }
 
+/// `figures` or `tables`: the list of those with a number
+fn list_command(line: &str) -> Option<bool> {
+    match line.trim() {
+        "figures" => Some(false),
+        "tables" => Some(true),
+        _ => None,
+    }
+}
+
+/// what stands in the list of figures: the caption without "Figure 1: "
+fn listed(f: &crate::syntax::Figure) -> TocEntry {
+    let caption = match &f.body {
+        Tree::Image(own, ..) if matches!(f.caption, Tree::Empty()) => own,
+        _ => &f.caption,
+    };
+    let mut text = merged(entry(caption));
+    let mut first = true;
+    text.each_in_order(|t| {
+        if let Tree::Literal(s) = t {
+            if std::mem::take(&mut first) {
+                let rest = s.strip_prefix(f.label.as_str()).map(|r| r.trim_start_matches(':').trim_start().to_string());
+                *s = rest.unwrap_or_else(|| s.clone());
+            }
+        }
+    });
+    // (not level 0: these are no chapters)
+    TocEntry { anchor: f.name.clone(), level: 1, text, number: f.number.clone() }
+}
+
 impl Process for PageRefs {
     fn process(&mut self, mut exp: Tree) -> Tree {
         m_trc!("{:?}", self);
-        let (mut wanted, mut toc) = (false, false);
+        let (mut wanted, mut toc, mut lists) = (false, false, false);
         exp.each(|t| match t {
             Tree::DocRef(_, text) => wanted |= has_mark(text),
-            Tree::PassThrough(line) => toc |= toc_command(line).is_some(),
+            Tree::PassThrough(line) => {
+                toc |= toc_command(line).is_some();
+                lists |= list_command(line).is_some();
+            }
             _ => {}
         });
-        if !wanted && !toc {
+        if !wanted && !toc && !lists {
             return exp;
         }
         let mut titles: HashMap<String, Target> = HashMap::new();
         // those after the table (there is one: the first)
         let mut headings: Vec<TocEntry> = Vec::new();
+        // figures, tables
+        let mut listing = [Vec::new(), Vec::new()];
         let (mut begun, mut nameless) = (false, 0);
         exp.each_in_order(|t| match t {
             Tree::Heading(text, level, name) => {
@@ -72,6 +107,9 @@ impl Process for PageRefs {
             }
             Tree::Figure(f) if !f.name.is_empty() => {
                 titles.entry(f.name.clone()).or_insert_with(|| Target::Figure(f.number.clone(), f.label.clone()));
+                if lists {
+                    listing[usize::from(matches!(f.body, Tree::Table(_)))].push(listed(f));
+                }
             }
             Tree::PassThrough(line) if toc_command(line).is_some() => begun = true,
             _ => {}
@@ -87,6 +125,9 @@ impl Process for PageRefs {
             Tree::PassThrough(line) => {
                 if let Some(depth) = toc_command(line) {
                     *t = headings.take().map_or(Tree::Empty(), |h| contents(h, depth.unwrap_or(DEPTH)));
+                } else if let Some(tables) = list_command(line) {
+                    let list = std::mem::take(&mut listing[usize::from(tables)]);
+                    *t = if list.is_empty() { Tree::Empty() } else { Tree::Toc(list) };
                 }
             }
             _ => {}

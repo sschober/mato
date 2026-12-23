@@ -34,7 +34,7 @@ fn lines(doc: &Document) -> Lines {
     for (page, p) in (1..).zip(&doc.pages) {
         for m in &p.marks {
             match m {
-                Mark::Line { y, x, line, .. } => {
+                Mark::Line { y, x, line, .. } | Mark::Under { y, x, line, .. } => {
                     let mut end = (0, i32::MIN);
                     for (gx, g) in &line.glyphs {
                         let (gy, gx) = (y + g.rise, x + line.x0 + gx);

@@ -211,6 +211,7 @@ A line that starts with `//` is a command to the typesetter:
 | `//keep N` | starts a new page unless N more lines fit on this one |
 | `//columns N` | sets what follows in N columns (default 2), see [Columns](#columns) |
 | `//toc` | a table of contents, see [Contents and page numbers](#contents-and-page-numbers) |
+| `//figures`, `//tables` | lists of the numbered figures and tables |
 | `//index` | the index of marked terms, see [Index](#index) |
 | `//bibliography` | the list of works cited, see [Citations and bibliography](#citations-and-bibliography) |
 
@@ -262,6 +263,15 @@ numbers; what comes before, such as the title and the heading “Contents”
 itself, is not in it. It lists three levels of headings, `//toc 2` only two.
 Lower levels are indented, and every entry is a link. A document has one such table.
 
+`//figures` lists the [figures](#numbered-figures-and-tables) that have a number, `//tables` the tables, both with their
+captions and pages. They can stand anywhere, for example below the contents:
+
+```
+# Figures
+
+//figures
+```
+
 A `#` that stands by itself in the text of an internal link becomes the number
 of the page its heading is on:
 
@@ -304,7 +314,7 @@ See [chapter #](#fonts) and [section #](#kerning).
 ```
 
 A `{-}` behind a heading leaves it without a number, and with it the headings
-below it. A heading right above `//toc`, `//index` or `//bibliography` never has
+below it. A heading right above `//toc`, `//figures`, `//tables`, `//index` or `//bibliography` never has
 one. In a link to a heading, `#` is the heading's number; after the word for a page
 (page, p., Seite, S.) it stays the page. A heading without a number has only its page.
 

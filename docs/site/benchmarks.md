@@ -27,7 +27,7 @@ since nothing in the text refers to another page.
 
 ## A thesis
 
-The whole book again, on A4, with what a thesis has: numbered chapters and sections, a table of contents, 36 curves and 12 photographs,
+The whole book again, on A4, with what a thesis has: numbered chapters and sections, a table of contents, lists of figures and tables, 36 curves and 12 photographs,
 20 tables, numbered captions, references to them and to pages, 60 footnotes, 120 citations of 40 works, a
 bibliography and an index. The pictures and references are made up and spread over the text at random.
 
@@ -42,8 +42,8 @@ has read the fonts and pictures already. After a small change LaTeX often gets b
 
 The contents, a page with a picture, and the index. Click one for the whole PDF; its photographs have fewer
 pixels here than in the test, so that it is quick to load. LaTeX sets them with its class *report*, mato
-in its own way, so the pages do not match line by line. LaTeX moves figures and tables to where
-there is room; mato leaves them where they stand in the text, so some pages stay partly empty. pdfLaTeX uses Computer Modern, LuaLaTeX Alegreya
+in its own way, so the pages do not match line by line. Both move figures and tables to where
+there is room. pdfLaTeX uses Computer Modern, LuaLaTeX Alegreya
 like mato. groff is missing: its *ms* macros do not number captions and references by themselves, and a
 version made by hand would compare something else.
 

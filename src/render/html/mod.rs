@@ -468,9 +468,13 @@ impl Renderer<'_> {
             Tree::PageNumber(_) => String::new(),
             Tree::HeadingNumber(n, label) if label.is_empty() => format!("<span class=\"number\">{n}</span> "),
             Tree::HeadingNumber(_, label) => format!("<span class=\"number chapter\">{label}</span> "),
-            Tree::Toc(entries) => {
+            Tree::Toc(mut entries) => {
+                // (a list of figures has no level 0)
+                let top = entries.iter().map(|e| e.level).min().unwrap_or(0);
+                let figures = top > 0;
+                entries.iter_mut().for_each(|e| e.level -= top);
                 let numbered = entries.iter().any(|e| !e.number.is_empty());
-                let mut out = format!("<nav class=\"toc{}\"><ul>", if numbered { " numbered" } else { "" });
+                let mut out = format!("<nav class=\"toc{}\"><ul>", if figures { " figures" } else if numbered { " numbered" } else { "" });
                 for e in entries {
                     let number = if e.number.is_empty() { String::new() } else { format!("<span class=\"number\">{}</span> ", e.number) };
                     let _ = write!(out, "<li class=\"toc-{}\"><a href=\"#{}\">{number}{}</a></li>", e.level + 1, escape_attr(&e.anchor), self.render_inner(e.text));

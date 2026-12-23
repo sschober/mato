@@ -4,6 +4,21 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.19.0
+
+- A table with a number that does not fit on its page moves to the top of the next one, and the
+  text goes on in its place, as with pictures. Pictures and tables keep their order, and no
+  gap stays where they were.
+- No line of a paragraph stands alone at the end of a page or the top of the next.
+  `p { orphans: 1; widows: 1; }` turns that off. Pages can end in other places than before.
+- `//figures` and `//tables` are lists of the numbered figures and tables with their pages. See
+  [the syntax reference](docs/syntax.md#contents-and-page-numbers).
+- `string(chapter)` and `string(section)` in a margin box put the current heading at
+  the top or the foot of the page. See [the style reference](docs/style.md#page-numbers-headers-and-footers).
+- What stands at the top of the page is a line further from the text.
+- A footnote stands on the page of its mark, also when its paragraph began on the page before.
+- The large pale letter of a chapter mark is below pictures, no longer above them.
+
 ## 0.18.0
 
 - Chapters and sections can have numbers: `--numbering: chapters` in the style sheet sets

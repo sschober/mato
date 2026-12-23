@@ -337,6 +337,8 @@ pub struct Page {
     pub obj_num: usize,
     pub contents_num: usize,
     pub text: Text,
+    /// drawn before the graphics
+    pub under: Text,
     pub graphics: Graphics,
     /// drawn after the text: the typography debug view
     pub overlay: Vec<String>,
@@ -503,6 +505,7 @@ impl Document {
             obj_num,
             contents_num,
             text: Text::default(),
+            under: Text::default(),
             graphics: Graphics::default(),
             overlay: Vec::new(),
             resources: Vec::new(),
@@ -558,6 +561,11 @@ impl Document {
             Obj::Contents(i) => {
                 let p = &self.pages[*i];
                 let mut plain = Vec::new();
+                if !p.under.ops.is_empty() {
+                    plain.extend_from_slice(b"q\n");
+                    p.under.write(&mut plain);
+                    plain.extend_from_slice(b"\nQ\n");
+                }
                 p.graphics.write(&mut plain);
                 plain.push(b'\n');
                 p.text.write(&mut plain);

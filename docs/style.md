@@ -48,7 +48,7 @@ the last declaration wins.
 | `:root` | `--lang: en` or `de` (hyphenation and quotes); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` or `none` [numbers the headings](syntax.md#numbered-chapters-and-sections) |
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
 | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
-| `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens` |
+| `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens`, `orphans` and `widows` (the fewest lines of a paragraph at the end of a page and at the top of the next, 2 each; columns ignore them) |
 | `h1` `h2` `h3` (also for `####` and below) | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each), `column-span: all` or `none` |
 | `code` | `font-family`, `font-size`, `font-weight` |
 | `a` | `color` |
@@ -123,6 +123,18 @@ margin boxes of CSS put something else there: `@top-left`, `@top-center`,
 soon as there is a margin box, the default page number is gone, so
 `@page { @bottom-center { content: none; } }` leaves the pages without
 numbers. A title page has none in any case.
+
+`string(chapter)` is the main heading (`#`) the page is under, `string(section)` the one below it
+(`##`), with their numbers if they have any. If one begins on the page, it is the first
+that does. With `first-except` such a page has none, as is usual where a chapter starts:
+
+```css
+@page {
+  @top-left      { content: string(chapter, first-except); }
+  @top-right     { content: string(section, first-except); }
+  @bottom-center { content: counter(page); }
+}
+```
 
 ## Columns
 

@@ -7,8 +7,8 @@ small: with photographs of fewer pixels, for PDFs to put on a web page.
 
 The book's text, and with it chapters and sections, a table of contents,
 figures (curves as vectors, photographs as JPEG), tables, numbered captions,
-references to them and to pages, footnotes, citations with a bibliography,
-and an index. All of these are filler, spread over the text by a
+lists of both, references to them and to pages, footnotes, citations with a
+bibliography, an index, and the chapter at the top of the page. All of these are filler, spread over the text by a
 random generator with a fixed seed: every run writes the same files.
 thesis.md is for mato, thesis-pdf.tex for pdfLaTeX, thesis.tex for LuaLaTeX.
 """
@@ -29,7 +29,7 @@ well shaft Weena Morlocks Eloi Psychologist Editor humanity civilisation intelli
 
 STYLE = """/* the thesis' page: thesis.py tells LaTeX the same */
 :root { --lang: en; --numbering: chapters; }
-@page { size: A4; margin: 85pt 72pt 85pt 80pt; }
+@page { size: A4; margin: 85pt 72pt 85pt 80pt; @top-left { content: string(chapter, first-except); } @bottom-center { content: counter(page); } }
 body { font: 11pt/13.6pt Alegreya; }
 p { text-indent: 17pt; }
 h1 { font-size: 20pt; font-weight: bold; text-transform: none; border-bottom: none; break-before: page; margin-bottom: 1lh; }
@@ -44,10 +44,13 @@ LATEX = r"""%DEFAULT%\documentclass[11pt,a4paper]{report}
 \usepackage[authoryear,round]{natbib}
 \usepackage[hidelinks]{hyperref}
 \frenchspacing
+\pagestyle{headings}
 \makeindex
 \title{The Time Machine}\author{H. G. Wells}
 \begin{document}
 \tableofcontents
+\listoffigures
+\listoftables
 """
 
 
@@ -199,7 +202,7 @@ if __name__ == "__main__":
     rows = [[["Series", "1850", "1870", "1890", "Mean"]] + [[t.capitalize()] + [f"{rnd.uniform(1, 999):.1f}" for _ in range(4)] for t in rnd.sample(TERMS, 7)] for _ in range(TABLES)]
     doc = build(book, rnd)
     (out / "thesis.css").write_text(STYLE)
-    (out / "thesis.md").write_text("---\ntitle: The Time Machine\nauthor: H. G. Wells\nbibliography: works.bib\n---\n\n# Contents\n\n//toc\n\n" + "\n\n".join(write(doc, False, rows)) + "\n\n# Works cited\n\n//bibliography\n\n# Index\n\n//index\n")
+    (out / "thesis.md").write_text("---\ntitle: The Time Machine\nauthor: H. G. Wells\nbibliography: works.bib\n---\n\n# Contents\n\n//toc\n\n# List of figures\n\n//figures\n\n# List of tables\n\n//tables\n\n" + "\n\n".join(write(doc, False, rows)) + "\n\n# Works cited\n\n//bibliography\n\n# Index\n\n//index\n")
     end = "\n\n\\bibliographystyle{plainnat}\\bibliography{works}\n\\printindex\n\\end{document}\n"
     body = "\n\n".join(write(doc, True, rows))
     for name, font, default in [("thesis-pdf", "", ""), ("thesis", ALEGREYA, DEFAULT)]:

@@ -51,10 +51,11 @@ if [[ " $* " = *" thesis "* ]]; then
     hyperfine -r 5 --export-json times-t2.json -n pdflatex "sh set.sh thesis-pdflatex" >&2
     hyperfine -r 2 --export-json times-t3.json -n latex "sh set.sh thesis-latex" >&2
     for p in mato pdf; do
-        # the contents, the first page with a picture, the index
+        # the contents, the first chapter, the index
         last=$(pdfinfo "thesis-$p.pdf" | sed -n 's/^Pages: *//p')
-        for n in 1 3 "$last"; do pdftoppm -r 110 -f "$n" -l "$n" -singlefile -png "thesis-$p.pdf" "t-$p-$n"; done
-        magick "t-$p-1.png" "t-$p-3.png" "t-$p-$last.png" -bordercolor '#cfdacf' -border 1 +append -quality 80 "$here/thesis-$p.webp"
+        first=$(for n in $(seq "$last"); do pdftotext -f "$n" -l "$n" "thesis-$p.pdf" - | grep -qx 'Chapter 1' && echo "$n" && break; done)
+        for n in 1 "$first" "$last"; do pdftoppm -r 110 -f "$n" -l "$n" -singlefile -png "thesis-$p.pdf" "t-$p-$n"; done
+        magick "t-$p-1.png" "t-$p-$first.png" "t-$p-$last.png" -bordercolor '#cfdacf' -border 1 +append -quality 80 "$here/thesis-$p.webp"
     done
     mv "$here/thesis-pdf.webp" "$here/thesis-latex.webp"
     # the same again to look at, with smaller photographs (7 MB each otherwise)

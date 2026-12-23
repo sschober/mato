@@ -10,7 +10,7 @@
 //! | `:root` | `--lang`, `--name: COLOR` (named colors, for `var()` and the document) |
 //! | `@page` | `size`, `margin`, `background` (a color, or a `linear-gradient` of bands); in it `@bottom-right` and the other five corners: `content`, `font-size`, `color` |
 //! | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
-//! | `p` | `text-indent`, `margin`, `text-align`, `hyphens` |
+//! | `p` | `text-indent`, `margin`, `text-align`, `hyphens`, `orphans`, `widows` |
 //! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom`, `break-before`, `column-span` |
 //! | `code` | `font-family`, `font-size` |
 //! | `pre` | `background`, `color` |
@@ -814,6 +814,8 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                 _ => length(v, em).filter(|l| *l >= 0).map(|l| st.column_gap = Some(l)).is_some(),
             },
             ("p", "text-indent") => length(v, em).map(|l| st.para_indent = l).is_some(),
+            ("p", "orphans") => v.parse().ok().filter(|n| (1..=9).contains(n)).map(|n| st.orphans = n).is_some(),
+            ("p", "widows") => v.parse().ok().filter(|n| (1..=9).contains(n)).map(|n| st.widows = n).is_some(),
             // the space between two paragraphs is the larger of both margins
             ("p", "margin") => sides(v)
                 .and_then(|s| Some(length(s[0], space)?.max(length(s[2], space)?)))
@@ -1059,6 +1061,11 @@ fn content(v: &str) -> Option<Vec<Content>> {
         .map(|w| match w {
             "counter(page)" => Some(Content::Page),
             "counter(pages)" => Some(Content::Pages),
+            _ if w.starts_with("string(") && w.ends_with(')') => {
+                let (name, which) = w[7..w.len() - 1].split_once(',').map_or((&w[7..w.len() - 1], "first"), |(n, k)| (n, k.trim()));
+                let level = ["chapter", "section"].iter().position(|n| *n == name.trim())? as u8;
+                matches!(which, "first" | "first-except").then(|| Content::Heading { level, except: which == "first-except" })
+            }
             _ if w.len() > 1 && w.starts_with(['"', '\'']) => Some(Content::Text(unquote(w).into())),
             _ => None,
         })
@@ -1193,6 +1200,7 @@ pub fn write(s: &Setup) -> String {
                 Content::Text(t) => format!("\"{t}\""),
                 Content::Page => "counter(page)".into(),
                 Content::Pages => "counter(pages)".into(),
+                Content::Heading { level, except } => format!("string({}{})", ["chapter", "section"][usize::from(*level)], if *except { ", first-except" } else { "" }),
             })
             .collect();
         let name = BOXES[usize::from(b.side) + if b.top { 0 } else { 3 }];
@@ -1217,9 +1225,11 @@ pub fn write(s: &Setup) -> String {
     let space = if st.para_space == 0 { "0".into() } else { format!("{}lh 0 0", st.para_space) };
     let _ = writeln!(
         o,
-        "p {{\n  margin: {space};\n  text-indent: {};\n  text-align: {};\n}}\n",
+        "p {{\n  margin: {space};\n  text-indent: {};\n  text-align: {};\n  orphans: {};\n  widows: {};\n}}\n",
         if st.para_indent == 0 { "0".into() } else { show_pt(st.para_indent) },
-        if st.ragged { "left" } else { "justify" }
+        if st.ragged { "left" } else { "justify" },
+        st.orphans,
+        st.widows
     );
     for (i, h) in st.headings.iter().enumerate() {
         let slant = if matches!(h.face, Face::I | Face::BI) { "italic " } else { "" };

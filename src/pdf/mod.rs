@@ -231,6 +231,17 @@ impl Writer<'_> {
         for m in &p.marks {
             match m {
                 Mark::Line { y, x, line, color } => self.line(*y, *x, line, *color),
+                Mark::Under { y, x, line, color } => {
+                    // into a text of its own, which is written first
+                    for under in [true, false] {
+                        let page = self.page();
+                        std::mem::swap(&mut page.text, &mut page.under);
+                        (self.font, self.size) = (None, 0);
+                        if under {
+                            self.line(*y, *x, line, *color);
+                        }
+                    }
+                }
                 Mark::Rule { y, x, len, thickness } => {
                     self.go(*x, *y);
                     let (t, len) = (self.fp(*thickness), self.fp(*len));

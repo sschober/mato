@@ -117,7 +117,7 @@ impl Numbers {
 }
 
 fn makes_a_list(line: &str) -> bool {
-    matches!(line.split_whitespace().next(), Some("toc" | "index" | "bibliography"))
+    matches!(line.split_whitespace().next(), Some("toc" | "figures" | "tables" | "index" | "bibliography"))
 }
 
 /// the parts of a chain, and those of the chains in it
