@@ -4,8 +4,8 @@
 # stay the same. CLEAN: as if for the first time. Says how often it ran.
 set -eu
 engine=$1 f=$2
-[ -z "${3:-}" ] || rm -f "$f".{aux,toc,out,idx,ind,ilg,bbl,blg,log,pdf}
-state() { cat "$f".{aux,toc,out,idx,bbl,ind} 2>/dev/null | md5sum; }
+[ -z "${3:-}" ] || rm -f "$f".{aux,toc,lof,lot,out,idx,ind,ilg,bbl,blg,cites,log,pdf}
+state() { cat "$f".{aux,toc,lof,lot,out,idx,bbl,ind} 2>/dev/null | md5sum; }
 runs=0 before=
 while [ "$before" != "$(state)" ] && [ $runs -lt 6 ]; do
     before=$(state)

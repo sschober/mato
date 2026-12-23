@@ -1,6 +1,6 @@
 {
  "versions": {
-  "mato": "mato 0.18.0",
+  "mato": "mato 0.19.0",
   "groff": "groff 1.24.2",
   "latex": "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)",
   "computer": "Intel(R) Core(TM) i7-3740QM CPU @ 2.70GHz"
@@ -12,78 +12,78 @@
  "seconds": {
   "chapters": {
    "mato": {
-    "median": 0.0663,
-    "min": 0.0646,
-    "max": 0.0745
+    "median": 0.0677,
+    "min": 0.0625,
+    "max": 0.0853
    },
    "groff": {
-    "median": 0.5882,
-    "min": 0.5851,
-    "max": 0.6521
+    "median": 0.5894,
+    "min": 0.586,
+    "max": 0.5927
    },
    "latex": {
-    "median": 1.1965,
-    "min": 1.1819,
-    "max": 1.2256
+    "median": 1.1967,
+    "min": 1.189,
+    "max": 1.2082
    },
    "latex-plain": {
-    "median": 1.1414,
-    "min": 1.1303,
-    "max": 1.1587
+    "median": 1.1335,
+    "min": 1.1269,
+    "max": 1.1571
    },
    "pdflatex": {
-    "median": 0.2409,
-    "min": 0.236,
-    "max": 0.2486
+    "median": 0.2422,
+    "min": 0.2355,
+    "max": 0.2442
    }
   },
   "book": {
    "mato": {
-    "median": 0.2535,
-    "min": 0.2528,
-    "max": 0.2537
+    "median": 0.2551,
+    "min": 0.254,
+    "max": 0.2591
    },
    "groff": {
-    "median": 1.5484,
-    "min": 1.5394,
-    "max": 1.5518
+    "median": 1.5599,
+    "min": 1.5474,
+    "max": 1.6065
    },
    "latex": {
-    "median": 2.6408,
-    "min": 2.6363,
-    "max": 2.6739
+    "median": 2.6415,
+    "min": 2.6328,
+    "max": 2.6611
    },
    "latex-plain": {
-    "median": 2.5031,
-    "min": 2.4952,
-    "max": 2.5186
+    "median": 2.502,
+    "min": 2.4943,
+    "max": 2.508
    },
    "pdflatex": {
-    "median": 0.4876,
-    "min": 0.4837,
-    "max": 0.4919
+    "median": 0.4902,
+    "min": 0.4863,
+    "max": 0.4905
    }
   },
   "thesis": {
    "mato": {
-    "median": 0.5351,
-    "min": 0.5301,
-    "max": 0.5386
+    "median": 0.5443,
+    "min": 0.5426,
+    "max": 0.5482
    },
    "pdflatex": {
-    "median": 4.0577,
-    "min": 4.0278,
-    "max": 4.0736
+    "median": 5.651,
+    "min": 5.6344,
+    "max": 5.6991
    },
    "latex": {
-    "median": 15.8764,
-    "min": 15.849,
-    "max": 15.9038
+    "median": 17.2465,
+    "min": 17.1961,
+    "max": 17.2968
    }
   }
  },
  "bytes": {
-  "mato": 69329,
+  "mato": 69293,
   "groff": 61555,
   "latex": 67901,
   "latex-plain": 67512
@@ -264,17 +264,17 @@
  },
  "thesis": {
   "mato": {
-   "pages": 82,
-   "bytes": 7285835
+   "pages": 84,
+   "bytes": 7337193
   },
   "pdflatex": {
-   "pages": 88,
-   "bytes": 7221768,
+   "pages": 91,
+   "bytes": 7244518,
    "runs": 4
   },
   "latex": {
-   "pages": 85,
-   "bytes": 7170336,
+   "pages": 88,
+   "bytes": 7182602,
    "runs": 4
   }
  }

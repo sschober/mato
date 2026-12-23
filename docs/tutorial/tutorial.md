@@ -3,9 +3,9 @@ title: A mato tutorial
 ---
 
 # A mato tutorial
->>(\{mato_dark_blue}m)
+>>(\{mato_dark_blue}M)
 
-%mato turns Markdown into typeset PDF and into HTML. You
+%Markdown goes in, a typeset PDF or a web page comes out. You
 write plain text with a few marks in it, and mato sets it with real
 typography: justified lines broken as whole paragraphs, hyphenation,
 old-style figures, footnotes, notes in the margin and large initials.
@@ -137,13 +137,13 @@ initial, two lines deep, and two percent signs make it three lines
 deep. This tutorial begins with one:
 
 ```
-%mato turns Markdown into typeset PDF ...
+%Markdown goes in, a typeset PDF ...
 ```
 
-A chapter mark is a line of its own, `>>(m)`, which puts a large letter
+A chapter mark is a line of its own, `>>(M)`, which puts a large letter
 into the right margin and a huge pale copy of it lower on the page. It
 may carry a color from the style sheet, as at the top of this page:
-`>>(\{mato_dark_blue}m)`.
+`>>(\{mato_dark_blue}M)`.
 
 Braces set small capitals: `{Small Caps}` keeps the capitals and turns
 the lowercase letters into small capitals. A word in capitals only, as
