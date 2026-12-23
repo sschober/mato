@@ -26,7 +26,7 @@ small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) is the exact description of Markdown, with 652 examples. mato reads
-472 of them as described, 72 %. Full marks are not the aim: two in five of the others are examples of
+474 of them as described, 73 %. Full marks are not the aim: two in five of the others are examples of
 HTML and of code by indentation, which mato leaves out on purpose.
 
 | Examples of | read as described |
@@ -41,13 +41,13 @@ HTML and of code by indentation, which mato leaves out on purpose.
 | links, addresses and their definitions | 113 of 136 |
 | backslashes and names of characters such as `&copy;` | 19 of 30 |
 | images | 3 of 22 |
-| HTML, code by indentation, tabs | 15 of 87 |
+| HTML, code by indentation, tabs | 17 of 87 |
 
 The examples test the corners of each rule rather than what is common. What is not read as described, outside of HTML and indented code, is mostly this:
 
 - An address with spaces in it is taken as one: `[text](my file.pdf)` is a link.
 - An image is a figure in mato, and its description the caption below it, where the examples have the bare image. With a figure
-  taken as the image it holds, 22 more examples would count, 494 in all, and every one about images.
+  taken as the image it holds, 22 more examples would count, 496 in all, and every one about images.
 - A quotation goes on only in lines that start with `>`, and an underlined heading is one line.
 - `\-`, `\~` and `\%` mean something in mato.
 
@@ -116,7 +116,7 @@ bookmarks shown.
 ```
 
 An item starts with `- `, `* ` or `+ `, or with a number and `.` or `)`. A list
-counts on from its first number. An item indented by two or more spaces is in
+counts on from its first number. An item indented by two or more spaces, or by a tab, is in
 the one above it. The lines below an item go on with its paragraph, indented or
 not, until a blank line or another block. Blank lines between items set them
 apart; it is still one list.

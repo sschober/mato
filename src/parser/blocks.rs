@@ -4,6 +4,7 @@
 //!
 //! What is written differently from what it means (a table, `&copy;`) is a
 //! [`Tree::Source`]: `mato fmt` prints it as it was written.
+use std::borrow::Cow;
 use super::{Parser, MAX_DEPTH};
 use crate::escapes;
 use crate::process::bibliography;
@@ -206,7 +207,7 @@ pub(crate) fn closes_fence(line: &str, (mark, n): (u8, usize)) -> bool {
 /// a code block's lines, up to `most` spaces further left
 pub(super) fn dedented(code: Tree, most: usize) -> Tree {
     let Tree::PreformattedLiteral(src) = code else { return code };
-    let lines: Vec<&str> = src.split('\n').map(|l| &l[l.bytes().take(most).take_while(|c| *c == b' ').count()..]).collect();
+    let lines: Vec<Cow<str>> = src.split('\n').map(|l| without_space(l, 0, most)).collect();
     prelit(&lines.join("\n"))
 }
 
@@ -304,8 +305,9 @@ struct Marker {
     /// `-`, `*`, `+`, and `.` or `)` after a number
     kind: u8,
     number: u32,
-    /// from the line's start to the item's text
+    /// from the line's start to the item's text, in columns and in bytes
     len: usize,
+    text: usize,
     /// no text after it
     empty: bool,
 }
@@ -322,33 +324,68 @@ impl Marker {
     }
 }
 
+/// the space `line` starts with, in columns and in bytes, up to `most`
+/// columns; a tab goes to the next column divisible by four. `col`: where the
+/// line itself starts.
+pub(super) fn space(line: &str, col: usize, most: usize) -> (usize, usize) {
+    let (mut at, mut n) = (col, 0);
+    for c in line.bytes() {
+        let next = match c {
+            b' ' => at + 1,
+            b'\t' => at + 4 - at % 4,
+            _ => break,
+        };
+        if at - col >= most {
+            break;
+        }
+        (at, n) = (next, n + 1);
+    }
+    (at - col, n)
+}
+
+/// `line` without the first `most` columns of its space; what is left of a tab
+/// that goes further is spaces
+fn without_space(line: &str, col: usize, most: usize) -> Cow<'_, str> {
+    let (columns, bytes) = space(line, col, most);
+    match columns.saturating_sub(most) {
+        0 => Cow::Borrowed(&line[bytes..]),
+        left => {
+            // (further tabs go on from here)
+            let (all, end) = space(line, col, usize::MAX);
+            debug_assert!(all >= columns && end >= bytes);
+            Cow::Owned(" ".repeat(left + all - columns) + &line[end..])
+        }
+    }
+}
+
 fn marker(line: &str) -> Option<Marker> {
     let b = line.as_bytes();
-    let indent = b.iter().take_while(|c| **c == b' ').count();
-    let rest = &b[indent..];
+    let (indent, at) = space(line, 0, usize::MAX);
+    let rest = &b[at..];
     let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
     let c = *rest.get(digits)?;
     let fits = if digits == 0 { matches!(c, b'-' | b'*' | b'+') } else { digits <= 9 && matches!(c, b'.' | b')') };
-    if !fits || !matches!(rest.get(digits + 1), None | Some(&b' ')) {
+    if !fits || !matches!(rest.get(digits + 1), None | Some(&b' ' | &b'\t')) {
         return None;
     }
-    let number = line[indent..indent + digits].parse().unwrap_or(0);
+    let number = line[at..at + digits].parse().unwrap_or(0);
     // more than four spaces are not the marker's
-    let spaces = rest[digits + 1..].iter().take_while(|c| **c == b' ').count();
-    let empty = indent + digits + 1 + spaces == b.len();
-    let spaces = if spaces > 4 || empty { 1 } else { spaces };
-    Some(Marker { indent, kind: c, number, len: indent + digits + 1 + spaces, empty })
+    let (col, after) = (indent + digits + 1, at + digits + 1);
+    let (spaces, bytes) = space(&line[after..], col, usize::MAX);
+    let empty = after + bytes == b.len();
+    let (spaces, bytes) = if spaces > 4 || empty { (1, 1) } else { (spaces, bytes) };
+    Some(Marker { indent, kind: c, number, len: col + spaces, text: after + bytes, empty })
 }
 
 /// a numbered item's marker: its indent and where its text starts
 pub(crate) fn numbered(line: &str) -> Option<(usize, usize)> {
-    marker(line).filter(|m| m.ordered() && !m.empty).map(|m| (m.indent, m.len))
+    marker(line).filter(|m| m.ordered() && !m.empty).map(|m| (m.indent, m.text))
 }
 
 /// a line in a list item that starts a block other than code or a list
 fn starts_part(text: &str) -> bool {
     let hashes = text.bytes().take_while(|c| *c == b'#').count();
-    is_quote(text) || (1..=6).contains(&hashes) && text[hashes..].starts_with(' ') || is_rule(text) || text.starts_with("~~~")
+    is_quote(text) || (1..=6).contains(&hashes) && text[hashes..].starts_with([' ', '\t']) || is_rule(text) || text.starts_with("~~~")
 }
 
 /// what does not go on with the paragraph of a list item above it: a note,
@@ -656,8 +693,7 @@ impl<'a> Parser<'a> {
             if !is_quote(quote) || line.len() - quote.len() > 3 {
                 break;
             }
-            let inner = &quote[1..];
-            text.push_str(inner.strip_prefix(' ').unwrap_or(inner));
+            text.push_str(&without_space(&quote[1..], line.len() - quote.len() + 1, 1));
             text.push('\n');
             self.go_to(self.current_position + line.len() + 1);
         }
@@ -727,7 +763,7 @@ impl<'a> Parser<'a> {
         if m.indent > 3 || m.empty && !self.after_blank() && self.after_list != Some(self.current_position) {
             return false;
         }
-        if m.indent == 0 && !m.ordered() || self.after_blank() || self.after_list == Some(self.current_position) {
+        if !m.ordered() || self.after_blank() || self.after_list == Some(self.current_position) {
             return true;
         }
         m.ordered()
@@ -806,7 +842,7 @@ impl<'a> Parser<'a> {
     fn item_end(&mut self, m: &Marker) -> (usize, bool) {
         let start = self.current_position;
         let line = self.line_at(start);
-        let text = line.get(m.len..).unwrap_or("");
+        let text = line.get(m.text..).unwrap_or("");
         let mut more = starts_part(text) || marker(text).is_some_and(|m| m.follows_text());
         // a line of a paragraph may go on further left
         let mut in_text = !text.trim().is_empty() && !starts_part(text);
@@ -823,12 +859,12 @@ impl<'a> Parser<'a> {
             }
             let line = self.line_at(next);
             let text = line.trim_start();
-            let indent = line.len() - text.len();
+            let indent = space(line, 0, usize::MAX).0;
             let list = marker(line).is_some();
             if blank || !in_text || starts_part(text) || text.starts_with("```") {
                 // (an item without text ends at a blank line)
                 let nested = list && !blank && indent >= m.indent + 2;
-                if indent < m.len && !nested || blank && end == (start + self.line_at(start).len() + 1).min(self.input_len) && self.line_at(start).len() <= m.len {
+                if indent < m.len && !nested || blank && end == (start + self.line_at(start).len() + 1).min(self.input_len) && self.line_at(start).len() <= m.text {
                     break;
                 }
             } else if list && indent < m.indent + 2 || starts_own(text) && indent < m.len {
@@ -869,7 +905,7 @@ impl<'a> Parser<'a> {
     fn parse_item(&mut self, m: &Marker, level: u8) -> Tree {
         let (end, more) = self.item_end(m);
         let line_no = self.current_line;
-        self.go_to(self.current_position + m.len.min(self.line_at(self.current_position).len()));
+        self.go_to(self.current_position + m.text.min(self.line_at(self.current_position).len()));
         let mut item = empty();
         for (mark, done) in [("[ ] ", false), ("[x] ", true), ("[X] ", true)] {
             if self.starts(mark) {
@@ -882,8 +918,7 @@ impl<'a> Parser<'a> {
             self.list_as_written = true;
             let mut text = String::new();
             for (i, line) in self.slice(self.current_position, end).split('\n').enumerate() {
-                let far = if i == 0 { 0 } else { line.bytes().take(m.len).take_while(|c| *c == b' ').count() };
-                text.push_str(&line[far..]);
+                text.push_str(&if i == 0 { Cow::Borrowed(line) } else { without_space(line, 0, m.len) });
                 text.push('\n');
             }
             let as_written = self.list_as_written;
@@ -893,7 +928,6 @@ impl<'a> Parser<'a> {
             return Tree::ListItem(Box::new(item.cat(body)), level);
         }
         let dedent = std::mem::replace(&mut self.dedent, m.len);
-        let content = " ".repeat(m.indent + 2);
         loop {
             let text = self.parse_complete_until(b"\n");
             item = item.cat(text);
@@ -907,7 +941,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             // the text under the marker's, however far in
-            let skip = if m.ordered() || !line.starts_with(&content) { line.len() - line.trim_start().len() } else { content.len() };
+            let skip = if m.ordered() { line.len() - line.trim_start().len() } else { space(line, 0, m.indent + 2).1 };
             self.go_to(self.current_position + skip);
             item = item.cat(if hard { Tree::HardBreak } else { lit("\n") });
         }
@@ -1350,6 +1384,36 @@ mod tests {
             let mut r = markdown::Renderer::with_width(80);
             assert_eq!(r.render(Parser::parse(md)), md);
         }
+    }
+
+    #[test]
+    fn tabs_in_lists_are_columns() {
+        assert_eq!(super::space("\t x", 0, 9), (5, 2));
+        assert_eq!(super::space("\tx", 1, 9), (3, 1));
+        assert_eq!(super::without_space("\t\tx", 0, 2), "      x");
+        for (tabs, spaces) in [
+            ("- a\n\t- b\n\t\t- c\n- d", "- a\n    - b\n        - c\n- d"),
+            ("-\ta\n-\tb\n\tgoes on", "-   a\n-   b\n    goes on"),
+            ("1.\ta\n\t1.\tb\n2.\tc", "1.  a\n    1.  b\n2.  c"),
+            ("- a\n\n\tb", "- a\n\n    b"),
+            (" - a\n   - b\n\t - c", " - a\n   - b\n     - c"),
+            ("- a\n\n\t> b", "- a\n\n    > b"),
+            ("-\t[x] a", "- [x] a"),
+            (">\t- a\n>\t- b", ">   - a\n>   - b"),
+            ("- a\n\t```\n\tx\n\t\ty\n\t```", "- a\n    ```\n    x\n        y\n    ```"),
+        ] {
+            let config = crate::config::Config::default();
+            let page = |md| crate::render::html::new(&config).render(Parser::parse(md)).replace('\t', "    ");
+            let (tabs, spaces) = (page(tabs), page(spaces));
+            // (space at the start of a line shows only in code)
+            let shown = |p: &str| if p.contains("<pre>") { p.replace("  <pre>", "<pre>") } else { p.lines().map(str::trim_start).collect::<Vec<_>>().join("\n") };
+            let article = |p: &str| shown(p.split_once("<article>").unwrap().1);
+            assert_eq!(article(&tabs), article(&spaces));
+        }
+        // a list below text, further in, with a paragraph after it
+        has("- a\n    - b\n        - c\n\n    more", &["ListItem(Cat(Empty, L(\"b\"))", "ListItem(Cat(Empty, L(\"c\"))"]);
+        // a tab in the text stays
+        has("- a\tb", &["a\\tb"]);
     }
 
     #[test]

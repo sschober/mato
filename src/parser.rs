@@ -794,8 +794,8 @@ impl Parser<'_> {
             let before = self.text.get(from..start).filter(|_| from == 0 || from > near).unwrap_or("x");
             let info = || self.input[start + n..].iter().take_while(|c| **c != b'\n');
             // (after the mark of a list item it is at the start of its line, too)
-            if before.chars().all(|c| c.is_ascii_digit() || " -*+.)[]xX".contains(c)) && !info().any(|c| *c == b'`') {
-                return self.parse_code_block(if before.trim().is_empty() { before.len() } else { 0 });
+            if before.chars().all(|c| c.is_ascii_digit() || " \t-*+.)[]xX".contains(c)) && !info().any(|c| *c == b'`') {
+                return self.parse_code_block(if before.trim().is_empty() { blocks::space(before, 0, usize::MAX).0 } else { 0 });
             }
         }
         let Some(end) = self.code_end(start, n) else {

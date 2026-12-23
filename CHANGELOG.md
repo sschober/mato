@@ -17,6 +17,9 @@ lists the changes that matter to users.
   or an image, a definition may take several lines, and addresses are written with `%20` and the like where they need it.
 - An image's path may be defined elsewhere, `![caption][name]`, as a link's address may; its title shows on web pages.
 - A `*` in a link or in `<https://…>` no longer pairs with one outside it; `>` and `---` may stand up to three spaces further in.
+- Lists may be indented with tabs, and a tab may follow an item's mark; a tab goes to the next column divisible by four.
+- A list below a line of text may be indented by up to three spaces. Before, a list four spaces inside an item was text when
+  a paragraph followed in that item.
 - On web pages the text after a heading, a rule, a list or code is a paragraph of its own.
 - All names of characters that HTML has, such as `&hearts;`, and headings underlined with a single `=` or `-`.
 - Narrow columns: a line's gaps weigh the more the wider they are, however wide; before, all very wide ones were the same to mato.

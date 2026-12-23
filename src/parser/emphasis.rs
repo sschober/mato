@@ -44,8 +44,8 @@ fn starts_block(line: &str, in_list: bool) -> bool {
         Some(_) if in_list || l.starts_with("1.") || l.starts_with("1)") => return true,
         _ => {}
     }
-    ["- ", "* ", "+ ", "```", "~~~"].iter().any(|m| l.starts_with(m))
-        || (1..=6).contains(&hashes) && l[hashes..].starts_with(' ')
+    ["- ", "* ", "+ ", "-\t", "*\t", "+\t", "```", "~~~"].iter().any(|m| l.starts_with(m))
+        || (1..=6).contains(&hashes) && l[hashes..].starts_with([' ', '\t'])
         || blocks::is_quote(l)
 }
 
