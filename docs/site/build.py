@@ -321,6 +321,9 @@ def benchmarks(out):
     for p in ("mato", "latex"):
         for kind in ("webp", "pdf"):
             shutil.copy(src / f"thesis-{p}.{kind}", out / "benchmarks")
+    for p in PROGRAMS:
+        if (src / f"closeup-{p}.svg").exists():
+            shutil.copy(src / f"closeup-{p}.svg", out / "benchmarks")
     pages = r["pages"]
     cols = [p for p in PROGRAMS if p in pages]
     rows = [
@@ -342,6 +345,17 @@ def benchmarks(out):
     sheets = '<div class="sheets">' + "".join(
         f'<figure><a href="benchmarks/{p}.pdf"><img src="benchmarks/{p}.webp" alt="Page 2, set by {name}" width="1283" height="1819"></a><figcaption>{name}</figcaption></figure>'
         for p, name in (("mato", "mato"), ("groff", "groff"), ("latex", "LuaLaTeX with microtype"))) + "</div>"
+    looks_like = {
+        "mato": ("mato", "No space stands out. T and h are one letter. The hyphen and the commas hang over the edge, so the edge looks straight."),
+        "latex": ("LuaLaTeX with microtype", "Just as even, with two hyphens where mato needs one, and the spaces after commas a little tighter. T and h are joined, and hyphens and commas hang out."),
+        "latex-plain": ("LuaLaTeX, plain", "Whole lines are a little too wide, and the next one is not. T and h are joined, but nothing hangs over the edge, so a hyphen leaves a small dent in it."),
+        "groff": ("groff", "Wide gaps from edge to edge, next to lines that are fine. T and h stand apart, and nothing hangs over the edge."),
+    }
+    closeups = '<div class="closeups">' + "".join(
+        f'<figure><img src="benchmarks/closeup-{p}.svg" alt="A paragraph set by {name}, its uneven spaces in color; below it, larger, the word Thickness and the ends of two lines" loading="lazy"><figcaption><strong>{name}.</strong> {says}</figcaption></figure>'
+        for p, (name, says) in looks_like.items()) + "</div>"
+    key = '<p class="key">' + " ".join(f'<span><i style="background:{c}"></i> {what}</span>' for c, what in (
+        ("#ff9a86", "over 175 %"), ("#ffd58a", "over 133 %"), ("#a9cdf5", "under 80 % of the font's own space"))) + "</p>"
     t = r["thesis"]
     names = {"mato": "mato, 1 run", "pdflatex": f'pdfLaTeX, {t["pdflatex"]["runs"]} runs', "latex": f'LuaLaTeX, {t["latex"]["runs"]} runs'}
     looks = "".join(
@@ -353,7 +367,7 @@ def benchmarks(out):
         "chapters": bars(r["seconds"]["chapters"], f'Four chapters, {r["words"]["chapters"]:,} words'),
         "book": bars(r["seconds"]["book"], f'The whole book, {r["words"]["book"]:,} words'),
         "thesis": bars(r["seconds"]["thesis"], "The thesis, from nothing to the finished PDF", names), "thesis pages": looks,
-        "quality": table, "pages": sheets,
+        "quality": table, "pages": sheets, "closeups": key + closeups,
         "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}.</p>',
     }
     for name, block in fill.items():

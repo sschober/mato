@@ -113,7 +113,9 @@ if os.path.exists("thesis-mato.pdf"):
         thesis[p]["runs"] = int(open(f"runs-{p}").read().split()[0])
 json.dump({"versions": versions, "words": words, "seconds": times, "bytes": sizes, "pages": pages, "thesis": thesis}, open(sys.argv[1], "w"), indent=1, ensure_ascii=False)
 E
-# one page whole, one paragraph from close by
+# one paragraph from close by
+for p in mato groff latex latex-plain; do python3 -B "$here/closeup.py" "chapters-$p.pdf" "$here/closeup-$p.svg"; done
+# one page whole
 for p in mato groff latex; do
     cp "chapters-$p.pdf" "$here/$p.pdf"
     pdftoppm -r 220 -f 2 -l 2 -singlefile -png "chapters-$p.pdf" "$p"

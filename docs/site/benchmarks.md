@@ -58,10 +58,23 @@ The times are the median of five runs, and of two for LuaLaTeX.
 
 Page 2 of the novel by each. Click one for the PDF with all four chapters.
 
-groff fills one line after the other and never goes back, so a long word at the end of a line leaves wide
-gaps in it. mato and LaTeX break a paragraph as a whole. Both also let hyphens and
-commas hang a little into the margin and stretch letters by a hair where that helps; LaTeX does it with
-the package microtype. groff does not join T and h, since it knows only the ligatures that begin with f.
+At first sight they are alike. The differences show from close by.
+
+### From close by
+
+The paragraph “Filby became pensive” from these pages, set by each. Spaces that are clearly wider or narrower than the
+font's own are in color; the thin red line is the edge of the text. Below it, larger: a word that begins with
+Th, and the ends of two lines.
+
+[[closeups]]
+
+This paragraph is a typical one: by the badness score explained below it gets about what the whole text gets.
+
+groff fills one line after the other and never goes back. If the next word does not fit, the line is
+stretched, however wide the gaps get. mato and LaTeX break a paragraph as a whole: they take a slightly worse line
+early on if that saves a bad one later. Both can also stretch letters by a hair, too little to notice,
+and so need less change in the spaces; LaTeX does that with the package microtype, and letting hyphens and commas hang out as well.
+groff knows only the ligatures that begin with f.
 
 ## In numbers
 
