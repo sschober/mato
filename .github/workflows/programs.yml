@@ -10,11 +10,11 @@ on:
         type: string
         required: true
       tests:
-        description: the machines to test on, a JSON list
+        description: the machines to run ci.yml on first, a JSON list; none if the builds test
         type: string
-        required: true
+        default: ''
       targets:
-        description: what to build, a JSON list of target, os and native
+        description: what to build, a JSON list of os, targets (the first one runs there) and test
         type: string
         required: true
 
@@ -23,6 +23,7 @@ permissions:
 
 jobs:
   test:
+    if: inputs.tests
     uses: ./.github/workflows/ci.yml
     with:
       os: ${{ inputs.tests }}
@@ -35,46 +36,55 @@ jobs:
         include: ${{ fromJSON(inputs.targets) }}
     runs-on: ${{ matrix.os }}
     env:
-      TARGET: ${{ matrix.target }}
+      # the first of them runs on this machine
+      NATIVE: ${{ matrix.targets[0] }}
+      TARGETS: ${{ join(matrix.targets, ' ') }}
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ join(matrix.targets, ',') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ join(matrix.targets, ' ') }}
       - name: C compiler for musl
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Build
-        run: cargo build --release --locked --bin mato --target "$TARGET"
-      - name: Pack
+      - name: Tests
+        if: matrix.test
+        run: cargo test --release --locked --target "$NATIVE" --lib --test docs
+      - name: Build and pack
         run: |
-          mkdir "mato-$TARGET"
-          cp "target/$TARGET/release/mato" LICENSE README.md CHANGELOG.md "mato-$TARGET"
-          python3 .github/third-party.py "$TARGET" >"mato-$TARGET/THIRD-PARTY-LICENSES.txt"
-          tar -czf "mato-$TARGET.tar.gz" "mato-$TARGET"
-          file "mato-$TARGET/mato"
+          for target in $TARGETS; do
+            cargo build --release --locked --bin mato --target "$target"
+            mkdir "mato-$target"
+            cp "target/$target/release/mato" LICENSE README.md CHANGELOG.md "mato-$target"
+            python3 .github/third-party.py "$target" >"mato-$target/THIRD-PARTY-LICENSES.txt"
+            tar -czf "mato-$target.tar.gz" "mato-$target"
+            file "mato-$target/mato"
+          done
       # what a reader of the README does: unpack, get the fonts, set a page
       - name: The packed program sets a page
-        if: matrix.native
         run: |
-          mkdir try && tar -xzf "mato-$TARGET.tar.gz" -C try --strip-components 1
+          mkdir try && tar -xzf "mato-$NATIVE.tar.gz" -C try --strip-components 1
           ./try/mato --version
+          ./try/mato lint docs/tutorial/tutorial.md
           ./try/mato fonts install
           ./try/mato docs/site/hero/tomato.md -o try/tomato.pdf
           test "$(head -c 5 try/tomato.pdf)" = %PDF-
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.system }}-${{ matrix.target }}
-          path: mato-${{ matrix.target }}.tar.gz
+          name: ${{ inputs.system }}-${{ matrix.targets[0] }}
+          path: mato-*.tar.gz
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag'
+    # (without always() a skipped test would skip this, too)
+    if: >-
+      always() && github.ref_type == 'tag' && needs.build.result == 'success' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && !inputs.tests))
     needs: [test, build]
     runs-on: ubuntu-latest
     permissions:

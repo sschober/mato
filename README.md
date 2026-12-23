@@ -22,7 +22,16 @@ release](https://github.com/sschober/mato/releases/latest):
 | Linux, x86-64 | `mato-x86_64-unknown-linux-musl.tar.gz` |
 | Linux, ARM64 | `mato-aarch64-unknown-linux-musl.tar.gz` |
 
-Those for the Mac may follow a new version a little later. In a terminal, here for a Mac with an Apple chip:
+In a terminal, on Linux (for ARM64 with that file's name):
+
+```sh
+curl -LO https://github.com/sschober/mato/releases/latest/download/mato-x86_64-unknown-linux-musl.tar.gz
+tar -xzf mato-x86_64-unknown-linux-musl.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo mv mato-x86_64-unknown-linux-musl/mato /usr/local/bin/
+```
+
+On a Mac with an Apple chip:
 
 ```sh
 curl -LO https://github.com/sschober/mato/releases/latest/download/mato-aarch64-apple-darwin.tar.gz
@@ -31,7 +40,8 @@ sudo mkdir -p /usr/local/bin
 sudo mv mato-aarch64-apple-darwin/mato /usr/local/bin/
 ```
 
-Or build it yourself with [Rust](https://rustup.rs):
+The programs for the Mac can follow a new version days later. While the latest
+release has none, or whenever you like, build mato yourself with [Rust](https://rustup.rs):
 
 ```sh
 cargo install --git https://github.com/sschober/mato matoset

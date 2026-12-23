@@ -44,8 +44,8 @@ jobs:
       tests: '["ubuntu-latest"]'
       # static: runs on every Linux, whatever its C library
       targets: |
-        [{ "target": "x86_64-unknown-linux-musl", "os": "ubuntu-latest", "native": true },
-         { "target": "aarch64-unknown-linux-musl", "os": "ubuntu-24.04-arm", "native": true }]
+        [{ "os": "ubuntu-latest", "targets": ["x86_64-unknown-linux-musl"] },
+         { "os": "ubuntu-24.04-arm", "targets": ["aarch64-unknown-linux-musl"] }]
 
   mac:
     needs: version
@@ -54,7 +54,6 @@ jobs:
     uses: ./.github/workflows/programs.yml
     with:
       system: mac
-      tests: '["macos-latest"]'
+      # all on one machine, since Macs are what one waits for
       targets: |
-        [{ "target": "aarch64-apple-darwin", "os": "macos-latest", "native": true },
-         { "target": "x86_64-apple-darwin", "os": "macos-latest", "native": false }]
+        [{ "os": "macos-latest", "targets": ["aarch64-apple-darwin", "x86_64-apple-darwin"], "test": true }]
