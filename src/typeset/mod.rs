@@ -1374,7 +1374,7 @@ impl<'a> Collector<'a> {
         let tex = m.tex.split_whitespace().collect::<Vec<_>>().join(" ");
         let font = crate::fallback::math(self.r.style.math_font.as_deref());
         let Some(mut set) = font.and_then(|f| math::Setter::new(&self.r.fonts, &f, st)) else {
-            let none = "no font for formulas found, so they stand as they are written: install STIX Two Math, for example".to_string();
+            let none = "no font for formulas found, so they stand as they are written: `mato fonts install` gets one".to_string();
             if !self.warnings.contains(&none) {
                 self.warnings.push(none);
             }

@@ -82,5 +82,9 @@ fn list() {
             println!("{name:<width$}  {}", if download { "mato fonts install downloads it" } else { "mato fonts install takes it from your system" });
         }
     }
+    match mato::fallback::math(None) {
+        Some(m) => println!("\nfor formulas: {}", m.family),
+        None => println!("\nno font for formulas: mato fonts install downloads one"),
+    }
     println!("\nin a style.css: body {{ font-family: \"NAME\"; }}");
 }

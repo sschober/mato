@@ -107,7 +107,7 @@ mato takes the first one that is installed. `serif`, `sans-serif` and
 `font-weight` of 600 or more is bold.
 
 `mato fonts install` downloads the fonts of the built-in styles, Alegreya, IBM
-Plex Sans and Mono, Source Serif, Roboto Condensed and Grenze Gotisch, in fixed
+Plex Sans and Mono, Source Serif, Roboto Condensed and Grenze Gotisch, and STIX Two Math for formulas, in fixed
 versions and checked by SHA-256. What your system already has is used instead;
 with `--no-download` it uses only that. Iosevka, Inter and IBM Plex Serif are
 taken from the system if they are there, but not downloaded.

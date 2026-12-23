@@ -12,10 +12,11 @@ mato-fonts - lists the fonts mato can use, and installs them
 ## DESCRIPTION
 
 **mato fonts**, or **mato fonts list**, prints the font families that are installed, by the names that
-`font-family` in a style sheet uses, with their faces. Those that mato knows but does not find come after them.
+`font-family` in a style sheet uses, with their faces. Those that mato knows but does not find come after them, and
+then the font for formulas.
 
 **mato fonts install** fills mato's data directory with fonts and hyphenation patterns. It takes the
-fonts that are installed on the system. The free fonts of the built-in styles that are not there it
+fonts that are installed on the system. The free fonts of the built-in styles, and STIX Two Math for formulas, that are not there it
 downloads, in fixed versions and checked by SHA-256; this needs **curl**(1), and `unzip` for one of them. Others,
 such as Inter and Iosevka, are taken from the system only.
 

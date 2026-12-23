@@ -546,9 +546,9 @@ mato knows the part of LaTeX's mathematics that most texts need:
 Packages and definitions of your own (`\newcommand`) are not among them. A command that mato does
 not know is set as it is written, and mato names it. In a table, write `\mid` or `\vert` for a `|`.
 
-The font is the first one on the computer of STIX Two Math, Libertinus Math, TeX Gyre, Latin
-Modern Math, Cambria Math and Noto Sans Math; a style sheet can name another one with `--math-font`. macOS has STIX
-Two Math. Without any such font the formula stays as it was typed, and mato says so.
+The font is STIX Two Math, which `mato fonts install` puts there with the others. A style sheet can name another
+one that is installed on the computer, such as Libertinus Math or Latin Modern Math, with `--math-font`. Without any font for mathematics
+the formula stays as it was typed, and mato says so.
 
 On web pages and in e-books formulas are MathML, which browsers set themselves. In the PDF the LaTeX
 is their description for screen readers, and it is what you get when you copy a formula.

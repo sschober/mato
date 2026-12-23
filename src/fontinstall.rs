@@ -299,6 +299,24 @@ const FAMILIES: &[Family] = &[
     },
 ];
 
+/// the font for formulas, which stays a file as it is: they need tables
+/// that mato's own font files do not have
+const MATH: Family = Family {
+    title: "STIX Two Math",
+    prefix: "STIXTwoMath",
+    faces: &[Face { suffix: "", files: &[MATH_FILE, "STIXTwoMath.otf"] }],
+    expected: &[],
+    subset: None,
+    collections: &[],
+    mac_dirs: &["/System/Library/Fonts/Supplemental"],
+    hint: "Run again with a network connection, or install the family yourself.",
+    download: &[
+        Download { file: MATH_FILE, url: "https://raw.githubusercontent.com/stipub/stixfonts/744a22a4dd626cd14d75728aef34fc8ad7c85db0/fonts/static_otf/STIXTwoMath-Regular.otf", sha256: "3a5f3f26f40d5698b3c62dd085d48d6663696a3f80825aab8b553d5097518e8c", extract: &[] },
+        Download { file: "OFL.txt", url: "https://raw.githubusercontent.com/stipub/stixfonts/744a22a4dd626cd14d75728aef34fc8ad7c85db0/OFL.txt", sha256: "0c8825913b60d858aacdb33c4ca6660a7d64b0d6464702efbb19313f5765861a", extract: &[] },
+    ],
+};
+pub(crate) const MATH_FILE: &str = "STIXTwoMath-Regular.otf";
+
 /// what `install` does
 /// the families `mato fonts install` knows: the name in a style sheet, and
 /// whether it downloads them
@@ -545,7 +563,33 @@ pub fn install(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize,
         }
         log(format!("{} done.", fam.title));
     }
+    log(format!("\n── {} ──", MATH.title));
+    match install_math(o, log) {
+        Ok(n) => made += n,
+        Err(e) => log(format!("{}: {e}", MATH.title)),
+    }
     Ok(made)
+}
+
+/// puts the font for formulas into the directory `math`; returns how many it made
+fn install_math(o: &InstallOptions, log: &mut dyn FnMut(String)) -> Result<usize, String> {
+    let dir = o.target.join("math");
+    let file = dir.join(MATH_FILE);
+    if file.is_file() && !o.reinstall {
+        log("  already installed, skipping (--reinstall to make it again)".into());
+        return Ok(0);
+    }
+    let sources = o.target.join("sources");
+    let mut found = find_family(&MATH, &sources, log);
+    if found.is_empty() && o.download {
+        fetch(&MATH, &sources.join(MATH.prefix), log).map_err(|e| format!("download failed: {e}"))?;
+        found = find_family(&MATH, &sources, log);
+    }
+    let Some((_, path, _)) = found.first() else { return Err(format!("no font file found, skipping. {}", MATH.hint)) };
+    let tmp = dir.join("part");
+    fs::create_dir_all(&dir).and_then(|()| fs::copy(path, &tmp)).and_then(|_| fs::rename(&tmp, &file)).map_err(|e| format!("{}: {e}", file.display()))?;
+    log(format!("  for formulas, from {}", path.display()));
+    Ok(1)
 }
 
 #[cfg(test)]

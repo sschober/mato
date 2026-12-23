@@ -400,23 +400,37 @@ pub struct MathFont {
     pub font: Arc<Font>,
     pub data: &'static [u8],
     pub index: u32,
+    pub family: &'static str,
 }
 
 /// in this order, then any other
 const MATH: &[&str] = &["STIX Two Math", "Libertinus Math", "TeX Gyre Termes Math", "TeX Gyre Pagella Math", "XITS Math", "Latin Modern Math", "Cambria Math", "Noto Sans Math"];
 
 /// the font for formulas: `wanted`, if there is such a family with a MATH
-/// table, else the best the system has
+/// table, else the one that `mato fonts install` has put there, else the
+/// best the system has
 #[must_use]
 pub fn math(wanted: Option<&str>) -> Option<MathFont> {
+    static OWN: OnceLock<Option<Face>> = OnceLock::new();
+    if wanted.is_none_or(|w| w == MATH[0]) {
+        let own = OWN.get_or_init(|| {
+            let path = crate::data::dirs().into_iter().map(|d| d.join("math").join(crate::fontinstall::MATH_FILE)).find(|p| p.is_file())?;
+            Some(Face::new(MATH[0].into(), "STIXTwoMath-Regular".into(), path, 0, 400, false))
+        });
+        if let Some(found) = own.as_ref().and_then(math_face) {
+            return Some(found);
+        }
+    }
     let sys = system();
     let others = sys.families.keys().map(String::as_str).filter(|n| n.contains("Math"));
-    wanted.into_iter().chain(MATH.iter().copied()).chain(others).filter_map(|f| sys.families.get(f)).flatten().find_map(|&i| {
-        let f = &sys.faces[i];
-        let l = f.font.get_or_init(|| load(f)).as_ref()?;
-        ttf_parser::Face::parse(&l.data, f.index).ok()?.tables().math?.constants?;
-        Some(MathFont { font: l.font.clone(), data: &l.data, index: f.index })
-    })
+    wanted.into_iter().chain(MATH.iter().copied()).chain(others).filter_map(|f| sys.families.get(f)).flatten().find_map(|&i| math_face(&sys.faces[i]))
+}
+
+/// a face, if it has the measures for formulas
+fn math_face(f: &'static Face) -> Option<MathFont> {
+    let l = f.font.get_or_init(|| load(f)).as_ref()?;
+    ttf_parser::Face::parse(&l.data, f.index).ok()?.tables().math?.constants?;
+    Some(MathFont { font: l.font.clone(), data: &l.data, index: f.index, family: &f.family })
 }
 
 /// a glyph of a color font as a picture

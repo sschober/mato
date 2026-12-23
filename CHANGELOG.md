@@ -13,8 +13,8 @@ lists the changes that matter to users.
 - `mato epub book.md` writes the document as an e-book (EPUB 3): a chapter for each `#` heading, a table of contents, links between
   the chapters, notes that readers show in a window, pictures and diagrams, and a `cover` from the block at the start.
 - Formulas: `$E = mc^2$` in the line and `$$…$$` on a line of its own, written as in LaTeX, with fractions, roots, sums, matrices,
-  brackets that grow and other alphabets. The PDF sets them by the rules of the TeXbook with a font for mathematics that the computer has
-  (STIX Two Math, for example, or `--math-font` in the style sheet); web pages and e-books have them as MathML. `$$…$$/name/` numbers a formula, and
+  brackets that grow and other alphabets. The PDF sets them by the rules of the TeXbook in STIX Two Math, which
+  `mato fonts install` now gets as well (run it once more after the update), or the font that `--math-font` in the style sheet names; web pages and e-books have them as MathML. `$$…$$/name/` numbers a formula, and
   `[equation (#)](#name)` refers to it. See [formulas](https://sschober.github.io/mato/syntax.html#formulas).
 - Lines of code can have numbers: ```` ```rust {numbers} ````, or from 40 on with `{numbers=40}`. They are not copied with the code.
 - Cells of a table can go over several columns (`| both ||`) or rows (`^^` under a cell). An empty cell now needs a space
