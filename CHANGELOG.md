@@ -4,8 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
-## 0.17.1
+## 0.18.0
 
+- Justified text is more even: a line may be set a little tighter, and its letters give
+  up to two percent before its spaces do. A novel has a quarter as many wide
+  lines and half as many hyphens. Paragraphs can break in other places than before.
 - Footnotes on a page with columns stand in their order: those of the text above the
   columns come first.
 - A long footnote in columns that begin low on a page no longer runs over the text,

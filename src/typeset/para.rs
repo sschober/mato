@@ -791,11 +791,12 @@ impl Measure {
     }
 }
 
-/// TeX's (plain.tex): a hyphen costs this penalty (squared into the
-/// demerits), two hyphenated lines in a row and a hyphen in the last line
+/// a hyphen costs this penalty (squared into the demerits): more than
+/// TeX's 50, which first tries every paragraph without hyphens
+const HYPHEN_PENALTY: i64 = 150;
+/// TeX's (plain.tex): two hyphenated lines in a row and a hyphen in the last line
 /// but one these demerits, and lines of fitness classes further than one
 /// apart these
-const HYPHEN_PENALTY: i64 = 100;
 const DOUBLE_HYPHEN_DEMERITS: i64 = 10_000;
 const FINAL_HYPHEN_DEMERITS: i64 = 5_000;
 const ADJ_DEMERITS: i64 = 10_000;
@@ -805,10 +806,11 @@ const ADJ_DEMERITS: i64 = 10_000;
 /// lines beyond 1.25x; 50000 halves them, but loosens lines beyond 1.6x.
 const SHORT_LAST_DEMERITS: i64 = 20_000;
 /// how far a word space may stretch and shrink, in parts of its natural
-/// width: stretch 1/2 as Computer Modern's; shrink 1/5, not its 1/3, since
-/// the glyphs give a little too (font expansion, 0.2.57)
+/// width, as Computer Modern's: 1/2 and 1/3. (Until 0.17.0 it was 1/5 for the
+/// second, and a paragraph had fewer ways to be broken: over a novel four
+/// times as many lines beyond 1.5x and half as many hyphens again.)
 const STRETCH_DIV: i32 = 2;
-const SHRINK_DIV: i32 = 5;
+const SHRINK_DIV: i32 = 3;
 /// font expansion (pdfTeX's, microtype's): a line's glyphs may be set up to
 /// this much wider or narrower, in 1/100000 (2%)
 const MAX_EXPAND: i32 = 2000;
@@ -1193,14 +1195,11 @@ impl Breaker {
             let justified = nsp > 0 && !self.ragged && !self.rag && ((!last && extra > 0) || (!self.greedy && extra < 0));
             let mut expand = 0;
             if justified && !self.greedy {
-                // glyphs and spaces share the adjustment by their room
+                // the glyphs give what they can, the spaces the rest: two
+                // percent of a letter is not seen, a wide space is
                 let gw: i32 = glyphs.iter().map(|(_, g)| g.w).sum();
-                let sw: i32 = spaces.iter().map(|s| s.1).sum();
-                let room_s = if extra > 0 { sw / STRETCH_DIV } else { sw / SHRINK_DIV };
-                let room_g = expand_room(gw);
-                if gw > 0 && room_g > 0 {
-                    let part = (i64::from(extra) * i64::from(room_g) / i64::from((room_s + room_g).max(1))) as i32;
-                    expand = ((i64::from(part) * 100_000 / i64::from(gw)) as i32).clamp(-MAX_EXPAND, MAX_EXPAND);
+                if gw > 0 {
+                    expand = (i64::from(extra) * 100_000 / i64::from(gw)).clamp(i64::from(-MAX_EXPAND), i64::from(MAX_EXPAND)) as i32;
                 }
             }
             if expand != 0 {

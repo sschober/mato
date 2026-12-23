@@ -97,11 +97,13 @@ fn typography() {
 // 27.2%, 1.98%, 0.49%, 11.7%, 3.0%; 0.2.61 short last lines: 27.6%, 1.99%,
 // 0.49%, 12.1%, 2.0%; 0.2.61 fewer hyphens near a word's edge: 28.3%, 2.16%,
 // 0.49%, 11.6%, 2.3%, and 201 of them, a quarter fewer)
-const LIMIT_125: f64 = 29.0;
-const LIMIT_16: f64 = 2.4;
-const LIMIT_2: f64 = 0.6;
-const LIMIT_HYPHEN: f64 = 12.5;
-const LIMIT_EDGE: f64 = 26.0;
+// 0.18.0 (spaces shrink by a third, the letters give first): 16.7%, 1.81%,
+// 0.40%, 8.4%, 2.3%, and 16.6% of the hyphens near a word's edge
+const LIMIT_125: f64 = 18.0;
+const LIMIT_16: f64 = 2.0;
+const LIMIT_2: f64 = 0.5;
+const LIMIT_HYPHEN: f64 = 9.2;
+const LIMIT_EDGE: f64 = 19.0;
 // 0.2.63: 85 rivers in 3479 justified lines, 24.4 per 1000
 const LIMIT_RIVERS: f64 = 27.0;
 const LIMIT_SHORT: f64 = 2.6;
