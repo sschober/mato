@@ -289,7 +289,7 @@ def frame_rules():
 
 
 def reference(out, name, title):
-    text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)").replace("](syntax.md)", "](syntax.html)").replace("](syntax.md#", "](syntax.html#")
+    text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)").replace("](style.md#", "](style.html#").replace("](syntax.md)", "](syntax.html)").replace("](syntax.md#", "](syntax.html#")
     (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{markdown(text)}\n</main>"))
 
 
