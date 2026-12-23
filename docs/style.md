@@ -33,7 +33,9 @@ Two more options change this for a single run:
 
 ## Built-in styles
 
-| Name | |
+mato comes with five finished styles. To use one, give its name on the command line, as in `mato --style book doc.md`.
+
+| Name | What it looks like |
 |---|---|
 | `classic` | a quiet book page in Alegreya, justified, indented paragraphs |
 | `book` | an A5 reading page in Source Serif, generous leading |
@@ -41,9 +43,12 @@ Two more options change this for a single run:
 | `letter` | an A4 letter in Source Serif, flush left, a blank line between paragraphs |
 | `slides` | colorful 16:9 slides in Roboto Condensed, a new one at every `#`, see [below](#slides) |
 
-`mato styles show modern` prints one. There are two ways to make it your own:
-start your sheet with `@import "modern";` and write only what differs, or
-save the whole with `mato styles show modern > style.css` and edit it.
+A built-in style is also a good start for one of your own. There are two ways to do it, here with `modern`:
+
+- **Build on it.** Begin your `style.css` with `@import "modern";` and write below it only what should be different.
+- **Copy it.** `mato styles show modern > style.css` saves the whole style as a file, which you can then edit.
+
+Without `> style.css`, `mato styles show modern` just prints the style, so that you can see how it is made.
 
 ## Selectors and properties
 
@@ -146,16 +151,20 @@ that does. With `first-except` such a page has none, as is usual where a chapter
 
 ## Columns
 
+A style sheet can set the whole text in columns, and say what goes across all of them:
+
 ```css
 body   { columns: 2; column-gap: 1.5em; }
 h1     { column-span: all; }
 .index { columns: 2; }
 ```
 
-`columns` on `body` sets the whole text in up to six columns. The values shown for the
-others are what mato does without a word. `h1 { column-span: none; }` leaves the main
-headings in their column, too. For a part of a text there is
-[`//columns`](syntax.md#columns).
+- `columns` on `body` is the number of columns, up to six. This line is all you need: the gap between the columns and the
+  two lines below it are shown with the values that they have anyway.
+- `column-span: all` sets the main headings across all columns; with `none` they stay in their column.
+- `.index` is the [index](syntax.md#index), which has columns of its own.
+
+To set only a part of a text in columns, use [`//columns`](syntax.md#columns) in the document.
 
 ## Slides
 

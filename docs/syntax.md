@@ -501,6 +501,8 @@ There is one format for the list, close to what books use. The styles of journal
 
 ## Inline markup
 
+These are the marks within a line of text: what you write, what becomes of it, and what to look out for.
+
 | Source | Result | Notes |
 |---|---|---|
 | `_italic_` or `*italic*` | *italic* | within a word only the star counts: `un*frei*willig`, but `snake_case` |
@@ -520,7 +522,7 @@ There is one format for the list, close to what books use. The styles of journal
 | `<https://…>`, `https://…`, `<me@example.com>` | link | long addresses are broken after `/` and `.` |
 | two spaces or `\` at the end of a line, `<br>` | line break | |
 | `\*` | the mark itself | for every mark; not before `(`, `%`, `~` and `-`: `\%` is where a word may be hyphenated, `\~` a space that does not break, `\-` a minus |
-| `&copy;`, `&#8364;` | ©, € | the usual names |
+| `&copy;`, `&#8364;` | ©, € | all the names that HTML has |
 | `[text](#name)` | internal link | to the heading with this anchor, see [Headings](#headings) |
 | `[page #](#name)` | page 12 | the page of that heading, see [Contents and page numbers](#contents-and-page-numbers) |
 
