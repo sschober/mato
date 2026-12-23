@@ -254,7 +254,8 @@ author: Sven Schober
 
 The block is a `---` line, then `key: value` lines, then a closing
 `---` line. `title` and `author` become the PDF's document properties, and
-`title` the title of the HTML page. Some styles set them on a title page. Other keys are left alone.
+`title` the title of the HTML page. Some styles set them on a title page. In an e-book
+(`mato epub`), `cover: picture.jpg` names the picture for its cover. Other keys are left alone.
 
 ### Images
 

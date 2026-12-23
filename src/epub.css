@@ -1,0 +1,51 @@
+/* The style of an e-book. Typeface, size, margins and the color of the page
+   are the reader's to choose, so nothing here sets them. */
+p { margin: 0; text-indent: 1.4em; text-align: justify; hyphens: auto; -webkit-hyphens: auto; widows: 2; orphans: 2; }
+h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p, p:first-child, figure + p, table + p, pre + p, ul + p, ol + p, blockquote + p, hr + p { text-indent: 0; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-align: left; hyphens: none; -webkit-hyphens: none; break-after: avoid; page-break-after: avoid; }
+h1 { font-size: 1.6em; margin: 2em 0 1.2em; }
+h2 { font-size: 1.25em; margin: 1.6em 0 0.6em; }
+h3, h4, h5, h6 { font-size: 1em; margin: 1.3em 0 0.4em; }
+h1 .chapter { display: block; font-size: 0.65em; font-weight: normal; margin-bottom: 0.4em; }
+ul, ol { margin: 0.6em 0; padding-left: 1.5em; }
+li { margin: 0.2em 0; }
+li p { text-indent: 0; margin: 0 0 0.4em; }
+blockquote { margin: 0.8em 1.5em; }
+blockquote p:first-child { text-indent: 0; }
+hr { width: 30%; margin: 1.5em auto; border: 0; border-top: 1px solid; opacity: 0.4; }
+code, pre { font-family: monospace; font-size: 0.85em; hyphens: none; -webkit-hyphens: none; }
+pre { margin: 0.8em 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre code { font-size: 1em; }
+pre .keyword, pre .marked { font-weight: bold; }
+pre .comment { font-style: italic; }
+figure { margin: 1.2em 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+img, svg { max-width: 100%; height: auto; }
+figcaption, caption, .caption { font-size: 0.85em; font-style: italic; margin: 0.5em 0; text-align: center; }
+table { border-collapse: collapse; margin: 1em auto; border-top: 1px solid; border-bottom: 1px solid; }
+th { text-align: left; border-bottom: 1px solid; }
+th, td { padding: 0.2em 0.6em; vertical-align: top; }
+.smallcaps { font-variant: small-caps; }
+.oldstyle-nums { font-variant-numeric: oldstyle-nums; }
+.note { display: block; margin: 0.6em 0 0.6em 1.5em; font-size: 0.85em; text-indent: 0; text-align: left; font-style: italic; }
+.dropcap { float: left; font-size: 2.6em; line-height: 0.9; padding-right: 0.08em; }
+.chapter-mark { float: right; font-size: 2.5em; line-height: 1; font-weight: bold; }
+.chapter-watermark { display: none; }
+sup { line-height: 0; font-size: 0.75em; }
+sup a, aside a { text-decoration: none; }
+.footnotes { margin-top: 2em; padding-top: 0.6em; border-top: 1px solid; font-size: 0.85em; }
+.footnotes p { text-indent: 0; margin: 0.3em 0; }
+nav ul, nav ol { list-style: none; padding-left: 0; }
+nav ol ol { padding-left: 1.4em; }
+nav a { text-decoration: none; }
+.toc-2, .index-2 { margin-left: 1.4em; }
+.toc-3, .index-3 { margin-left: 2.8em; }
+.toc-4, .toc-5, .toc-6 { margin-left: 4.2em; }
+.index-letter { margin-top: 1em; }
+.bibliography { list-style: none; padding-left: 0; }
+.bibliography li { margin: 0.4em 0; padding-left: 1.5em; text-indent: -1.5em; }
+li input { margin-right: 0.4em; }
+body.cover { margin: 0; text-align: center; }
+body.cover img { max-height: 100%; }
+body.title-page { text-align: center; }
+.title-page p { text-align: center; text-indent: 0; }
+.title-page .title { font-size: 1.8em; font-weight: bold; line-height: 1.2; margin: 4em 0 1em; }

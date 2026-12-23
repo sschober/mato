@@ -10,6 +10,8 @@ lists the changes that matter to users.
   description, a note or a link, in the order of reading, and in which language the text is. Screen readers use that, and so do
   programs that take the text out of a PDF. The words have their spaces between them, also the indentation of code. The PDFs are
   PDF/A-2a now, checked with veraPDF. Nothing looks different. See [accessibility](https://sschober.github.io/mato/accessibility.html).
+- `mato epub book.md` writes the document as an e-book (EPUB 3): a chapter for each `#` heading, a table of contents, links between
+  the chapters, notes that readers show in a window, pictures and diagrams, and a `cover` from the block at the start.
 - A document without a `title` has its first heading as the title in the PDF's properties.
 - Markdown is one of the languages whose code has colors, with mato's own marks: ```` ```markdown ````.
 

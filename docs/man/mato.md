@@ -27,6 +27,9 @@ the hyphenation patterns.
 - `mato html` _FILE.md_\
   writes the document as a web page. See [**mato-html**(1)](mato-html.md).
 
+- `mato epub` _FILE.md_\
+  writes the document as an e-book. See [**mato-epub**(1)](mato-epub.md).
+
 - `mato lint` [_FILE_]...\
   reports unclosed markup and other mistakes. See [**mato-lint**(1)](mato-lint.md).
 
@@ -139,7 +142,7 @@ mato styles show modern > style.css
 ## SEE ALSO
 
 [**mato-check**(1)](mato-check.md), [**mato-edit**(1)](mato-edit.md), [**mato-fmt**(1)](mato-fmt.md),
-[**mato-fonts**(1)](mato-fonts.md), [**mato-html**(1)](mato-html.md), [**mato-lint**(1)](mato-lint.md),
+[**mato-epub**(1)](mato-epub.md), [**mato-fonts**(1)](mato-fonts.md), [**mato-html**(1)](mato-html.md), [**mato-lint**(1)](mato-lint.md),
 [**mato-man**(1)](mato-man.md), [**mato-styles**(1)](mato-styles.md)
 
 The markup and what a style sheet can say are described at

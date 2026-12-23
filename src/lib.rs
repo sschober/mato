@@ -23,6 +23,7 @@ pub mod config;
 pub mod css;
 pub mod data;
 pub mod diagram;
+pub mod epub;
 pub mod escapes;
 pub mod fallback;
 pub mod font;

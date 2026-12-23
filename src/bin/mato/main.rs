@@ -10,6 +10,7 @@ use mato::watch;
 
 mod check;
 mod edit;
+mod epub;
 mod fmt;
 mod fonts;
 mod html;
@@ -40,6 +41,7 @@ commands:
                     them and the hyphenation patterns
   check             is everything installed that mato needs, and in order?
   html <file.md>    the document as a web page on stdout (-o file, -w)
+  epub <file.md>    the document as an e-book, <file>.epub (-o: another name)
   fmt <file.md>     the file in canonical form on stdout (--width N)
   lint [file...]    reports unclosed markup and other mistakes
   edit <file.md>    an editor beside a live preview (WezTerm or Alacritty)
@@ -107,6 +109,7 @@ fn main() -> ExitCode {
         }
         "styles" | "style" => styles(&args[1..]),
         "html" => html::cli(&args[1..]),
+        "epub" => epub::cli(&args[1..]),
         "man" => man::cli(&args[1..]),
         "fmt" | "edit" if args[1..].iter().any(|a| a == "-h" || a == "--help") => {
             println!("{}", if first == "fmt" { FMT_USAGE } else { EDIT_USAGE });

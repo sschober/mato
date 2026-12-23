@@ -899,6 +899,21 @@ fn plain_text(chars: &[InChar], german: bool) -> String {
     out.trim().to_string()
 }
 
+/// the keys (in lower case) and values of a document's meta data
+#[must_use]
+pub fn meta_data(t: &Tree) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    match t {
+        Tree::Document(b) | Tree::MetaDataBlock(b) => return meta_data(b),
+        Tree::Cat(..) => t.cat_parts().into_iter().for_each(|p| out.extend(if matches!(p, Tree::MetaDataBlock(_)) { meta_data(p) } else { Vec::new() })),
+        _ => {}
+    }
+    if out.is_empty() {
+        collect_meta(t, &mut out);
+    }
+    out
+}
+
 /// the keys and values of a meta data block
 fn collect_meta(t: &Tree, out: &mut Vec<(String, String)>) {
     match t {

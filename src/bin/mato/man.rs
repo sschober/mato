@@ -18,7 +18,7 @@ macro_rules! pages {
 }
 /// mato's man pages; all of section 1
 const PAGES: &[(&str, &str)] =
-    pages!("mato" "mato-check" "mato-edit" "mato-fmt" "mato-fonts" "mato-html" "mato-lint" "mato-man" "mato-styles");
+    pages!("mato" "mato-check" "mato-edit" "mato-epub" "mato-fmt" "mato-fonts" "mato-html" "mato-lint" "mato-man" "mato-styles");
 
 pub fn cli(args: &[String]) -> ExitCode {
     if args.iter().any(|a| a == "-h" || a == "--help") {

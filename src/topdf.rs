@@ -147,6 +147,31 @@ impl Job {
         all
     }
 
+    /// the document as an e-book
+    pub fn epub(&self) -> Result<crate::epub::Book, String> {
+        let mut about = crate::epub::About { source: self.input.clone(), ..Default::default() };
+        let tree = crate::parser::Parser::parse(&self.text()?);
+        for (key, value) in crate::typeset::meta_data(&tree) {
+            let value = Some(value.trim().trim_matches(['"', '\'']).to_string()).filter(|v| !v.is_empty());
+            match key.as_str() {
+                "title" => about.title = value,
+                "author" => about.author = value,
+                "cover" => about.cover = value,
+                _ => {}
+            }
+        }
+        tree.dispose();
+        let setup = self.setup()?;
+        about.lang = if setup.lang == "den" { "de".into() } else { setup.lang };
+        for s in &self.styles {
+            about.css.push_str(&css::inline_imports(&Sheet::named(s)?)?);
+        }
+        let modified = fs::metadata(&self.input).and_then(|m| m.modified()).ok();
+        about.modified = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        let page = self.html()?;
+        guarded(&self.input, || Ok(crate::epub::write(&page, &about)))
+    }
+
     /// the document as a web page, with the style sheet next to it; in the
     /// language of its style unless `lang` says another
     pub fn html(&self) -> Result<String, String> {

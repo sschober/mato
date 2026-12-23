@@ -59,10 +59,14 @@ cell with the name of its column. These parts have a mark of their own:
 - **What is only there for the eye**, such as lines, page numbers, the head of a table repeated on the next page or a large
   chapter letter in the margin, is marked as that and is not read.
 
-## What is in the web page
+## What is in the web page and the e-book
 
 `mato html` writes the elements that HTML has for these things: `<h1>`, `<ul>`, `<table>` with `<th>`, `<figure>` with the
 caption as the picture's `alt` text, and the language of the page. Its colors follow the reader's choice of light or dark.
+
+An e-book from `mato epub` has the same elements, and a table of contents of its headings. It says in its data
+whether it can be read without seeing its pictures. Notes are marked as notes, so that a reader can show them where they are
+called for.
 
 ## How it is checked
 

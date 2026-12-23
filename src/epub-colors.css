@@ -1,0 +1,10 @@
+/* The colors a document can name. They have a file of their own: an old
+   reader that does not know such names may ignore the file they are in. */
+:root {
+  --grey: #dddddd; --darkgrey: #888888; --lightgrey: #eeeeee;
+  --mato_dark_red: #A62E44;    --mdr: #A62E44;
+  --mato_dark_blue: #127CA6;   --mdb: #127CA6;
+  --mato_dark_green: #86A614;  --mdg: #86A614;
+  --mato_dark_yellow: #D99518; --mdy: #D99518;
+  --mato_dark_brown: #A67449;
+}

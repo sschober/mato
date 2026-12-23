@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use crate::font::Font;
 use crate::typeset::{Document, Line, Link, Mark, PGlyph, Page, Pic, Rgb, Seg, Shape, PT};
+pub(crate) use document::compress;
 use fixpoint::FixPoint;
 use navigation::{fmt_milli, pdf_name, text_plain, text_string, Dest, Outline};
 use tags::Tags;
