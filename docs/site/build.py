@@ -300,13 +300,13 @@ def seconds(s):
     return f"{s * 1000:.0f} ms" if s < 1 else f"{s:.1f} s"
 
 
-def bars(times, label):
+def bars(times, label, names=PROGRAMS):
     """a bar for each program, with its number beside it"""
     most = max(t["median"] for t in times.values())
     rows = "".join(
         f'<tr{" class=own" if p == "mato" else ""}><th scope="row">{name}</th><td><span class="bar" style="width:{max(100 * times[p]["median"] / most, .4):.1f}%"></span></td>'
         f'<td class="n" title="{seconds(times[p]["min"])} to {seconds(times[p]["max"])}">{seconds(times[p]["median"])}</td></tr>'
-        for p, name in PROGRAMS.items() if p in times)
+        for p, name in names.items() if p in times)
     return f'<table class="bars"><caption>{label}</caption>{rows}</table>'
 
 
@@ -318,6 +318,8 @@ def benchmarks(out):
     for p in ("mato", "groff", "latex"):
         for f in (f"{p}.pdf", f"{p}.webp"):
             shutil.copy(src / f, out / "benchmarks" / f)
+    for p in ("mato", "latex"):
+        shutil.copy(src / f"thesis-{p}.webp", out / "benchmarks")
     pages = r["pages"]
     cols = [p for p in PROGRAMS if p in pages]
     rows = [
@@ -338,11 +340,17 @@ def benchmarks(out):
     sheets = '<div class="sheets">' + "".join(
         f'<figure><a href="benchmarks/{p}.pdf"><img src="benchmarks/{p}.webp" alt="Page 2, set by {name}" width="1283" height="1819"></a><figcaption>{name}</figcaption></figure>'
         for p, name in (("mato", "mato"), ("groff", "groff"), ("latex", "LuaLaTeX with microtype"))) + "</div>"
+    t = r["thesis"]
+    names = {"mato": "mato, 1 run", "pdflatex": f'pdfLaTeX, {t["pdflatex"]["runs"]} runs', "latex": f'LuaLaTeX, {t["latex"]["runs"]} runs'}
+    looks = "".join(
+        f'<figure class="spread"><img src="benchmarks/thesis-{p}.webp" alt="Contents, a page with a picture and the index, set by {name}"><figcaption>{name}, {t[q]["pages"]} pages, {t[q]["bytes"] / 1e6:.1f} MB</figcaption></figure>'
+        for p, q, name in (("mato", "mato", "mato"), ("latex", "pdflatex", "pdfLaTeX")))
     v = r["versions"]
     text = markdown((DOCS / "site" / "benchmarks.md").read_text())
     fill = {
         "chapters": bars(r["seconds"]["chapters"], f'Four chapters, {r["words"]["chapters"]:,} words'),
         "book": bars(r["seconds"]["book"], f'The whole book, {r["words"]["book"]:,} words'),
+        "thesis": bars(r["seconds"]["thesis"], "The thesis, from nothing to the finished PDF", names), "thesis pages": looks,
         "quality": table, "pages": sheets,
         "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}.</p>',
     }

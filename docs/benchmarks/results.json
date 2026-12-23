@@ -1,6 +1,6 @@
 {
  "versions": {
-  "mato": "mato 0.17.1",
+  "mato": "mato 0.18.0",
   "groff": "groff 1.24.2",
   "latex": "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)",
   "computer": "Intel(R) Core(TM) i7-3740QM CPU @ 2.70GHz"
@@ -12,61 +12,78 @@
  "seconds": {
   "chapters": {
    "mato": {
-    "median": 0.0806,
-    "min": 0.077,
-    "max": 0.0978
+    "median": 0.0663,
+    "min": 0.0646,
+    "max": 0.0745
    },
    "groff": {
-    "median": 0.596,
-    "min": 0.5838,
-    "max": 0.6222
+    "median": 0.5882,
+    "min": 0.5851,
+    "max": 0.6521
    },
    "latex": {
-    "median": 1.213,
-    "min": 1.1894,
-    "max": 1.2512
+    "median": 1.1965,
+    "min": 1.1819,
+    "max": 1.2256
    },
    "latex-plain": {
-    "median": 1.1529,
-    "min": 1.1336,
-    "max": 1.1792
+    "median": 1.1414,
+    "min": 1.1303,
+    "max": 1.1587
    },
    "pdflatex": {
-    "median": 0.2406,
-    "min": 0.2348,
-    "max": 0.2701
+    "median": 0.2409,
+    "min": 0.236,
+    "max": 0.2486
    }
   },
   "book": {
    "mato": {
-    "median": 0.3146,
-    "min": 0.3102,
-    "max": 0.3154
+    "median": 0.2535,
+    "min": 0.2528,
+    "max": 0.2537
    },
    "groff": {
-    "median": 1.597,
-    "min": 1.5808,
-    "max": 1.5974
+    "median": 1.5484,
+    "min": 1.5394,
+    "max": 1.5518
    },
    "latex": {
-    "median": 2.6581,
-    "min": 2.6461,
-    "max": 2.6646
+    "median": 2.6408,
+    "min": 2.6363,
+    "max": 2.6739
    },
    "latex-plain": {
-    "median": 2.5647,
-    "min": 2.5282,
-    "max": 2.6104
+    "median": 2.5031,
+    "min": 2.4952,
+    "max": 2.5186
    },
    "pdflatex": {
-    "median": 0.5106,
-    "min": 0.4894,
-    "max": 0.5287
+    "median": 0.4876,
+    "min": 0.4837,
+    "max": 0.4919
+   }
+  },
+  "thesis": {
+   "mato": {
+    "median": 0.5305,
+    "min": 0.5261,
+    "max": 0.5322
+   },
+   "pdflatex": {
+    "median": 4.0499,
+    "min": 4.0366,
+    "max": 4.0846
+   },
+   "latex": {
+    "median": 16.6127,
+    "min": 16.1186,
+    "max": 17.1068
    }
   }
  },
  "bytes": {
-  "mato": 143386,
+  "mato": 69329,
   "groff": 61555,
   "latex": 67901,
   "latex-plain": 67512
@@ -74,44 +91,44 @@
  "pages": {
   "mato": {
    "pages": 19,
-   "lines": 629,
-   "justified": 514,
-   "mean": 1.1,
-   "spread": 0.18,
-   "over150": 2.3,
+   "lines": 623,
+   "justified": 508,
+   "mean": 1.04,
+   "spread": 0.14,
+   "over150": 0.6,
    "over200": 0.0,
-   "under75": 0.0,
-   "hyphens": 8.0,
+   "under75": 1.4,
+   "hyphens": 4.1,
    "hyphen_runs": 0,
    "short_last": 3,
    "sticking_out": 0,
    "widest": [
     [
-     1.66,
-     11,
-     "He put down his glass, and walked towards the staircase door."
+     1.51,
+     2,
+     "planes, each at right angles to the others. But some philosophical"
     ],
     [
-     1.74,
-     19,
-     "ning. One of these emerged in a pathway leading straight to the"
+     1.55,
+     3,
+     "“I think so,” murmured the Provincial Mayor; and, knitting his"
     ],
     [
-     1.75,
-     7,
-     "There was a minute’s pause perhaps. The Psychologist seemed"
+     1.57,
+     3,
+     "“Well, I do not mind telling you I have been at work upon this"
     ]
    ],
    "narrowest": [
     [
-     0.8,
-     6,
-     "Mayor watched him in profile from the right, the Psychologist from the"
+     0.69,
+     17,
+     "ness of everything, the sickly jarring and swaying of the machine, above"
     ],
     [
-     0.81,
-     8,
-     "nearly finished in there”—he indicated the laboratory—“and when that"
+     0.73,
+     13,
+     "eat. I won’t say a word until I get some peptone into my arteries. Thanks."
     ]
    ]
   },
@@ -243,6 +260,22 @@
      "face. (The Psychologist, to show that he was not unhinged, helped him-"
     ]
    ]
+  }
+ },
+ "thesis": {
+  "mato": {
+   "pages": 81,
+   "bytes": 7277089
+  },
+  "pdflatex": {
+   "pages": 88,
+   "bytes": 7221768,
+   "runs": 4
+  },
+  "latex": {
+   "pages": 85,
+   "bytes": 7170336,
+   "runs": 4
   }
  }
 }

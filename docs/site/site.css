@@ -101,6 +101,8 @@ dd { margin: 0 0 1rem; }
 .numbers td, .numbers thead th { text-align: right; white-space: nowrap; }
 .numbers thead th { white-space: normal; }
 .numbers :is(td, th):last-child { padding-right: 0; }
+.spread { margin: 0 0 1.5rem; }
+.spread img { width: 100%; height: auto; display: block; }
 .sheets { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
 
 .end { border-top: 1px solid var(--line); padding: 1.4rem clamp(1.2rem, 4vw, 4rem) 2.5rem; color: var(--quiet); font-size: 1.1rem; }

@@ -3,11 +3,16 @@
 # the pages. Leaves results.json, the PDFs of the chapters and pictures of
 # them here, from which docs/site/build.sh makes the page "Benchmarks":
 #
-#   docs/benchmarks/run.sh            all of it, about two minutes
-#   docs/benchmarks/run.sh --pages    without taking the times again
+#   docs/benchmarks/run.sh                 all of it, about three minutes
+#   docs/benchmarks/run.sh chapters book   the times of these texts only
+#   docs/benchmarks/run.sh thesis
+#   docs/benchmarks/run.sh --pages         no times
+#
+# chapters and book are plain text; thesis has pictures, tables, references, a
+# bibliography, contents and an index (thesis.py). LaTeX sets that one as often as it takes (latex.sh).
 #
 # Needs groff, lualatex and pdflatex (fontspec, microtype, geometry), hyperfine,
-# pdftoppm and ImageMagick, and Alegreya twice: as OpenType files for mato and
+# bibtex, makeindex, pdftoppm and ImageMagick, and Alegreya twice: as OpenType files for mato and
 # LaTeX ($FONTS), and made ready for groff (a font directory with devpdf/,
 # $GROFF_FONTS). LaTeX must have run once before. Nothing else should keep the computer busy meanwhile.
 set -euo pipefail
@@ -31,12 +36,31 @@ groff) "$GROFF" -k -men -ms -Tpdf -dpaper=a5 -P-pa5 -F "$GROFF_FONTS" "$2.ms" >"
 latex) lualatex -interaction=batchmode -jobname="$2-latex" "$2.tex" ;;
 latex-plain) lualatex -interaction=batchmode -jobname="$2-latex-plain" "$2-plain.tex" ;;
 pdflatex) pdflatex -interaction=batchmode -jobname="$2-pdflatex" "$2-pdf.tex" ;;
+thesis-mato) ./mato --style thesis.css thesis.md -o thesis-mato.pdf ;;
+thesis-pdflatex) ./latex.sh pdflatex thesis-pdf clean >runs-pdflatex ;;
+thesis-latex) ./latex.sh lualatex thesis clean >runs-latex ;;
 esac >/dev/null 2>"$2-$1.err"
 E
 export GROFF=$groff GROFF_FONTS=$groff_fonts
 programs="mato groff latex latex-plain pdflatex"
-if [ "${1:-}" != --pages ]; then
+[ $# -gt 0 ] || set -- chapters book thesis
+if [[ " $* " = *" thesis "* ]]; then
+    python3 "$here/thesis.py" "$here/time-machine.md" "$work" "$fonts"
+    cp "$here/latex.sh" "$work"
+    hyperfine -w 1 -r 5 --export-json times-t1.json -n mato "sh set.sh thesis-mato" >&2
+    hyperfine -r 5 --export-json times-t2.json -n pdflatex "sh set.sh thesis-pdflatex" >&2
+    hyperfine -r 2 --export-json times-t3.json -n latex "sh set.sh thesis-latex" >&2
+    for p in mato pdf; do
+        # the contents, the first page with a picture, the index
+        last=$(pdfinfo "thesis-$p.pdf" | sed -n 's/^Pages: *//p')
+        for n in 1 3 "$last"; do pdftoppm -r 110 -f "$n" -l "$n" -singlefile -png "thesis-$p.pdf" "t-$p-$n"; done
+        magick "t-$p-1.png" "t-$p-3.png" "t-$p-$last.png" -bordercolor '#cfdacf' -border 1 +append -quality 80 "$here/thesis-$p.webp"
+    done
+    mv "$here/thesis-pdf.webp" "$here/thesis-latex.webp"
+fi
+if [ "$1" != --pages ]; then
     for text in chapters book; do
+        [[ " $* " = *" $text "* ]] || continue
         runs=10
         [ $text = chapters ] || runs=3
         c=()
@@ -44,8 +68,9 @@ if [ "${1:-}" != --pages ]; then
         hyperfine -w 1 -r $runs --export-json "times-$text.json" "${c[@]}" >&2
     done
 else
-    for p in $programs; do sh set.sh "$p" chapters; done
+    :
 fi
+[ -f chapters-latex.pdf ] || for p in $programs; do sh set.sh "$p" chapters; done
 pdfs=()
 for p in mato groff latex latex-plain; do pdfs+=("chapters-$p.pdf"); done
 python3 "$here/measure.py" "${pdfs[@]}" >measured.json
@@ -56,23 +81,30 @@ python3 "$here/measure.py" "${pdfs[@]}" >measured.json
     sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1
 } >versions
 python3 - "$here/results.json" <<'E'
-import json, os, statistics, sys
+import json, os, statistics, subprocess, sys
 old = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else {}
 times = old.get("seconds", {})
-for text in ("chapters", "book"):
-    if os.path.exists(f := f"times-{text}.json"):
-        times[text] = {}
+for text, f in [("chapters", "times-chapters.json"), ("book", "times-book.json"), *(("thesis", f"times-t{k}.json") for k in (1, 2, 3))]:
+    if os.path.exists(f):
+        if not f.endswith(("t2.json", "t3.json")):
+            times[text] = {}
         for r in json.load(open(f))["results"]:
             # hyperfine 1 has "times", 2 "measurements"
             t = r.get("times") or [m["time_wall_clock"]["value"] for m in r["measurements"]]
-            times[text][r["command"].split()[2] if r["command"].startswith("sh ") else r["command"]] = {
+            times[text][(r["command"].split()[2] if r["command"].startswith("sh ") else r["command"]).removeprefix("thesis-")] = {
                 "median": round(statistics.median(t), 4), "min": round(min(t), 4), "max": round(max(t), 4)}
 pages = {f[9:-4]: m for f, m in json.load(open("measured.json")).items()}
 sizes = {p: os.path.getsize(f"chapters-{p}.pdf") for p in pages}
 words = {t: len(open(f"{t}.md").read().split()) for t in ("chapters", "book")}
 v = open("versions").read().splitlines()
-versions = old["versions"] if "seconds" in old and not os.path.exists("times-book.json") else dict(zip(("mato", "groff", "latex", "computer"), v))
-json.dump({"versions": versions, "words": words, "seconds": times, "bytes": sizes, "pages": pages}, open(sys.argv[1], "w"), indent=1, ensure_ascii=False)
+versions = dict(zip(("mato", "groff", "latex", "computer"), v))
+thesis = old.get("thesis", {})
+if os.path.exists("thesis-mato.pdf"):
+    pages_of = lambda f: int(subprocess.run(["pdfinfo", f], capture_output=True, text=True).stdout.split("Pages:")[1].split()[0])
+    thesis = {p: {"pages": pages_of(f), "bytes": os.path.getsize(f)} for p, f in (("mato", "thesis-mato.pdf"), ("pdflatex", "thesis-pdf.pdf"), ("latex", "thesis.pdf"))}
+    for p in ("pdflatex", "latex"):
+        thesis[p]["runs"] = int(open(f"runs-{p}").read().split()[0])
+json.dump({"versions": versions, "words": words, "seconds": times, "bytes": sizes, "pages": pages, "thesis": thesis}, open(sys.argv[1], "w"), indent=1, ensure_ascii=False)
 E
 # one page whole, one paragraph from close by
 for p in mato groff latex; do
