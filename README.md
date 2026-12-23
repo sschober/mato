@@ -79,6 +79,7 @@ GitHub. For the page there is more:
 | `//bibliography` | the list of works cited |
 | `#(line)`, `#(spaces = word space)` | a term for the index |
 | `//index` | the index, with page numbers |
+| `//columns 2` | what follows in two columns, until `//columns 1` |
 
 - All of this is on the [documentation pages](https://sschober.github.io/mato/), too.
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full

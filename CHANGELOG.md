@@ -4,6 +4,14 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.17.0
+
+- Columns: `//columns 2` sets what follows in two columns, `//columns 1` goes back to
+  one, and `body { columns: 2; }` in the style sheet does it for the whole text. See
+  [the syntax reference](docs/syntax.md#columns).
+- An index has two columns (`.index { columns: 1; }` for one), and a term stays
+  with the first one below it.
+
 ## 0.16.0
 
 - An index: `#(term)` marks a term, `#(text = term > below it)` one under

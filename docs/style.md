@@ -47,9 +47,9 @@ the last declaration wins.
 |---|---|
 | `:root` | `--lang: en` or `de` (hyphenation and quotes); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography) |
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
-| `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
+| `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens` |
-| `h1` `h2` `h3` (also for `####` and below) | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each) |
+| `h1` `h2` `h3` (also for `####` and below) | `font` and its parts (`font-family`, `font-size`, `font-weight`, `font-style`), `color`, `text-transform: uppercase`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom` (a rule, or `none`), `break-before: page` (a new page for each), `column-span: all` or `none` |
 | `code` | `font-family`, `font-size`, `font-weight` |
 | `a` | `color` |
 | `img` | `width` and `max-height` of diagrams and of images without a size of their own |
@@ -58,6 +58,7 @@ the last declaration wins.
 | `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size`, `width`, `color`, `background` |
 | `.section-page` | the same for a page with nothing but a heading, where headings start new pages |
 | `.note` | margin notes and chapter marks: `font` and its parts, `width`, `margin` (its left value is the gap to the text) |
+| `.index` | `columns` of the index |
 
 - `text-align` is `justify` or `left`. Flush left text is broken with care
   for an even right edge.
@@ -122,6 +123,19 @@ margin boxes of CSS put something else there: `@top-left`, `@top-center`,
 soon as there is a margin box, the default page number is gone, so
 `@page { @bottom-center { content: none; } }` leaves the pages without
 numbers. A title page has none in any case.
+
+## Columns
+
+```css
+body   { columns: 2; column-gap: 1.5em; }
+h1     { column-span: all; }
+.index { columns: 2; }
+```
+
+`columns` on `body` sets the whole text in up to six columns. The values shown for the
+others are what mato does without a word. `h1 { column-span: none; }` leaves the main
+headings in their column, too. For a part of a text there is
+[`//columns`](syntax.md#columns).
 
 ## Slides
 

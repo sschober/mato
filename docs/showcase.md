@@ -429,3 +429,34 @@ figures#(= figure > old-style) keep a #(line) calm.
 ```
 
 <img src="../assets/showcase/22-index.png" alt="Index, set by mato" width="397">
+
+## Columns
+
+`//columns 2` sets what follows in two columns, which end level, and `//columns 1` goes back to one. For a whole text the style sheet says `body { columns: 2; }`.
+
+```text
+# Two at a Time
+
+Short lines are quick to read, and a page of small type is easier on
+the eye when it has more than one column.
+
+//columns 2
+
+The text fills the left column first and goes on in the right one.
+Where it ends, both are equally long.^(A footnote stands below its own
+column.) A new page begins when they are full.
+
+## Below
+
+A smaller heading stands in its column. Lists, tables and pictures are
+made as wide as that, too:
+
+- a list
+- in a column
+
+//columns 1
+
+From here on, the lines are as long as before.
+```
+
+<img src="../assets/showcase/23-columns.png" alt="Columns, set by mato" width="399">

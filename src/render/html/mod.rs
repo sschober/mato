@@ -190,6 +190,13 @@ fn without_tags(html: &str) -> String {
     out
 }
 
+/// how many columns a `//columns N` line asks for
+fn columns_command(line: &str) -> Option<u8> {
+    let mut words = line.split_whitespace();
+    let n = words.next().filter(|w| *w == "columns").map(|_| words.next())?;
+    n.map_or(Some(2), |n| n.parse().ok()).filter(|n| (1..=6).contains(n))
+}
+
 fn escape_attr(s: &str) -> String {
     escape_html(s).replace('"', "&quot;")
 }
@@ -240,7 +247,26 @@ impl Renderer<'_> {
     fn render_inner(&mut self, exp: Tree) -> String {
         match exp {
             Tree::Document(be) => {
-                let body = self.render_inner(*be);
+                let mut body = String::new();
+                let mut columns = false;
+                for part in be.into_cat_parts() {
+                    // the text after `//columns N` up to the next one or the
+                    // end; one column, too, for a page that has several
+                    match &part {
+                        Tree::PassThrough(line) => {
+                            let Some(n) = columns_command(line) else { continue };
+                            if columns {
+                                body.push_str("</p>\n</div>\n<p>");
+                            }
+                            columns = true;
+                            let _ = write!(body, "</p>\n<div class=\"columns\" style=\"--columns: {n}\">\n<p>");
+                        }
+                        _ => body.push_str(&self.render_inner(part)),
+                    }
+                }
+                if columns {
+                    body.push_str("</p>\n</div>\n<p>");
+                }
                 self.wrap_document(&body)
             }
             Tree::Paragraph() => "</p>\n<p>".to_string(),
@@ -760,6 +786,12 @@ impl Renderer<'_> {
         // pairs, since the tree has no explicit "start of paragraph" node --
         // wrap the whole thing in one opening/closing tag pair to balance it.
         let mut body = format!("<p>{body}</p>");
+        if body.contains("<div class=\"columns\"") {
+            // no empty paragraphs around them
+            for (empty, none) in [("<p></p>\n<div class=\"columns\"", "<div class=\"columns\""), ("<p>\n</p>\n<div class=\"columns\"", "<div class=\"columns\""), ("<p></p>\n</div>", "</div>"), ("<p>\n</p>\n</div>", "</div>"), ("\">\n<p></p>", "\">"), ("\">\n<p>\n</p>", "\">"), ("</div>\n<p></p>", "</div>"), ("</div>\n<p>\n</p>", "</div>")] {
+                body = body.replace(empty, none);
+            }
+        }
         if body.contains("<blockquote>") {
             for (empty, none) in [("<p></p>\n<blockquote>", "<blockquote>"), ("</blockquote>\n<p></p>", "</blockquote>"), ("</blockquote>\n<p>\n</p>", "</blockquote>"), ("</blockquote>\n<p>\n", "</blockquote>\n<p>")] {
                 body = body.replace(empty, none);

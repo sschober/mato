@@ -32,3 +32,7 @@ code { font-family: "IBM Plex Mono"; font-size: 80%; }
 a { color: rgb(0% 30% 90%); }
 
 .note { font-family: "Grenze Gotisch"; font-size: calc(1em - 1pt); width: 4pc; margin: 0 11pt; }
+
+/* text in columns: body { columns: 2; } */
+h1 { column-span: all; }
+.index { columns: 2; }

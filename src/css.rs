@@ -9,9 +9,9 @@
 //! |---|---|
 //! | `:root` | `--lang`, `--name: COLOR` (named colors, for `var()` and the document) |
 //! | `@page` | `size`, `margin`, `background` (a color, or a `linear-gradient` of bands); in it `@bottom-right` and the other five corners: `content`, `font-size`, `color` |
-//! | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes` |
+//! | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
 //! | `p` | `text-indent`, `margin`, `text-align`, `hyphens` |
-//! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom`, `break-before` |
+//! | `h1` `h2` `h3` | `font…`, `color`, `text-transform`, `letter-spacing`, `margin-top`, `margin-bottom`, `border-bottom`, `break-before`, `column-span` |
 //! | `code` | `font-family`, `font-size` |
 //! | `pre` | `background`, `color` |
 //! | `li::marker` | `color` |
@@ -20,6 +20,7 @@
 //! | `.title-page` | `display`, `font-size`, `width`, `color`, `background` (title and author on a page of their own) |
 //! | `.section-page` | the same, for a page with nothing but a heading |
 //! | `.note` | `font…`, `width`, `margin` (the gap to the text) |
+//! | `.index` | `columns` |
 //!
 //! There is no cascade beyond "the last one wins". `@import "modern"`
 //! takes a built-in style (`styles`), `@import "other.css"` a file. Every
@@ -287,7 +288,7 @@ impl Reader {
     }
 
     fn block(&mut self, sheet: &Sheet, head: &str, body: &str, line: usize, at: &str) {
-        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | "pre" | "li::marker" | ".title-page" | ".section-page" | ".note") || BOXES.contains(s);
+        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | "pre" | "li::marker" | ".title-page" | ".section-page" | ".note" | ".index") || BOXES.contains(s);
         let selectors: Vec<&str> = split_outside(head, &[',']);
         for s in selectors.iter().filter(|s| !known(s)) {
             self.warnings.push(format!("{at}: '{s}' means nothing in the PDF (for the web alone: @media screen {{ … }})"));
@@ -792,6 +793,15 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                 }
                 _ => v == "auto",
             },
+            ("body", "columns" | "column-count") => columns(v).map(|n| st.columns = n).is_some(),
+            (".index", "columns" | "column-count") => columns(v).map(|n| st.index_columns = n).is_some(),
+            ("body", "column-gap") => match v {
+                "normal" => {
+                    st.column_gap = None;
+                    true
+                }
+                _ => length(v, em).filter(|l| *l >= 0).map(|l| st.column_gap = Some(l)).is_some(),
+            },
             ("p", "text-indent") => length(v, em).map(|l| st.para_indent = l).is_some(),
             // the space between two paragraphs is the larger of both margins
             ("p", "margin") => sides(v)
@@ -844,6 +854,10 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                         }
                         _ => false,
                     },
+                    "column-span" => {
+                        h.spans = v == "all";
+                        matches!(v, "all" | "none")
+                    }
                     "border-bottom" => {
                         h.rule = !matches!(v, "none" | "0");
                         true
@@ -947,6 +961,14 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     st.code_font = face_name(&code.0, code.1);
     st.note_font = face_name(&note.0, note.1);
     Ok(Setup { style: st, line_height, lang: language.into(), citations, warnings })
+}
+
+/// how many columns: `2`, or `auto` for one
+fn columns(v: &str) -> Option<i32> {
+    match v {
+        "auto" => Some(1),
+        _ => v.parse().ok().filter(|n| (1..=6).contains(n)),
+    }
 }
 
 /// a color, `none`, or a `linear-gradient` whose colors meet at hard edges
@@ -1202,6 +1224,11 @@ pub fn write(s: &Setup) -> String {
         if h.new_page {
             o.push_str("  break-before: page;\n");
         }
+        if h.spans {
+            o.push_str("  column-span: all;\n");
+        } else if i == 0 {
+            o.push_str("  column-span: none;\n");
+        }
         if let Some(c) = h.color {
             let _ = writeln!(o, "  color: {};", show_color(c));
         }
@@ -1260,6 +1287,12 @@ pub fn write(s: &Setup) -> String {
         }
         o.push_str(" }\n}\n\n");
     }
+    if st.columns > 1 {
+        let _ = writeln!(o, "body {{ columns: {}; column-gap: {}; }}\n", st.columns, st.column_gap.map_or_else(|| "normal".into(), show_len));
+    } else if let Some(g) = st.column_gap {
+        let _ = writeln!(o, "body {{ column-gap: {}; }}\n", show_len(g));
+    }
+    let _ = writeln!(o, ".index {{ columns: {}; }}\n", st.index_columns);
     let _ = writeln!(o, "/* notes in the margin */\n.note {{\n{}  font-size: {};\n}}\n", face(split_face(&st.note_font)), show_pt(st.size + st.note_size));
     let _ = writeln!(o, "@media print {{\n  .note {{\n    width: {};\n    margin: 0 {};\n  }}\n}}", show_len(st.note_width), show_pt(st.note_gutter));
     o
@@ -1282,6 +1315,19 @@ mod tests {
             assert!(back.warnings.is_empty(), "{:?}", back.warnings);
             assert_eq!(format!("{:#?}", back.style), format!("{:#?}", want.style), "{}", s.name);
         }
+    }
+
+    #[test]
+    fn columns() {
+        let s = one("body { columns: 2; column-gap: 1cm }\nh1 { column-span: none } h2 { column-span: all }\n.index { columns: 3 }");
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        let st = &s.style;
+        assert_eq!((st.columns, st.index_columns, st.headings[0].spans, st.headings[1].spans), (2, 3, false, true));
+        assert!((st.column_gap() - 28_346).abs() < 2, "{}", st.column_gap());
+        let back = one(&write(&s)).style;
+        assert_eq!((back.columns, back.index_columns, back.headings[0].spans, back.headings[1].spans), (2, 3, false, true));
+        assert!((back.column_gap() - st.column_gap()).abs() < 100);
+        assert_eq!(one("body { columns: 0 }").warnings.len(), 1);
     }
 
     #[test]

@@ -209,13 +209,40 @@ A line that starts with `//` is a command to the typesetter:
 | `//pagebreak` | starts a new page |
 | `//space N` | N lines of extra space (default 1); a negative N moves the text up |
 | `//keep N` | starts a new page unless N more lines fit on this one |
+| `//columns N` | sets what follows in N columns (default 2), see [Columns](#columns) |
 | `//toc` | a table of contents, see [Contents and page numbers](#contents-and-page-numbers) |
 | `//index` | the index of marked terms, see [Index](#index) |
 | `//bibliography` | the list of works cited, see [Citations and bibliography](#citations-and-bibliography) |
 
-Any other command is left out, with a warning. HTML leaves all but the last three out, and
+Any other command is left out, with a warning. HTML leaves the first three out, and
 `mato fmt` keeps them. The names of versions before 0.3 (`.NEWPAGE`,
 `.SP`, `.ne` …) still work.
+
+### Columns
+
+```
+//columns 2
+
+Text in two columns …
+
+//columns 1
+```
+
+`//columns N` sets the text after it in up to six columns, until the next such line
+or the end. They end level, and the text after `//columns 1` goes on below them.
+
+- A `#` heading stands across all columns, the text after it is in columns again.
+  Smaller headings stand in their column.
+- Tables, pictures and code are made as wide as a column. Put one that needs the whole
+  width behind a `//columns 1`.
+- A footnote stands below its own column. Notes in the margin go to the outer margin, those of the
+  left column to the left, whichever sign they are written with.
+- `//pagebreak` ends the page, not the column.
+
+Below some thirty letters a line, justified text gets gaps, and mato says so. Smaller type or
+`text-align: left` helps. A whole text in columns is a matter of the
+[style sheet](style.md#columns). On a web page they are columns as well, and a single one on
+a phone.
 
 ### Contents and page numbers
 
@@ -315,7 +342,8 @@ term can have emphasis. A mark that shows a word does not start within another:
 A page is listed once, and three or more in a row as 5–7. Every number is a link.
 A blank line separates the letters. Case is no difference, so a term at the
 start of a sentence is the same as elsewhere, and the index shows it in lower
-case if it is so anywhere. The index has no heading of its own, and there is one in a document;
+case if it is so anywhere. The index has two columns, or as many as the
+[style sheet](style.md#columns) says. It has no heading of its own, and there is one in a document;
 without it, the marks are only their text, and `mato lint` says so.
 
 A web page has no page numbers: the index names the sections the term is in.
