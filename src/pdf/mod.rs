@@ -358,12 +358,12 @@ impl Writer<'_> {
         for (_, w) in &codes {
             len = len.add(FixPoint::from(w * size, 1_000_000));
         }
-        t.add_glyphs(&codes.concat_bytes(), len);
+        t.add_glyphs(&codes, len);
     }
 
     /// a single glyph; the next one has its own position
     fn glyph(&mut self, g: &PGlyph) {
-        let (code, _) = self.code(g);
+        let code = self.code(g);
         self.text().add_without_move(&code);
     }
 
@@ -639,16 +639,6 @@ impl Writer<'_> {
         }
         doc.info_obj = Some(doc.add_raw(dict.into_bytes(), None));
         doc.add_pdfa(&plain);
-    }
-}
-
-trait ConcatBytes {
-    fn concat_bytes(&self) -> Vec<u8>;
-}
-
-impl ConcatBytes for Vec<(Vec<u8>, u64)> {
-    fn concat_bytes(&self) -> Vec<u8> {
-        self.iter().flat_map(|(b, _)| b).copied().collect()
     }
 }
 

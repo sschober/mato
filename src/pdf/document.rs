@@ -91,12 +91,28 @@ impl Graphics {
     }
 }
 
-/// a page's text: a buffer of content stream lines, keeping the text
-/// position itself
+/// a glyph: its bytes in the string, its width (thousandths of an em)
+pub type Code = (Vec<u8>, u64);
+
+/// what a page's text consists of
+enum Op {
+    /// a font's number on the page and the size, in points
+    Font(usize, FixPoint),
+    /// go to x, y with the glyphs scaled horizontally
+    At(f64, FixPoint, FixPoint),
+    /// go there by this operator (turned text)
+    Turned(Vec<u8>),
+    /// glyphs, each with what follows it as a number in `TJ`
+    Show(Vec<(Code, i64)>),
+    /// any other operator, which leaves the position alone
+    Raw(Vec<u8>),
+}
+
+/// a page's text, keeping the text position itself
 #[derive(Default)]
 pub struct Text {
-    cur_line: Vec<u8>,
-    lines: Vec<Vec<u8>>,
+    cur_line: Vec<Code>,
+    ops: Vec<Op>,
     /// x
     pub e: FixPoint,
     /// y, from the bottom of the page
@@ -125,34 +141,28 @@ impl Text {
     /// `Tf`: `size_mpt` in thousandths of a point
     pub fn select_font(&mut self, page_font: usize, size_mpt: u64, unit: u64) {
         self.new_line();
-        self.lines.push(format!("/F{page_font} {} Tf", FixPoint::from(size_mpt, unit)).into_bytes());
+        self.ops.push(Op::Font(page_font, FixPoint::from(size_mpt, unit)));
     }
 
-    /// `Tm` at the current position, unless the last line is that already
+    /// the text goes on at the current position
     pub fn flush_pos(&mut self) {
-        let tm = match self.rot {
-            None if self.hscale != 1.0 && self.hscale != 0.0 => format!("{:.5} 0 0 1 {} {} Tm", self.hscale, self.e, self.f),
-            None => format!("1 0 0 1 {} {} Tm", self.e, self.f),
+        self.ops.push(match self.rot {
+            None if self.hscale != 0.0 => Op::At(self.hscale, self.e, self.f),
+            None => Op::At(1.0, self.e, self.f),
             Some((c, s, x0, y0)) => {
                 let (dx, dy) = (self.e.as_f64() - x0.as_f64(), self.f.as_f64() - y0.as_f64());
                 let (x, y) = (x0.as_f64() + c * dx - s * dy, y0.as_f64() + s * dx + c * dy);
-                format!("{c:.6} {s:.6} {:.6} {c:.6} {x:.3} {y:.3} Tm", -s)
+                Op::Turned(format!("{c:.6} {s:.6} {:.6} {c:.6} {x:.3} {y:.3} Tm", -s).into_bytes())
             }
-        }
-        .into_bytes();
-        if self.lines.last() != Some(&tm) {
-            self.lines.push(tm);
-        }
+        });
     }
 
     pub fn set_fill_black(&mut self) {
-        self.new_line();
-        self.lines.push(b"0.0 g".to_vec());
+        self.raw_op("0.0 g");
     }
 
     pub fn set_fill_color(&mut self, c: Rgb) {
-        self.new_line();
-        self.lines.push(format!("{c} rg").into_bytes());
+        self.raw_op(&format!("{c} rg"));
     }
 
     pub fn set_e(&mut self, h: FixPoint) {
@@ -167,62 +177,159 @@ impl Text {
         self.flush_pos();
     }
 
-    /// glyphs as they go into the string (a CID font's two bytes each),
-    /// moving on by `len`
-    pub fn add_glyphs(&mut self, s: &[u8], len: FixPoint) {
+    /// glyphs, moving on by `len`
+    pub fn add_glyphs(&mut self, s: &[Code], len: FixPoint) {
         self.cur_line.extend_from_slice(s);
         self.e = self.e.add(len);
     }
 
-    /// glyphs (their bytes in the string, their widths in thousandths of
-    /// an em) with `tracking` (thousandths of a point) after every one, as
-    /// a `TJ` array
-    pub fn add_glyphs_tracked(&mut self, s: &[(Vec<u8>, u64)], size_mpt: u64, tracking: i64) {
+    /// glyphs with `tracking` (thousandths of a point) after every one
+    pub fn add_glyphs_tracked(&mut self, s: &[Code], size_mpt: u64, tracking: i64) {
         self.new_line();
         // a number n in TJ moves by -n/1000 of the type size
         let kern = (-tracking * 1000).checked_div(size_mpt as i64).unwrap_or(0);
-        let mut buf = vec![b'['];
-        for (c, w) in s {
-            buf.push(b'(');
-            append_escaped(&mut buf, c);
-            buf.extend_from_slice(format!(") {kern} ").as_bytes());
+        for (_, w) in s {
             self.e = self.e.add(FixPoint::from(w * size_mpt, 1_000_000));
             let t = FixPoint::from(tracking.unsigned_abs(), 1000);
             self.e = if tracking < 0 { self.e.sub(t) } else { self.e.add(t) };
         }
-        buf.extend_from_slice(b"] TJ");
-        self.lines.push(buf);
+        self.ops.push(Op::Show(s.iter().map(|g| (g.clone(), kern)).collect()));
     }
 
-    /// a glyph that does not move the position
-    pub fn add_without_move(&mut self, s: &[u8]) {
-        self.cur_line.extend_from_slice(s);
+    /// a glyph after which the text goes on at a position of its own
+    pub fn add_without_move(&mut self, s: &Code) {
+        self.cur_line.push(s.clone());
     }
 
     /// an operator on a line of its own (`BDC`, `EMC`)
     pub fn raw_op(&mut self, op: &str) {
         self.new_line();
-        self.lines.push(op.as_bytes().to_vec());
+        self.ops.push(Op::Raw(op.as_bytes().to_vec()));
     }
 
-    /// the pending text as a `Tj`
+    /// ends the pending glyphs
     pub fn new_line(&mut self) {
         if !self.cur_line.is_empty() {
-            let mut buf = vec![b'('];
-            append_escaped(&mut buf, &self.cur_line);
-            buf.extend_from_slice(b") Tj");
-            self.lines.push(buf);
-            self.cur_line.clear();
+            let glyphs = std::mem::take(&mut self.cur_line);
+            self.ops.push(Op::Show(glyphs.into_iter().map(|g| (g, 0)).collect()));
         }
     }
 
+    /// The operators. On a line the text goes on from where the last glyph
+    /// ended, by a number in a `TJ` array, as short as it gets; the
+    /// position is kept as a reader has it, so rounding does not add up.
     fn write(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(b"BT\n");
-        for l in &self.lines {
-            out.extend_from_slice(l);
-            out.push(b'\n');
+        // what a reader has: the font, and scale, y and x, unless unknown
+        let mut font = None;
+        let mut pen: Option<(f64, FixPoint, f64)> = None;
+        // what the next glyphs want
+        let (mut want_font, mut want_at) = (None, None);
+        let mut turned = None;
+        let mut array = Array::default();
+        for op in &self.ops {
+            match op {
+                Op::Font(n, size) => want_font = Some((*n, *size)),
+                Op::At(scale, x, y) => (want_at, turned) = (Some((*scale, *x, *y)), None),
+                Op::Turned(tm) => (want_at, turned) = (None, Some(tm)),
+                Op::Raw(o) => {
+                    array.end(out);
+                    out.extend_from_slice(o);
+                    out.push(b'\n');
+                }
+                Op::Show(glyphs) => {
+                    if want_font != font {
+                        array.end(out);
+                        if let Some((n, size)) = want_font {
+                            out.extend_from_slice(format!("/F{n} {} Tf\n", short(size)).as_bytes());
+                        }
+                        font = want_font;
+                    }
+                    let size = font.map_or(0.0, |(_, s)| s.as_f64());
+                    if let Some(tm) = turned.take() {
+                        array.end(out);
+                        out.extend_from_slice(tm);
+                        out.push(b'\n');
+                        pen = None;
+                    } else if let Some((scale, x, y)) = want_at.take() {
+                        // (as it is written)
+                        let scale = (scale * 100_000.0).round() / 100_000.0;
+                        match &mut pen {
+                            Some((s, at, from)) if *s == scale && *at == y && size > 0.0 => {
+                                let n = -((x.as_f64() - *from) / (size * scale) * 1000.0).round();
+                                array.kern(n as i64);
+                                *from -= n / 1000.0 * size * scale;
+                            }
+                            _ => {
+                                array.end(out);
+                                out.extend_from_slice(format!("{scale} 0 0 1 {} {} Tm\n", short(x), short(y)).as_bytes());
+                                pen = Some((scale, y, x.as_f64()));
+                            }
+                        }
+                    }
+                    for ((bytes, width), kern) in glyphs {
+                        array.glyph(bytes);
+                        array.kern(*kern);
+                        if let Some((scale, _, x)) = &mut pen {
+                            *x += (*width as f64 - *kern as f64) / 1000.0 * size * *scale;
+                        }
+                    }
+                }
+            }
         }
+        array.end(out);
         out.extend_from_slice(b"ET\n");
+    }
+}
+
+/// without the zeros at its end
+fn short(v: FixPoint) -> String {
+    let s = v.to_string();
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// a `TJ` array being written
+#[derive(Default)]
+struct Array {
+    buf: Vec<u8>,
+    in_string: bool,
+    /// the numbers since the last glyph, added up
+    kern: i64,
+}
+
+impl Array {
+    fn kern(&mut self, n: i64) {
+        self.kern += n;
+    }
+
+    fn glyph(&mut self, bytes: &[u8]) {
+        if self.kern != 0 {
+            if self.in_string {
+                self.buf.push(b')');
+            }
+            self.buf.extend_from_slice(self.kern.to_string().as_bytes());
+            (self.kern, self.in_string) = (0, false);
+        }
+        if !self.in_string {
+            self.buf.push(b'(');
+            self.in_string = true;
+        }
+        append_escaped(&mut self.buf, bytes);
+    }
+
+    fn end(&mut self, out: &mut Vec<u8>) {
+        if self.in_string {
+            self.buf.push(b')');
+        }
+        if self.kern != 0 {
+            self.buf.extend_from_slice(self.kern.to_string().as_bytes());
+        }
+        if !self.buf.is_empty() {
+            out.push(b'[');
+            out.append(&mut self.buf);
+            out.extend_from_slice(b"]TJ\n");
+        }
+        (self.kern, self.in_string) = (0, false);
     }
 }
 
@@ -634,7 +741,7 @@ mod tests {
     fn xref_offsets_point_at_their_objects() {
         let mut d = Document::default();
         let p = d.add_page(612, 792);
-        d.pages[p].text.add_without_move(b"a (b");
+        d.pages[p].text.add_without_move(&(b"a (b".to_vec(), 500));
         let out = d.write();
         let x = memchr::memmem::find(&out, b"xref\n").unwrap();
         let table = std::str::from_utf8(&out[x..]).unwrap();
@@ -644,15 +751,40 @@ mod tests {
         }
     }
 
+    fn written(t: &Text) -> Vec<u8> {
+        let mut out = Vec::new();
+        t.write(&mut out);
+        out
+    }
+
     #[test]
     fn escapes_parentheses() {
         let mut t = Text::default();
-        t.add_without_move(b"a (b c\\ d");
+        t.add_without_move(&(b"a (b c\\ d".to_vec(), 500));
         t.new_line();
-        assert_eq!(t.lines[0], b"(a \\(b c\\\\ d) Tj");
+        assert_eq!(written(&t), b"BT\n[(a \\(b c\\\\ d)]TJ\nET\n");
         // a CID font's glyphs 13 and 10: escapes, not ends of line
-        t.add_without_move(&[0, 13, 0, 10]);
+        let mut t = Text::default();
+        t.add_without_move(&(vec![0, 13], 500));
+        t.add_without_move(&(vec![0, 10], 500));
         t.new_line();
-        assert_eq!(t.lines[1], b"(\0\\r\0\\n) Tj");
+        assert_eq!(written(&t), b"BT\n[(\0\\r\0\\n)]TJ\nET\n");
+    }
+
+    #[test]
+    fn a_line_goes_on_without_a_position() {
+        let mut t = Text::default();
+        let at = |n| FixPoint::from(n, 1000);
+        t.select_font(0, 10_000, 1000);
+        t.set_f(at(700_000));
+        // half an em each: the second where the first ends, the third a
+        // point further, the fourth on another line
+        for (x, y, c) in [(50_000, 700_000, b"a"), (55_000, 700_000, b"b"), (61_000, 700_000, b"c"), (50_000, 680_000, b"d")] {
+            t.set_f(at(y));
+            t.set_e(at(x));
+            t.add_without_move(&(c.to_vec(), 500));
+        }
+        t.new_line();
+        assert_eq!(String::from_utf8(written(&t)).unwrap(), "BT\n/F0 10 Tf\n1 0 0 1 50 700 Tm\n[(ab)-100(c)]TJ\n1 0 0 1 50 680 Tm\n[(d)]TJ\nET\n");
     }
 }
