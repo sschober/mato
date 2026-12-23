@@ -141,7 +141,7 @@ impl Renderer {
     fn tree(&mut self, tree: Tree) -> String {
         let exact = self.font != "\\fR" || self.in_name;
         match tree {
-            Tree::Document(t) | Tree::Source(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) | Tree::Strike(t) | Tree::DocRef(_, t) => {
+            Tree::Document(t) | Tree::Source(t, _) | Tree::Titled(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) | Tree::Strike(t) | Tree::DocRef(_, t) => {
                 self.tree(*t)
             }
             chain @ Tree::Cat(..) => chain.into_cat_parts().into_iter().map(|t| self.tree(t)).collect(),
@@ -335,7 +335,7 @@ fn text_of(t: Tree) -> String {
         Tree::EmDash => "\u{2014}".into(),
         Tree::EnDash => "\u{2013}".into(),
         Tree::Quote(t) => format!("\u{201c}{}\u{201d}", text_of(*t)),
-        Tree::Bold(t) | Tree::Italic(t) | Tree::BoldItalic(t) | Tree::SmallCaps(t) | Tree::InlineCode(t) | Tree::Source(t, _) => text_of(*t),
+        Tree::Bold(t) | Tree::Italic(t) | Tree::BoldItalic(t) | Tree::SmallCaps(t) | Tree::InlineCode(t) | Tree::Source(t, _) | Tree::Titled(t, _) => text_of(*t),
         _ => String::new(),
     }
 }

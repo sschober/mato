@@ -528,51 +528,66 @@ impl Parser<'_> {
     }
 
     fn parse_link(&mut self) -> Tree {
-        if !self.link_text_closes() {
+        let start = self.current_position;
+        let Some(close) = self.bracket_end() else {
             self.warn("'[' without closing ']', taken as text");
             self.advance();
             return lit("[");
+        };
+        let text = self.text.get(start + 1..close).unwrap_or("");
+        let nested = text.contains('[');
+        let target = match self.input.get(close + 1) {
+            Some(b'(') => blocks::target(self.text.get(close + 2..self.input_len).unwrap_or("")),
+            _ => None,
+        };
+        if nested && (target.is_none() || self.holds_link(text)) {
+            // text, and what is in it is read as if it were not there
+            self.advance();
+            return lit("[");
         }
-        let start = self.current_position;
-        self.consume(b'[');
-        let outer = std::mem::replace(&mut self.in_link, true);
-        let link_text = self.parse_format_until(b"]");
-        self.in_link = outer;
+        let link_text = if nested {
+            let t = self.sub(text, blocks::Part::LinkText, self.current_line, self.current_col + 1, 0);
+            while self.current_position < close {
+                self.advance();
+            }
+            t
+        } else {
+            self.consume(b'[');
+            let outer = std::mem::replace(&mut self.in_link, true);
+            let t = self.parse_format_until(b"]");
+            self.in_link = outer;
+            t
+        };
         self.consume(b']');
-        if self.current_char == b'(' && !self.guard_quoted(1, b')', "link target '('") {
+        if self.current_char != b'(' {
             return lit("[").cat(link_text).cat(lit("]"));
         }
-        if self.current_char == b'(' {
+        if self.peek(1, b'#') && self.balanced_close(1).is_some() {
+            // internal link
             self.consume(b'(');
-            if self.current_char == b'#' {
-                // internal link
-                self.consume(b'#');
-                let target = self.parse_string_until(b")");
-                self.consume(b')');
-                Tree::DocRef(target, Box::new(link_text))
-            } else {
-                // hyper link
-                // a URL may hold balanced parentheses (Foo_(bar))
-                let end = self.balanced_close(0).unwrap_or(self.current_position);
-                let url = String::from_utf8_lossy(&self.input[self.current_position..end]).into_owned();
-                while self.current_position < end {
-                    self.advance();
-                }
-                self.consume(b')');
-                // (the title is for a web page's readers)
-                let address = blocks::destination(&url).0;
-                if address != url {
-                    let raw = String::from_utf8_lossy(&self.input[start..self.current_position.min(self.input_len)]).into_owned();
-                    return Tree::Source(Box::new(hyperref(link_text, blocks::address(&address))), raw);
-                }
-                let exp_url = lit(&url);
-                // the space after a link stays in the text (HTML and the PDF
-                // need it)
-                hyperref(link_text, exp_url)
-            }
-        } else {
-            lit("[").cat(link_text).cat(lit("]"))
+            self.consume(b'#');
+            let target = self.parse_string_until(b")");
+            self.consume(b')');
+            return Tree::DocRef(target, Box::new(link_text));
         }
+        // an address with spaces is not one to CommonMark, but it is meant
+        let (target, end) = match target {
+            Some((t, n)) => (t, close + 2 + n),
+            None if self.peek(1, b'<') || !self.guard_quoted(1, b')', "link target '('") => return lit("[").cat(link_text).cat(lit("]")),
+            None => {
+                let end = self.balanced_close(1).unwrap_or(self.input_len);
+                let url = blocks::destination(self.text.get(close + 2..end).unwrap_or("")).0;
+                (blocks::Target { url, title: None }, end)
+            }
+        };
+        let plain = self.text.get(close + 2..end) == Some(&target.url) && !nested;
+        while self.current_position < end {
+            self.advance();
+        }
+        self.consume(b')');
+        // the space after a link stays in the text (HTML and the PDF need it)
+        let link = hyperref(link_text, target.tree());
+        if plain { link } else { self.written(link, start) }
     }
 
     fn parse_raw_until(&mut self, break_chars: &[u8]) -> &[u8] {
@@ -815,16 +830,26 @@ impl Parser<'_> {
         end
     }
 
-    /// is the `]` of the `[` here in this paragraph, and not in code?
-    fn link_text_closes(&mut self) -> bool {
+    /// the `]` of the `[` here, in this paragraph, not in code and with the
+    /// brackets between them in pairs
+    fn bracket_end(&mut self) -> Option<usize> {
         // (no further than a link's text is long)
         const LONGEST: usize = 4000;
         let mut i = self.current_position + 1;
         let end = self.ahead.para_end(i, self.input_len);
         let most = end.min(i + LONGEST);
+        let mut depth = 0;
         while i < most {
             match self.input[i] {
-                b']' => return true,
+                b']' if depth == 0 => return Some(i),
+                b']' => {
+                    depth -= 1;
+                    i += 1;
+                }
+                b'[' => {
+                    depth += 1;
+                    i += 1;
+                }
                 b'\\' => i += 2,
                 b'`' => {
                     let n = self.input[i..].iter().take_while(|c| **c == b'`').count();
@@ -833,7 +858,27 @@ impl Parser<'_> {
                 _ => i += 1,
             }
         }
-        most < end && self.closes_from(1, b']')
+        if most < end && depth == 0 { memchr::memchr(b']', &self.input[most..end]).map(|n| most + n) } else { None }
+    }
+
+    /// does this text of a link hold one itself? Then only the inner is one.
+    fn holds_link(&self, text: &str) -> bool {
+        // (an image is none)
+        let mut images = 0;
+        let b = text.as_bytes();
+        for i in 0..b.len() {
+            match b[i] {
+                b'[' if i > 0 && b[i - 1] == b'!' => images += 1,
+                b']' if matches!(b.get(i + 1), Some(b'(' | b'[')) => {
+                    if images == 0 {
+                        return true;
+                    }
+                    images -= 1;
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     fn parse_image_size(&mut self) -> Tree {

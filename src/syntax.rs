@@ -48,6 +48,8 @@ pub enum Tree {
     LeftSidenote(Box<Tree>),
     // web-link
     HyperRef(Box<Tree>, Box<Tree>),
+    /// the address of a link that has a title, `[text](address "title")`
+    Titled(Box<Tree>, String),
     // document internal link
     DocRef(String, Box<Tree>),
     // this enables composition, forming the tree
@@ -251,7 +253,7 @@ impl Tree {
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
             | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
-            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => vec![b],
+            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Titled(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => vec![b],
             Tree::Index(e) => e.iter_mut().map(|e| &mut e.text).collect(),
             Tree::Bibliography(r) => r.iter_mut().map(|r| &mut r.text).collect(),
             Tree::Toc(e) => e.iter_mut().map(|e| &mut e.text).collect(),
@@ -322,6 +324,7 @@ impl Tree {
                 | Tree::BlockQuote(b)
                 | Tree::Strike(b)
                 | Tree::Source(b, _)
+                | Tree::Titled(b, _)
                 | Tree::Cite(b, _)
                 | Tree::MetaDataBlock(b) => stack.push(*b),
                 Tree::Bibliography(r) => stack.extend(r.into_iter().map(|r| r.text)),
@@ -466,7 +469,7 @@ impl fmt::Display for Tree {
             Tree::EmDash => write!(f, "{} [label=\"---\"]", address_of(self)),
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
-            Tree::Source(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) => t.fmt(f),
+            Tree::Source(t, _) | Tree::Titled(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) => t.fmt(f),
             Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }

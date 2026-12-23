@@ -13,7 +13,7 @@ use std::collections::HashMap;
 /// `[name]: url` and `[^name]: text` lines, by name
 #[derive(Debug, Default)]
 pub(super) struct Defs {
-    links: HashMap<String, String>,
+    links: HashMap<String, Target>,
     /// the text and its line
     notes: HashMap<String, (String, usize)>,
 }
@@ -21,6 +21,8 @@ pub(super) struct Defs {
 struct Def {
     name: String,
     text: String,
+    /// where a link goes
+    target: Target,
     note: bool,
     /// bytes, without the last line end
     len: usize,
@@ -28,30 +30,151 @@ struct Def {
 
 /// names are compared without regard to case and spacing
 fn key(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().replace('ß', "ss")
+}
+
+/// a link's address and title
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Target {
+    pub url: String,
+    pub title: Option<String>,
+}
+
+impl Target {
+    pub(super) fn tree(&self) -> Tree {
+        match &self.title {
+            Some(t) => Tree::Titled(Box::new(address(&self.url)), t.clone()),
+            None => address(&self.url),
+        }
+    }
+}
+
+/// as far as one is read
+const LONGEST: usize = 4000;
+
+/// spaces and at most one line end
+fn gap(s: &str) -> usize {
+    let mut lines = 0;
+    s.bytes().take_while(|c| { lines += (*c == b'\n') as u8; *c == b'\n' && lines < 2 || matches!(c, b' ' | b'\t') }).count()
+}
+
+/// the address at the start of `s`, `<with spaces>` or up to the first one:
+/// its text and its length
+fn address_at(s: &str) -> Option<(&str, usize)> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if b.first() == Some(&b'<') {
+        i = 1;
+        while i < b.len().min(LONGEST) {
+            match b[i] {
+                b'>' => return Some((&s[1..i], i + 1)),
+                b'<' | b'\n' => return None,
+                b'\\' => i += 2,
+                _ => i += 1,
+            }
+        }
+        return None;
+    }
+    let mut open = 0;
+    while i < b.len() {
+        match b[i] {
+            _ if i > LONGEST => return None,
+            b'\\' if b.get(i + 1).is_some_and(u8::is_ascii_punctuation) => i += 1,
+            c if c.is_ascii_whitespace() || c.is_ascii_control() => break,
+            b'(' => open += 1,
+            b')' if open == 0 => break,
+            b')' => open -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    (open == 0).then(|| (&s[..i], i))
+}
+
+/// the title at the start of `s`, in `""`, `''` or `()`
+fn title_at(s: &str) -> Option<(&str, usize)> {
+    let b = s.as_bytes();
+    let (open, close) = match b.first()? {
+        b'(' => (b'(', b')'),
+        c @ (b'"' | b'\'') => (*c, *c),
+        _ => return None,
+    };
+    let mut i = 1;
+    while i < b.len().min(LONGEST) {
+        match b[i] {
+            c if c == close => return Some((&s[1..i], i + 1)),
+            c if c == open => return None,
+            b'\n' if b.get(i + 1) == Some(&b'\n') => return None,
+            b'\\' => i += 2,
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// what follows the `(` of a link, by the rules of CommonMark: where it
+/// goes, and where its `)` is
+pub(super) fn target(s: &str) -> Option<(Target, usize)> {
+    let mut i = gap(s);
+    let (url, n) = address_at(&s[i..])?;
+    i += n;
+    let space = gap(&s[i..]);
+    let mut title = None;
+    if let Some((t, n)) = title_at(&s[i + space..]).filter(|_| space > 0) {
+        title = Some(unescaped(t));
+        i += space + n;
+    }
+    i += gap(&s[i..]);
+    s[i..].starts_with(')').then(|| (Target { url: unescaped(url), title }, i))
 }
 
 /// the definition `s` starts with
 fn definition(s: &str) -> Option<Def> {
-    let first = s.split('\n').next()?;
-    let inner = first.strip_prefix('[')?;
-    let (name, rest) = inner.split_once("]:")?;
+    let inner = s.strip_prefix('[')?;
+    // the name, on one line or two
+    let mut n = 0;
+    let b = inner.as_bytes();
+    while *b.get(n)? != b']' {
+        match b[n] {
+            b'[' => return None,
+            b'\n' if b.get(n + 1) == Some(&b'\n') => return None,
+            _ if n > 1000 => return None,
+            b'\\' => n += 2,
+            _ => n += 1,
+        }
+    }
+    let name = &inner[..n];
+    let rest = inner[n..].strip_prefix("]:")?;
     let (note, label) = match name.strip_prefix('^') {
         Some(n) => (true, n),
         None => (false, name),
     };
-    if label.trim().is_empty() || label.contains(['[', ']']) {
+    if label.trim().is_empty() || note && label.contains('\n') {
         return None;
     }
     if !note {
-        let rest = rest.trim();
-        let (url, _) = destination(rest);
-        // `[name]: some words` is text
-        if url.is_empty() || url.contains(char::is_whitespace) && !rest.starts_with('<') {
+        let start = s.len() - rest.len();
+        let ends = |i: usize| s[i..].split('\n').next().unwrap_or("").trim().is_empty();
+        let line_end = |i: usize| i + s[i..].find('\n').unwrap_or(s.len() - i);
+        let mut i = start + gap(rest);
+        let angle = s[i..].starts_with('<');
+        let (url, n) = address_at(&s[i..])?;
+        if url.is_empty() && !angle {
             return None;
         }
-        return Some(Def { name: key(label), text: url, note, len: first.len() });
+        i += n;
+        let space = gap(&s[i..]);
+        let title = title_at(&s[i + space..]).filter(|(_, n)| space > 0 && ends(i + space + n));
+        let (title, len) = match title {
+            Some((t, n)) => (Some(unescaped(t)), line_end(i + space + n)),
+            // `[name]: some words` is text
+            None if ends(i) => (None, line_end(i)),
+            None => return None,
+        };
+        return Some(Def { name: key(label), text: String::new(), target: Target { url: unescaped(url), title }, note, len });
     }
+    let first = s.split('\n').next()?;
+    let rest = rest.split('\n').next()?;
     // a note goes on to the next blank line or definition
     let mut text = rest.trim().to_string();
     let mut len = first.len();
@@ -63,7 +186,7 @@ fn definition(s: &str) -> Option<Def> {
         text.push_str(line.trim());
         len += 1 + line.len();
     }
-    Some(Def { name: key(label), text, note, len })
+    Some(Def { name: key(label), text, target: Target::default(), note, len })
 }
 
 /// a line that opens a code block: its mark, and how many of them
@@ -106,15 +229,32 @@ pub(super) fn destination(s: &str) -> (String, bool) {
             (url, title.is_some())
         }
     };
-    let mut out = String::with_capacity(url.len());
-    let mut it = url.chars().peekable();
-    while let Some(c) = it.next() {
-        match it.peek() {
-            Some(n) if c == '\\' && n.is_ascii_punctuation() => out.extend(it.next()),
-            _ => out.push(c),
+    (unescaped(url), title)
+}
+
+/// without backslashes before signs, and with the characters that `&name;` means
+fn unescaped(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(['\\', '&']) {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let next = rest[1..].chars().next();
+        if rest.starts_with('&') {
+            if let Some((c, n)) = entity(rest) {
+                out.push_str(&c);
+                rest = &rest[n..];
+                continue;
+            }
+        } else if next.is_some_and(|c| c.is_ascii_punctuation()) {
+            out.extend(next);
+            rest = &rest[2..];
+            continue;
         }
+        out.push_str(&rest[..1]);
+        rest = &rest[1..];
     }
-    (out, title)
+    out + rest
 }
 
 /// `url "title"` in its parts
@@ -138,17 +278,16 @@ impl Defs {
         let mut open: Option<(u8, usize)> = None;
         let mut at = 0;
         for (n, line) in input.split('\n').enumerate() {
-            let start = at;
             at += line.len() + 1;
             match (open, fence(line)) {
                 (Some(f), _) if closes_fence(line, f) => open = None,
                 (None, Some(f)) => open = Some(f),
-                (None, None) if line.starts_with('[') => {
-                    let Some(d) = definition(&input[start..]) else { continue };
+                (None, None) if line.trim_start_matches(' ').starts_with('[') && line.contains('[') && !line.starts_with("    ") => {
+                    let Some(d) = definition(&input[at - 1 - line.trim_start_matches(' ').len()..]) else { continue };
                     if d.note {
                         defs.notes.entry(d.name).or_insert((d.text, n + 1));
                     } else {
-                        defs.links.entry(d.name).or_insert(d.text);
+                        defs.links.entry(d.name).or_insert(d.target);
                     }
                 }
                 _ => {}
@@ -244,7 +383,8 @@ pub(crate) fn is_quote(line: &str) -> bool {
 /// the `===` or `---` below a heading: its level
 pub(crate) fn underline(line: &str) -> Option<u8> {
     let l = line.trim_end();
-    if l.len() < 3 {
+    let l = l.strip_prefix(&"   "[..l.bytes().take(3).take_while(|c| *c == b' ').count()]).unwrap_or(l);
+    if l.is_empty() {
         return None;
     }
     if l.bytes().all(|c| c == b'=') {
@@ -303,29 +443,27 @@ pub(crate) fn starts_table(line: &str, next: &str) -> bool {
     line.contains('|') && delimiter(next).is_some_and(|d| d.len() == cells(line).len())
 }
 
-/// the character of `&name;`
-fn entity(name: &str) -> Option<char> {
-    if let Some(n) = name.strip_prefix('#') {
-        let code = match n.strip_prefix(['x', 'X']) {
-            Some(h) => u32::from_str_radix(h, 16).ok()?,
-            None => n.parse().ok()?,
-        };
-        return char::from_u32(code).filter(|c| !c.is_control());
-    }
-    const NAMES: &[(&str, char)] = &[
-        ("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"'), ("apos", '\''), ("nbsp", '\u{a0}'), ("shy", '\u{ad}'),
-        ("copy", '©'), ("reg", '®'), ("trade", '™'), ("hellip", '…'), ("mdash", '—'), ("ndash", '–'), ("laquo", '«'),
-        ("raquo", '»'), ("lsaquo", '‹'), ("rsaquo", '›'), ("ldquo", '“'), ("rdquo", '”'), ("bdquo", '„'), ("lsquo", '‘'),
-        ("rsquo", '’'), ("sbquo", '‚'), ("euro", '€'), ("pound", '£'), ("yen", '¥'), ("cent", '¢'), ("sect", '§'),
-        ("para", '¶'), ("deg", '°'), ("plusmn", '±'), ("times", '×'), ("divide", '÷'), ("minus", '−'), ("frac12", '½'),
-        ("frac14", '¼'), ("frac34", '¾'), ("sup2", '²'), ("sup3", '³'), ("micro", 'µ'), ("middot", '·'), ("bull", '•'),
-        ("dagger", '†'), ("Dagger", '‡'), ("larr", '←'), ("rarr", '→'), ("uarr", '↑'), ("darr", '↓'), ("harr", '↔'),
-        ("ne", '≠'), ("le", '≤'), ("ge", '≥'), ("asymp", '≈'), ("infin", '∞'), ("auml", 'ä'), ("ouml", 'ö'), ("uuml", 'ü'),
-        ("Auml", 'Ä'), ("Ouml", 'Ö'), ("Uuml", 'Ü'), ("szlig", 'ß'), ("eacute", 'é'), ("egrave", 'è'), ("ecirc", 'ê'),
-        ("agrave", 'à'), ("aacute", 'á'), ("acirc", 'â'), ("ccedil", 'ç'), ("ntilde", 'ñ'), ("oslash", 'ø'), ("aring", 'å'),
-        ("aelig", 'æ'), ("oelig", 'œ'),
-    ];
-    NAMES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
+/// the characters that `&name;`, `&#8364;` or `&#x20ac;` at the start of `s`
+/// means, and its length. The names are those of HTML.
+fn entity(s: &str) -> Option<(String, usize)> {
+    static NAMES: std::sync::LazyLock<HashMap<&str, &str>> = std::sync::LazyLock::new(|| include_str!("entities.txt").lines().filter_map(|l| l.split_once(' ')).collect());
+    // (the longest has 31 letters)
+    let n = s.bytes().take(34).position(|c| c == b';')?;
+    let name = s.get(1..n)?;
+    let of = |hex: &str| u32::from_str_radix(hex, 16).ok().and_then(char::from_u32);
+    let text = match name.strip_prefix('#') {
+        Some(d) => {
+            let hex = d.strip_prefix(['x', 'X']);
+            let digits = hex.unwrap_or(d);
+            if digits.is_empty() || digits.len() > 7 || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let c = if hex.is_some() { of(digits) } else { char::from_u32(digits.parse().ok()?) };
+            c.filter(|c| !c.is_control()).unwrap_or('\u{fffd}').to_string()
+        }
+        None => NAMES.get(name)?.split(' ').filter_map(of).collect(),
+    };
+    Some((text, n + 1))
 }
 
 /// a link's address as the tree has it: backslashes stand for themselves
@@ -390,7 +528,7 @@ impl<'a> Parser<'a> {
 
     /// parses a text of its own with this parser's definitions; it starts
     /// at `line` and `col`, and every line of it `pad` further in
-    fn sub(&mut self, text: &str, part: Part, line: usize, col: usize, pad: usize) -> Tree {
+    pub(super) fn sub(&mut self, text: &str, part: Part, line: usize, col: usize, pad: usize) -> Tree {
         if text.is_empty() {
             return empty();
         }
@@ -433,9 +571,14 @@ impl<'a> Parser<'a> {
         }
         // up to three spaces before a heading or a rule do not count
         let spaces = line.len() - line.trim_start_matches(' ').len();
-        if (1..=3).contains(&spaces) && self.heading_at(start + spaces) {
-            self.go_to(start + spaces);
-            return Some(self.parse_heading());
+        if (1..=3).contains(&spaces) {
+            if self.heading_at(start + spaces) {
+                self.go_to(start + spaces);
+                return Some(self.parse_heading());
+            }
+            if let Some(d) = definition(self.slice(start + spaces, self.para_end())) {
+                return Some(self.parse_unseen(start + spaces + d.len));
+            }
         }
         match c {
             b'>' if is_quote(line) => return Some(self.parse_quotation()),
@@ -467,7 +610,7 @@ impl<'a> Parser<'a> {
             return Some(self.parse_table());
         }
         let level = underline(next)?;
-        if !self.after_blank() || matches!(c, b'#' | b' ' | b'%' | b'`') || marker(line).is_some() || self.is_meta_data_block_at(eol + 1) {
+        if !self.after_blank() || matches!(c, b'#' | b'%') || line.starts_with("    ") || line.starts_with("```") || marker(line).is_some() || self.is_meta_data_block_at(eol + 1) {
             return None;
         }
         let text = self.heading_text(line.trim(), self.current_line, 0);
@@ -817,6 +960,8 @@ impl<'a> Parser<'a> {
     fn escapes_mark(&self) -> bool {
         match self.byte(1) {
             Some(b'[') => self.named_sign().is_none(),
+            // (`\&` alone is a mark for hyphenation)
+            Some(b'&') => entity(self.slice(self.current_position + 1, self.input_len)).is_some(),
             Some(b'*' | b'_' | b'#' | b'"' | b'^' | b'>' | b'`' | b'!' | b'<' | b'|' | b'@') => true,
             _ => false,
         }
@@ -1046,10 +1191,7 @@ impl<'a> Parser<'a> {
     /// `[^note]`, `[text][name]`, `[name]`, where the name is defined
     fn parse_reference(&mut self) -> Option<Tree> {
         let start = self.current_position;
-        if !self.closes_from(1, b']') {
-            return None;
-        }
-        let end = self.closer(1, "]")?;
+        let end = if self.byte(1) == Some(b'^') { self.closer(1, "]") } else { self.bracket_end() }?;
         let text = self.slice(start + 1, end);
         if let Some(name) = text.strip_prefix('^') {
             if self.in_note || name.is_empty() {
@@ -1068,6 +1210,7 @@ impl<'a> Parser<'a> {
             return None;
         }
         let (name, after) = match self.input.get(end + 1) {
+            _ if self.holds_link(text) => return None,
             Some(b'(') => return None,
             Some(b'[') => {
                 let close = memchr::memchr(b']', &self.input[end + 2..self.para_end().max(end + 2)])? + end + 2;
@@ -1076,7 +1219,7 @@ impl<'a> Parser<'a> {
             }
             _ => (text, end + 1),
         };
-        let url = address(self.defs.links.get(&key(name))?);
+        let url = self.defs.links.get(&key(name))?.tree();
         let text = self.sub(text, Part::LinkText, self.current_line, self.current_col + 1, 0);
         self.go_to(after);
         Some(self.written(hyperref(text, url), start))
@@ -1114,10 +1257,9 @@ impl<'a> Parser<'a> {
             }
             b'~' => self.parse_delimited("~~", Tree::Strike, link),
             b'&' => {
-                let name = self.input[start + 1..].iter().take(12).position(|c| *c == b';')?;
-                let c = entity(self.slice(start + 1, start + 1 + name))?;
-                self.go_to(start + name + 2);
-                Some(self.written(Tree::EscapeLit(c.to_string()), start))
+                let (c, n) = entity(self.slice(start, self.input_len))?;
+                self.go_to(start + n);
+                Some(self.written(Tree::EscapeLit(c), start))
             }
             b'#' if self.byte(1) == Some(b'(') => self.parse_index_mark(),
             // a note in the left margin
@@ -1201,7 +1343,19 @@ mod tests {
         assert!(t.contains("Heading(") && !t.contains("Literal(\"]\")"), "{t}");
         has("[a](\\(b\\))", &["HyperRef(L(\"a\"), L(\"(b)\"))"]);
         has("[a](</my file>)", &["HyperRef(L(\"a\"), L(\"/my file\"))"]);
-        has("[a](/u (title))", &["HyperRef(L(\"a\"), L(\"/u\"))"]);
+        has("[a](/u (title))", &["HyperRef(L(\"a\"), Titled(L(\"/u\"), \"title\"))"]);
+        has("[a](<b)c> 't &amp; u')", &["Titled(L(\"b)c\"), \"t & u\")"]);
+        has("[a [b]](/u)", &["HyperRef(", "L(\"/u\")"]);
+        // the inner of two is the link
+        has("[a [b](/u)](/v)", &["HyperRef(L(\"b\"), L(\"/u\"))"]);
+        // a definition may take several lines, and leaves the next one alone
+        has("[a b]\n\n[A\nb]:\n/u\n'T'\nend", &["Titled(L(\"/u\"), \"T\")", "L(\"end\")"]);
+        has("&HilbertSpace; &#0; &nope; \\&ouml;", &["EscapeLit(\"ℋ\")", "nope; ", "EscapeLit(\"&\")"]);
+        has("a\n-", &["Heading(L(\"a\"), 1"]);
+        for md in ["[a](/u (title))", "[a [b]](/u)", "[a](</my file>)", "&HilbertSpace;"] {
+            let mut r = markdown::Renderer::with_width(80);
+            assert_eq!(r.render(Parser::parse(md)), md);
+        }
         has("## a ##", &["Heading(L(\"a\"), 1"]);
         has("# C#", &["Heading(L(\"C#\"), 0"]);
         has("x\n\n   # a", &["Heading(L(\"a\"), 0"]);
@@ -1333,7 +1487,7 @@ mod tests {
         has("<https://a.b/c>, (see https://a.b/(x)).", &["HyperRef(L(\"https://a.b/c\"), L(\"https://a.b/c\"))", "HyperRef(L(\"https://a.b/(x)\")", "L(\").\")"]);
         has("<me@a.b>", &["L(\"mailto:me@a.b\")"]);
         assert_eq!(ast("[https://a.b](https://a.b)").matches("HyperRef").count(), 1);
-        has("[a](https://a.b \"T\")", &["HyperRef(L(\"a\"), L(\"https://a.b\"))"]);
+        has("[a](https://a.b \"T\")", &["HyperRef(L(\"a\"), Titled(L(\"https://a.b\"), \"T\"))"]);
     }
 
     #[test]
@@ -1348,7 +1502,7 @@ mod tests {
 
     #[test]
     fn defined_elsewhere() {
-        has("[a][X] [x] [b] n[^1]\n\n[x]: <u.html> 'T'\n[^1]: a\n  _b_\n\nend", &["HyperRef(L(\"a\"), L(\"u.html\"))", "HyperRef(L(\"x\")", "L(\"b\")", "Footnote(", "Italic(", "L(\"end\")"]);
+        has("[a][X] [x] [b] n[^1]\n\n[x]: <u.html> 'T'\n[^1]: a\n  _b_\n\nend", &["HyperRef(L(\"a\"), Titled(L(\"u.html\"), \"T\"))", "HyperRef(L(\"x\")", "L(\"b\")", "Footnote(", "Italic(", "L(\"end\")"]);
         // a note that names itself
         has("a[^1]\n\n[^1]: x", &["Footnote(L(\"x\"))"]);
         let _ = Parser::parse("a[^1]\n\n[^1]: x [^1][^1]");

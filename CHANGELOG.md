@@ -13,6 +13,9 @@ lists the changes that matter to users.
 - More of Markdown is read as [CommonMark](docs/syntax.md#commonmark) has it: code between four or more backticks, which
   may hold lines of three; headings that end in `#`; `\.` and the like on web pages; backslashes and `<>` in a link's address.
   A `[` whose `]` is in code no longer takes the rest of the document with it.
+- Links as in CommonMark: a title shows on web pages when the pointer is on the link, a link's text may hold brackets
+  or an image, a definition may take several lines, and addresses are written with `%20` and the like where they need it.
+- All names of characters that HTML has, such as `&hearts;`, and headings underlined with a single `=` or `-`.
 - `C:\Users` keeps its backslash in the PDF.
 - `mato check` only checks: of the fonts beyond the default ones it names those that are broken.
 

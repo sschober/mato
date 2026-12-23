@@ -91,6 +91,19 @@ pub fn new(config: &Config) -> Renderer<'_> {
     }
 }
 
+/// what an address may not hold as it is
+fn in_address(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    for c in url.chars() {
+        if c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '`') {
+            out.push(c);
+        } else {
+            c.encode_utf8(&mut [0; 4]).bytes().for_each(|b| out.push_str(&format!("%{b:02X}")));
+        }
+    }
+    out
+}
+
 /// escapes text for safe placement in HTML text content (not attributes --
 /// callers embedding into an attribute value additionally need to escape `"`).
 fn escape_html(s: &str) -> String {
@@ -427,13 +440,13 @@ impl Renderer<'_> {
                 }
             }
             Tree::HyperRef(text, url) => {
-                let url_str = self.render_inner(*url);
-                format!(
-                    "<a href=\"{}\">{}</a>",
-                    // (rendering has escaped the rest)
-                    url_str.replace('"', "&quot;"),
-                    self.render_inner(*text)
-                )
+                let (url, title) = match *url {
+                    Tree::Titled(url, title) => (*url, format!(" title=\"{}\"", escape_attr(&title))),
+                    url => (url, String::new()),
+                };
+                // (rendering has escaped the rest)
+                let url = in_address(&self.render_inner(url));
+                format!("<a href=\"{url}\"{title}>{}</a>", self.render_inner(*text))
             }
             Tree::DocRef(target, text) => {
                 format!(
@@ -463,6 +476,7 @@ impl Renderer<'_> {
             Tree::BlockQuote(b) => format!("</p>\n<blockquote><p>{}</p></blockquote>\n<p>", self.render_inner(*b)),
             Tree::Rule => "<hr>".to_string(),
             Tree::HardBreak => "<br>\n".to_string(),
+            Tree::Titled(b, _) => self.render_inner(*b),
             Tree::Strike(b) => format!("<del>{}</del>", self.render_inner(*b)),
             Tree::Source(b, _) | Tree::Cite(b, _) => self.render_inner(*b),
             Tree::IndexMark(b, _) => self.render_inner(*b),

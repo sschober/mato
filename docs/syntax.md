@@ -26,7 +26,7 @@ small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) is the exact description of Markdown, with 652 examples. mato reads
-388 of them as described, 60 %. Full marks are not the aim: more than a quarter of the others are examples of
+444 of them as described, 68 %. Full marks are not the aim: about a third of the others are examples of
 HTML and of code by indentation, which mato leaves out on purpose.
 
 | Examples of | read as described |
@@ -35,20 +35,20 @@ HTML and of code by indentation, which mato leaves out on purpose.
 | emphasis | 125 of 132 |
 | code in a line and in blocks | 47 of 51 |
 | headings with `#` | 16 of 18 |
-| headings underlined, and rules | 24 of 46 |
+| headings underlined, and rules | 27 of 46 |
 | lists | 44 of 74 |
 | quotations | 13 of 25 |
-| links, addresses and their definitions | 64 of 136 |
-| backslashes and names of characters such as `&copy;` | 12 of 30 |
-| images | 2 of 22 |
+| links, addresses and their definitions | 109 of 136 |
+| backslashes and names of characters such as `&copy;` | 19 of 30 |
+| images | 3 of 22 |
 | HTML, code by indentation, tabs | 14 of 87 |
 
 The examples test the corners of each rule rather than what is common. What fails most often outside of HTML and indented code:
 
-- A link's title, `[text](address "title")`, is read but not shown.
+- An address with spaces in it is taken as one: `[text](my file.pdf)` is a link.
 - An image is a figure in mato, and its description the caption below it.
-- A quotation goes on only in lines that start with `>`, and a heading's underline has three signs or more.
-- `\-`, `\~` and `\%` mean something in mato, and of the names of characters it knows the usual ones.
+- A quotation goes on only in lines that start with `>`, and an underlined heading is one line.
+- `\-`, `\~` and `\%` mean something in mato.
 
 Compared is the web page that `mato html` makes, with its quotation marks and dashes counted as plain ones; the
 [script](https://github.com/sschober/mato/blob/main/docs/benchmarks/commonmark.py) shows how.

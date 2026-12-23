@@ -548,6 +548,7 @@ impl Render for Renderer {
                 self.char_index = 0;
                 "\\\n".to_owned()
             }
+            Tree::Titled(b, title) => format!("{} \"{}\"", self.render(*b), title.replace('"', "\\\"")),
             Tree::Strike(b) => format!("~~{}~~", self.render(*b)),
             // (the parser wraps every table in its source)
             // (written as they are, in a Source)

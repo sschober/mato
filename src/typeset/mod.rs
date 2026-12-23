@@ -838,7 +838,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
         }
         Tree::EscapeLit(s) if s == "`" => out.push(InChar::Exact('`')),
         Tree::Literal(s) | Tree::EscapeLit(s) => out.extend(literal_chars(s)),
-        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) => plain(b, out, color),
+        Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Titled(b, _) | Tree::Cite(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) => plain(b, out, color),
         Tree::InlineCode(b) => match escapes::code(b) {
             Some(s) => out.extend(literal_chars(&s)),
             None => plain(b, out, color),
