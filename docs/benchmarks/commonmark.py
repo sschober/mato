@@ -102,6 +102,15 @@ def seen(page):
     return done
 
 
+def without_figures(page):
+    """an image is a figure with a caption in mato: only the image"""
+    figure = re.compile(r"(</p>)?\s*<figure[^>]*>((?:<a [^>]*>)?<img[^>]*>(?:</a>)?)(?:<figcaption>(?:(?!<figure|</figcaption>).)*</figcaption>)?</figure>(?:(\s*)<p>)?", re.S)
+    while figure.search(page):
+        # (in the paragraph of the text around it)
+        page = figure.sub(lambda m: ("" if m[1] else "<p>") + m[2] + ("</p>" if m[3] is None else m[3]), page)
+    return page
+
+
 def mato(text, work, n):
     f = pathlib.Path(work) / f"{n}.md"
     f.write_text(text)
@@ -114,13 +123,14 @@ def main():
     examples = json.loads(pathlib.Path(sys.argv[1]).read_text())
     with tempfile.TemporaryDirectory() as work, concurrent.futures.ThreadPoolExecutor(4) as pool:
         pages = list(pool.map(lambda e: mato(e["markdown"], work, e["example"]), examples))
-    total, good, failed = collections.Counter(), collections.Counter(), []
+    total, good, failed, figures = collections.Counter(), collections.Counter(), [], 0
     for e, page in zip(examples, pages):
         total[e["section"]] += 1
         if seen(page) == seen(e["html"]):
             good[e["section"]] += 1
         else:
             failed.append((e, page))
+            figures += seen(without_figures(page)) == seen(e["html"])
     if len(sys.argv) > 2:
         for e, page in failed:
             if sys.argv[2] == "--failed" or e["section"] == sys.argv[3]:
@@ -129,7 +139,8 @@ def main():
     for s in total:
         print(f"{good[s]:4} of {total[s]:4}  {s}")
     print(f"{sum(good.values()):4} of {len(examples):4}  all, {100 * sum(good.values()) / len(examples):.1f} %")
-    (HERE / "commonmark.json").write_text(json.dumps({"version": "0.31.2", "sections": {s: [good[s], total[s]] for s in total}}, indent=1) + "\n")
+    print(f"{figures:4} more, with a figure taken as the image it holds")
+    (HERE / "commonmark.json").write_text(json.dumps({"version": "0.31.2", "figures": figures, "sections": {s: [good[s], total[s]] for s in total}}, indent=1) + "\n")
 
 
 main()

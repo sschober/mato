@@ -833,9 +833,13 @@ impl Parser<'_> {
     /// the `]` of the `[` here, in this paragraph, not in code and with the
     /// brackets between them in pairs
     fn bracket_end(&mut self) -> Option<usize> {
+        self.bracket_from(self.current_position)
+    }
+
+    fn bracket_from(&mut self, open: usize) -> Option<usize> {
         // (no further than a link's text is long)
         const LONGEST: usize = 4000;
-        let mut i = self.current_position + 1;
+        let mut i = open + 1;
         let end = self.ahead.para_end(i, self.input_len);
         let most = end.min(i + LONGEST);
         let mut depth = 0;
@@ -881,59 +885,63 @@ impl Parser<'_> {
         false
     }
 
-    fn parse_image_size(&mut self) -> Tree {
-        if !self.closes_from(0, b'x') {
-            self.warn("image size needs the form WIDTHxHEIGHT");
-            let _ = self.parse_raw_until(b"]");
-            return image_size(lit("100"), lit("100"));
-        }
-        let x = self.parse_complete_until(b"x");
-        self.consume(b'x');
-        let y = self.parse_complete_until(b"]");
-        image_size(x, y)
-    }
-
+    /// `![caption|200x100](path "title")`, or with the path defined elsewhere:
+    /// `![caption][name]`, `![name]`
     fn parse_image(&mut self) -> Tree {
         let start = self.current_position;
-        let complete = self.peek(1, b'[') && self.closes_from(2, b']') && {
-            // `](` after the caption, and a closing `)`, all in one paragraph
-            let rest = &self.input[self.current_position..];
-            match rest.windows(2).position(|w| w == b"](") {
-                Some(i) => self.closes_from(i + 2, b')') && !rest[..i].windows(2).any(|w| w == b"\n\n"),
-                None => false,
-            }
-        };
-        if self.peek(1, b'[') && !complete {
+        if !self.peek(1, b'[') {
+            self.consume(b'!');
+            return lit("!");
+        }
+        let found = self.bracket_from(start + 1).and_then(|close| {
+            let text = self.text.get(start + 2..close)?;
+            let (target, end) = self.image_target(text, close)?;
+            Some((text, target, end))
+        });
+        let Some((text, target, end)) = found else {
             self.warn("'![' is not a complete image ![caption](path), taken as text");
             self.advance();
             self.advance();
             return lit("![");
+        };
+        let (caption, size) = match text.rsplit_once('|').filter(|(c, _)| !c.ends_with('\\')) {
+            Some((c, size)) => (c, Some(size)),
+            None => (text, None),
+        };
+        let part = if self.in_link || self.part == blocks::Part::LinkText { blocks::Part::LinkText } else { blocks::Part::Inline };
+        let caption = self.sub(caption, part, self.current_line, self.current_col + 2, 0);
+        // none given: the style's, else 100x100
+        let size = match size {
+            None => empty(),
+            Some(size) => match size.split_once('x') {
+                Some((w, h)) => image_size(lit(w.trim()), lit(h.trim())),
+                None => {
+                    self.warn("image size needs the form WIDTHxHEIGHT");
+                    image_size(lit("100"), lit("100"))
+                }
+            },
+        };
+        let plain = self.text.get(start + 2 + text.len() + 2..end - 1) == Some(&target.url);
+        while self.current_position < end {
+            self.advance();
         }
-        if complete {
-            self.consume(b'!');
-            self.consume(b'[');
-            let caption = self.parse_complete_until(b"|]");
-            // none given: the style's, else 100x100
-            let mut size_spec = empty();
-            if self.current_char == b'|' {
-                self.consume(b'|');
-                size_spec = self.parse_image_size();
+        let image = image(caption, target.tree(), size);
+        if plain { image } else { self.written(image, start) }
+    }
+
+    /// where the image goes whose text ends at `close`, and where it ends
+    fn image_target(&self, text: &str, close: usize) -> Option<(blocks::Target, usize)> {
+        if self.input.get(close + 1) == Some(&b'(') {
+            let rest = self.text.get(close + 2..self.input_len)?;
+            if let Some((t, n)) = blocks::target(rest) {
+                return Some((t, close + 3 + n));
             }
-            self.consume(b']');
-            self.consume(b'(');
-            let path = self.parse_string_until(b")");
-            self.consume(b')');
-            // (the title is for a web page's readers)
-            let address = blocks::destination(&path).0;
-            if address != path.trim_end() {
-                let raw = String::from_utf8_lossy(&self.input[start..self.current_position.min(self.input_len)]).into_owned();
-                return Tree::Source(Box::new(image(caption, blocks::address(&address), size_spec)), raw);
-            }
-            image(caption, lit(&path), size_spec)
-        } else {
-            self.consume(b'!');
-            lit("!")
+            // a path with spaces
+            let end = self.ahead.balanced(self.input, close + 2)?;
+            let path = self.text.get(close + 2..end).filter(|p| !p.starts_with('<') && !p.contains("\n\n"))?;
+            return Some((blocks::Target { url: blocks::destination(path).0, title: None }, end + 1));
         }
+        self.defined(text, close)
     }
 
     /// Parses only formatting subset of markup as opposed to global_parse_until

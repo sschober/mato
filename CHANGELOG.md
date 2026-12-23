@@ -15,6 +15,9 @@ lists the changes that matter to users.
   A `[` whose `]` is in code no longer takes the rest of the document with it.
 - Links as in CommonMark: a title shows on web pages when the pointer is on the link, a link's text may hold brackets
   or an image, a definition may take several lines, and addresses are written with `%20` and the like where they need it.
+- An image's path may be defined elsewhere, `![caption][name]`, as a link's address may; its title shows on web pages.
+- A `*` in a link or in `<https://…>` no longer pairs with one outside it; `>` and `---` may stand up to three spaces further in.
+- On web pages the text after a heading, a rule, a list or code is a paragraph of its own.
 - All names of characters that HTML has, such as `&hearts;`, and headings underlined with a single `=` or `-`.
 - Narrow columns: a line's gaps weigh the more the wider they are, however wide; before, all very wide ones were the same to mato.
 - A line may end after a dash typed as `—`, as after `---`, and the words beside it are hyphenated.

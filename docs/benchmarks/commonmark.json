@@ -1,8 +1,9 @@
 {
  "version": "0.31.2",
+ "figures": 22,
  "sections": {
   "Tabs": [
-   1,
+   2,
    11
   ],
   "Backslash escapes": [
@@ -18,15 +19,15 @@
    1
   ],
   "Thematic breaks": [
-   13,
+   18,
    19
   ],
   "ATX headings": [
-   16,
+   17,
    18
   ],
   "Setext headings": [
-   14,
+   18,
    27
   ],
   "Indented code blocks": [
@@ -34,7 +35,7 @@
    12
   ],
   "Fenced code blocks": [
-   26,
+   27,
    29
   ],
   "HTML blocks": [
@@ -54,11 +55,11 @@
    1
   ],
   "Block quotes": [
-   13,
+   16,
    25
   ],
   "List items": [
-   23,
+   28,
    48
   ],
   "Lists": [
@@ -74,11 +75,11 @@
    22
   ],
   "Emphasis and strong emphasis": [
-   125,
+   129,
    132
   ],
   "Links": [
-   74,
+   75,
    90
   ],
   "Images": [
@@ -86,7 +87,7 @@
    22
   ],
   "Autolinks": [
-   13,
+   16,
    19
   ],
   "Raw HTML": [

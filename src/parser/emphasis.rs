@@ -49,13 +49,78 @@ fn starts_block(line: &str, in_list: bool) -> bool {
         || blocks::is_quote(l)
 }
 
+/// `<https://…>` at `from`: where it ends
+fn address_end(input: &[u8], from: usize) -> Option<usize> {
+    let rest = &input[from + 1..input.len().min(from + 2000)];
+    let scheme = rest.iter().position(|c| !(c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-')))?;
+    if scheme < 2 || rest[scheme] != b':' {
+        return None;
+    }
+    let n = rest.iter().position(|c| c.is_ascii_whitespace() || matches!(c, b'<' | b'>'))?;
+    (rest[n] == b'>').then_some(from + n + 2)
+}
+
+/// `[text](address)`: from where each starts to where its text and it end
+fn links(text: &str) -> HashMap<usize, (usize, usize)> {
+    let mut found = HashMap::new();
+    if !text.contains("](") {
+        return found;
+    }
+    let input = text.as_bytes();
+    let mut open: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        match input[i] {
+            b'\\' => i += 2,
+            b'\n' if input.get(i + 1) == Some(&b'\n') => {
+                open.clear();
+                i += 1;
+            }
+            b'`' => {
+                let n = input[i..].iter().take_while(|c| **c == b'`').count();
+                i = code_end(input, i + n, n).unwrap_or(i + n);
+            }
+            b'<' => i = address_end(input, i).unwrap_or(i + 1),
+            b'[' => {
+                open.push(i);
+                i += 1;
+            }
+            b']' => {
+                let start = open.pop();
+                let target = start.filter(|_| input.get(i + 1) == Some(&b'(')).and_then(|s| Some((s, blocks::target(text.get(i + 2..)?)?.1)));
+                if let Some((start, n)) = target {
+                    let end = i + 3 + n;
+                    found.insert(start, (i, end));
+                    // a link holds no other: what is around this one is text
+                    if start == 0 || input[start - 1] != b'!' {
+                        open.clear();
+                    }
+                    i = end;
+                } else {
+                    i += 1;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    found
+}
+
 pub(super) fn pairs(text: &str) -> Pairs {
     let input = text.as_bytes();
     let mut found = Pairs::new();
     let mut open: Vec<Run> = Vec::new();
     let mut in_list = false;
+    // the links that `i` is in: where the text and the link end, and what was open before
+    let links = links(text);
+    let mut within: Vec<(usize, usize, Vec<Run>)> = Vec::new();
     let mut i = 0;
     while i < input.len() {
+        if let Some((_, end, before)) = within.pop_if(|(close, ..)| i >= *close) {
+            open = before;
+            i = i.max(end);
+            continue;
+        }
         if i == 0 || input[i - 1] == b'\n' {
             let line = text[i..].split('\n').next().unwrap_or("");
             if line.is_empty() {
@@ -74,6 +139,12 @@ pub(super) fn pairs(text: &str) -> Pairs {
         }
         match input[i] {
             b'\\' => i += 2,
+            b'[' if links.contains_key(&i) => {
+                let (close, end) = links[&i];
+                within.push((close, end, std::mem::take(&mut open)));
+                i += 1;
+            }
+            b'<' => i = address_end(input, i).unwrap_or(i + 1),
             // code holds no marks
             b'`' => {
                 let n = input[i..].iter().take_while(|c| **c == b'`').count();

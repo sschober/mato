@@ -363,7 +363,7 @@ pub(crate) fn is_rule(line: &str) -> bool {
     let mut mark = None;
     for c in line.trim_end().chars() {
         match c {
-            ' ' if n > 0 => {}
+            ' ' | '\t' if n > 0 => {}
             '*' | '-' | '_' if mark.is_none_or(|m| m == c) => {
                 mark = Some(c);
                 n += 1;
@@ -572,6 +572,13 @@ impl<'a> Parser<'a> {
         // up to three spaces before a heading or a rule do not count
         let spaces = line.len() - line.trim_start_matches(' ').len();
         if (1..=3).contains(&spaces) {
+            if is_rule(&line[spaces..]) {
+                self.go_to(eol + 1);
+                return Some(self.written(Tree::Rule, start));
+            }
+            if is_quote(&line[spaces..]) {
+                return Some(self.parse_quotation());
+            }
             if self.heading_at(start + spaces) {
                 self.go_to(start + spaces);
                 return Some(self.parse_heading());
@@ -645,10 +652,11 @@ impl<'a> Parser<'a> {
         let mut text = String::new();
         while !self.at_end() {
             let line = self.line_at(self.current_position);
-            if !is_quote(line) {
+            let quote = line.trim_start_matches(' ');
+            if !is_quote(quote) || line.len() - quote.len() > 3 {
                 break;
             }
-            let inner = &line[1..];
+            let inner = &quote[1..];
             text.push_str(inner.strip_prefix(' ').unwrap_or(inner));
             text.push('\n');
             self.go_to(self.current_position + line.len() + 1);
@@ -1019,8 +1027,8 @@ impl<'a> Parser<'a> {
         if s.contains(char::is_whitespace) {
             return None;
         }
-        let scheme = s.split_once(':').is_some_and(|(a, b)| a.len() > 1 && a.bytes().all(|c| c.is_ascii_alphanumeric()) && !b.is_empty());
-        let mail = s.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.'));
+        let scheme = s.split_once(':').is_some_and(|(a, b)| (2..=32).contains(&a.len()) && a.as_bytes()[0].is_ascii_alphabetic() && a.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-')) && !b.is_empty());
+        let mail = s.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !s.contains('\\'));
         let url = if scheme {
             s.to_string()
         } else if mail {
@@ -1209,20 +1217,30 @@ impl<'a> Parser<'a> {
         if self.defs.links.is_empty() {
             return None;
         }
-        let (name, after) = match self.input.get(end + 1) {
-            _ if self.holds_link(text) => return None,
-            Some(b'(') => return None,
-            Some(b'[') => {
-                let close = memchr::memchr(b']', &self.input[end + 2..self.para_end().max(end + 2)])? + end + 2;
-                let name = self.slice(end + 2, close);
-                (if name.trim().is_empty() { text } else { name }, close + 1)
-            }
-            _ => (text, end + 1),
-        };
-        let url = self.defs.links.get(&key(name))?.tree();
+        if self.holds_link(text) || self.input.get(end + 1) == Some(&b'(') {
+            return None;
+        }
+        let (target, after) = self.defined(text, end)?;
+        let url = target.tree();
         let text = self.sub(text, Part::LinkText, self.current_line, self.current_col + 1, 0);
         self.go_to(after);
         Some(self.written(hyperref(text, url), start))
+    }
+
+    /// `[text][name]`, `[name][]` or `[name]`, whose text ends at `end`: what
+    /// is defined by that name, and where it all ends
+    pub(super) fn defined(&self, text: &str, end: usize) -> Option<(Target, usize)> {
+        if self.defs.links.is_empty() {
+            return None;
+        }
+        let (name, after) = if self.input.get(end + 1) == Some(&b'[') {
+            let close = memchr::memchr(b']', &self.input[end + 2..self.para_end().max(end + 2)])? + end + 2;
+            let name = self.slice(end + 2, close);
+            (if name.trim().is_empty() { text } else { name }, close + 1)
+        } else {
+            (text, end + 1)
+        };
+        Some((self.defs.links.get(&key(name))?.clone(), after))
     }
 
     /// a mark within a line that mato's own do not cover; `link`: this is
@@ -1332,6 +1350,28 @@ mod tests {
             let mut r = markdown::Renderer::with_width(80);
             assert_eq!(r.render(Parser::parse(md)), md);
         }
+    }
+
+    #[test]
+    fn images_as_in_commonmark() {
+        has("![a *b*][X]\n\n[x]: b.png \"T\"", &["Image(Cat(L(\"a \"), Italic(L(\"b\"))), Titled(L(\"b.png\"), \"T\")"]);
+        has("![x]\n\n[x]: b.png", &["Image(L(\"x\"), L(\"b.png\")"]);
+        has("![x|20x10][]\n\n[x|20x10]: b.png", &["Image(L(\"x\"), L(\"b.png\"), ImageSizeSpec(L(\"20\"), L(\"10\")))"]);
+        has("![a [b]](my file.png)", &["Image(", "L(\"my file.png\")"]);
+        has("![a](b(c).png)", &["L(\"b(c).png\")"]);
+        for md in ["![a](b.png)", "![a|20x10](b.png)", "![a](b.png \"T\")", "![x][y]\n\n[y]: b.png"] {
+            let mut r = markdown::Renderer::with_width(80);
+            assert_eq!(r.render(Parser::parse(md)).trim_end(), md);
+        }
+    }
+
+    #[test]
+    fn marks_and_links() {
+        hasnt("*[a*](/u)", "Italic");
+        hasnt("**a<https://a.b/?q=**>", "Bold");
+        has("*a [b*c](/u_d) e*", &["Italic("]);
+        has("x\n\n  ---\n\n  > q\n  > r", &["Rule", "BlockQuote("]);
+        has("<made-up+x://a,b>", &["HyperRef("]);
     }
 
     #[test]

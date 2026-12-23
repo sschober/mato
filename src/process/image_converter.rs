@@ -38,6 +38,13 @@ impl ImageConverter<'_> {
 
     /// resolves path specs in image references using the source file making them absolute
     fn resolve_path(&mut self, caption: Tree, path: Tree, size_spec: Tree) -> Tree {
+        if let Tree::Titled(path, title) = path {
+            let mut t = self.resolve_path(caption, *path, size_spec);
+            if let Tree::Image(_, path, _) = &mut t {
+                *path = Box::new(Tree::Titled(std::mem::replace(path, Box::new(Tree::Empty())), title));
+            }
+            return t;
+        }
         let path = match path {
             Tree::Literal(p) => {
                 let mut resolved_path = p.clone();

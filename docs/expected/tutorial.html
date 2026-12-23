@@ -492,8 +492,8 @@ pre { font-size: 0.82em; }
 <body>
 <header class="title-page"><p>A mato tutorial</p></header>
 <article>
-<p><h1 class="heading-1" id="a-mato-tutorial">A mato tutorial</h1><span class="vspace"></span>
-<span class="chapter-mark" style="color:var(--mato_dark_blue)">M</span><span class="chapter-watermark" aria-hidden="true">M</span>
+<h1 class="heading-1" id="a-mato-tutorial">A mato tutorial</h1><span class="vspace"></span>
+<p><span class="chapter-mark" style="color:var(--mato_dark_blue)">M</span><span class="chapter-watermark" aria-hidden="true">M</span>
 <span class="dropcap" style="--dropcap-lines:2">M</span>arkdown goes in, a typeset PDF or a web page comes out. You
 write plain text with a few marks in it, and mato sets it with real
 typography: justified lines broken as whole paragraphs, hyphenation,
@@ -502,16 +502,16 @@ Lists, tables, quotations and links are
 written as on GitHub; the few differences are in the syntax
 reference. This tutorial goes from a first document to a complete diary entry. This
 page itself is a mato document, <code>docs/tutorial/tutorial.md</code>.
-<h2 class="heading-2" id="the-mato-command">The mato command</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="the-mato-command">The mato command</h2><span class="vspace"></span>
+
 <p>Everything is one program, <code>mato</code>. Install it from mato's repository
 and fetch its fonts and hyphenation patterns:
 </p>
-<p><pre><code>cargo install --git https://github.com/sschober/mato matoset
+<pre><code>cargo install --git https://github.com/sschober/mato matoset
 mato fonts install
 mato check
 </code></pre>
-</p>
+
 <p>The second line downloads the free fonts your system does not have and
 puts them, together with the hyphenation patterns, into mato's data
 directory, <code>~/.local/share/mato</code>. The third says whether everything is
@@ -519,40 +519,40 @@ there.
 </p>
 <p>Besides setting documents, <code>mato</code> has a few commands:
 </p>
-<p><ul><li><code>mato html</code> writes an HTML page.</li><li><code>mato lint</code> checks a document without setting it.</li><li><code>mato fmt</code> writes it back in a normalized form.</li><li><code>mato edit</code> opens an editor next to a live PDF preview.</li><li><code>mato styles</code> lists the page styles, <code>mato fonts</code> the fonts.</li><li><code>mato man</code> writes a man page.</li></ul>
-<code>mato help</code> lists them all. After <code>mato man install</code>, <code>man mato</code> explains them,
+<ul><li><code>mato html</code> writes an HTML page.</li><li><code>mato lint</code> checks a document without setting it.</li><li><code>mato fmt</code> writes it back in a normalized form.</li><li><code>mato edit</code> opens an editor next to a live PDF preview.</li><li><code>mato styles</code> lists the page styles, <code>mato fonts</code> the fonts.</li><li><code>mato man</code> writes a man page.</li></ul>
+<p><code>mato help</code> lists them all. After <code>mato man install</code>, <code>man mato</code> explains them,
 and <code>man mato-html</code> and the like each one.
-<h2 class="heading-2" id="a-first-document">A first document</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="a-first-document">A first document</h2><span class="vspace"></span>
+
 <p>Write a file <code>hello.md</code>:
 </p>
-<p><pre><code># Hello
+<pre><code># Hello
 
 This is my first document. It has two paragraphs, and this
 line break is only where I pressed return.
 
 Here the second paragraph begins.
 </code></pre>
-</p>
+
 <p>and set it:
 </p>
-<p><pre><code>mato hello.md
+<pre><code>mato hello.md
 mato html hello.md &gt; hello.html
 </code></pre>
-</p>
+
 <p>The first line makes <code>hello.pdf</code>, the second an HTML page. Both read the same text and know the same markup, with a
 few exceptions that the showcase lists. <code>mato -w hello.md</code> sets the file
 again whenever you save it or its style sheet.
 </p>
 <p>A blank line separates paragraphs. A single line break inside a
 paragraph does nothing, so you can wrap the source wherever you like.
-<h2 class="heading-2" id="marking-up-text">Marking up text</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="marking-up-text">Marking up text</h2><span class="vspace"></span>
+
 <p>Most marks look like ordinary Markdown:
 </p>
-<p><pre><code>_italic_, **bold**, `code`, "quotes", 1990--1999, and a dash---like this.
+<pre><code>_italic_, **bold**, `code`, "quotes", 1990--1999, and a dash---like this.
 </code></pre>
-</p>
+
 <p>gives <em>italic</em>, <strong>bold</strong>, <code>code</code>, &ldquo;quotes&rdquo;, <span class="oldstyle-nums">1990</span>&ndash;<span class="oldstyle-nums">1999</span>, and a dash&mdash;like
 this. Straight quotes become typographic ones, two hyphens an en dash
 and three an em dash.
@@ -560,9 +560,9 @@ and three an em dash.
 <p>Two marks are mato's own. A footnote follows its word directly, with a
 caret and the note in parentheses:
 </p>
-<p><pre><code>Knuth^(Donald E. Knuth, who wrote TeX.) broke paragraphs as a whole.
+<pre><code>Knuth^(Donald E. Knuth, who wrote TeX.) broke paragraphs as a whole.
 </code></pre>
-</p>
+
 <p>Knuth<sup class="footnote-ref" id="fnref-1"><a href="#fn-1">1</a></sup> broke paragraphs as a whole.
 The note goes to the bottom of the page, and it may contain other
 markup and even parentheses of its own.
@@ -571,13 +571,13 @@ markup and even parentheses of its own.
 appears in the right margin next to the line where it was written.
 <code>&lt;(...)</code> puts one into the left margin, beside the first line of its
 paragraph; it may stand on a line of its own above it.
-<h2 class="heading-2" id="headings-and-links">Headings and links</h2><span class="vspace"></span>
-</p>
-<p><pre><code># Level one
+</p><h2 class="heading-2" id="headings-and-links">Headings and links</h2><span class="vspace"></span>
+
+<pre><code># Level one
 ## Level two
 ### Level three
 </code></pre>
-</p>
+
 <p>There are six levels, as in Markdown; four to six look like three.
 </p>
 <p>A link can point to a heading by its text, in lower case and with
@@ -595,23 +595,23 @@ names the heading.
 of its caption, <code>![A page/page/](page.svg)</code>, and <code>[figure #](#page)</code> becomes
 “figure <span class="oldstyle-nums">1</span>”. A table takes its caption from the paragraph below it that starts
 with a colon, such as <code>: Prices/prices/</code>.
-<h2 class="heading-2" id="citing">Citing</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="citing">Citing</h2><span class="vspace"></span>
+
 <p>Put the works you cite into a file <code>references.bib</code> next to your text;
 Zotero and library catalogues export it. Then <code>[@knuth1981, p. 1119]</code>
 becomes (Knuth and Plass <span class="oldstyle-nums">1981</span>, p. <span class="oldstyle-nums">1119</span>), <code>@knuth1981</code> the same within a
 sentence, and the line <code>//bibliography</code> the list of all works cited.
 With <code>:root { --citations: numbers; }</code> in the style sheet they are
 numbered, and with <code>footnotes</code> they stand at the foot of the page.
-<h2 class="heading-2" id="typographic-touches">Typographic touches</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="typographic-touches">Typographic touches</h2><span class="vspace"></span>
+
 <p>A percent sign before the first letter of a paragraph makes a large
 initial, two lines deep, and two percent signs make it three lines
 deep. This tutorial begins with one:
 </p>
-<p><pre><code>%Markdown goes in, a typeset PDF ...
+<pre><code>%Markdown goes in, a typeset PDF ...
 </code></pre>
-</p>
+
 <p>A chapter mark is a line of its own, <code>&gt;&gt;(M)</code>, which puts a large letter
 into the right margin and a huge pale copy of it lower on the page. It
 may carry a color from the style sheet, as at the top of this page:
@@ -624,13 +624,13 @@ abbreviations are written, becomes small capitals throughout: <code>{USB}</code>
 <p>Digits in running text use the font's old-style figures, which sit in
 the line like lowercase letters: <span class="oldstyle-nums">1984</span> or <span class="oldstyle-nums">3</span>.<span class="oldstyle-nums">14159</span>. Headings and code
 are left as they are and show the font's default figures.
-<h2 class="heading-2" id="styles">Styles</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="styles">Styles</h2><span class="vspace"></span>
+
 <p>mato comes with page styles: <code>mato styles</code> lists them, and
 </p>
-<p><pre><code>mato --style modern hello.md
+<pre><code>mato --style modern hello.md
 </code></pre>
-</p>
+
 <p>sets the document in one of them, here flush left in a sans serif with
 space between the paragraphs. The others are <code>classic</code>, <code>book</code>, <code>letter</code>
 and, for talks, <code>slides</code>.
@@ -638,7 +638,7 @@ and, for talks, <code>slides</code>.
 <p>The look of a document can also live next to it, in a style sheet called
 <code>style.css</code>. It is written in CSS, of which mato knows a small part:
 </p>
-<p><pre><code>@import "classic";
+<pre><code>@import "classic";
 
 :root { --lang: en; --accent: #127CA6; }
 
@@ -648,7 +648,7 @@ body { font: 11pt/14pt Alegreya; }
 h2   { color: var(--accent); }
 p    { text-indent: 1.5em; }
 </code></pre>
-</p>
+
 <p>It starts from the style <code>classic</code> and sets the language for the
 hyphenation, a named color, the paper with its margins, the font with its
 size and line height, the color of the second headings and the
@@ -660,11 +660,11 @@ everything it can set.
 </p>
 <p>There is a style for slides, too: <code>mato --style slides talk.md</code> starts a
 new one at every heading of level one.
-<h2 class="heading-2" id="a-diary-entry">A diary entry</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="a-diary-entry">A diary entry</h2><span class="vspace"></span>
+
 <p>Everything together, in a page of a diary:
 </p>
-<p><pre><code># 29. November 2026
+<pre><code># 29. November 2026
 &gt;&gt;(\{mato_dark_green}s)
 
 ## Sunday
@@ -678,18 +678,18 @@ noon.
 Read about {pdf} fonts and _why_ small caps need their own
 glyphs.
 </code></pre>
-</p>
+
 <p>The date is the heading, the chapter mark shows the weekday's initial,
 and the times of day go into the left margin.
-<h2 class="heading-2" id="when-something-goes-wrong">When something goes wrong</h2><span class="vspace"></span>
-</p>
+</p><h2 class="heading-2" id="when-something-goes-wrong">When something goes wrong</h2><span class="vspace"></span>
+
 <p>mato never stops at a markup mistake. A mark without its partner before
 the end of the paragraph stays plain text, and mato says so on
 stderr, with file, line and column:
 </p>
-<p><pre><code>entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
+<pre><code>entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
 </code></pre>
-</p>
+
 <p><code>mato lint</code> prints the same warnings without setting anything, and also
 finds links to anchors that do not exist and colors outside chapter
 marks. It exits with <span class="oldstyle-nums">1</span> if it found something, which makes it useful in
@@ -697,12 +697,12 @@ scripts and editors.
 </p>
 <p>Three mistakes are common:
 </p>
-<p><ul><li>Two underscores in one paragraph, as in <code>snake_case and more_words</code>,
+<ul><li>Two underscores in one paragraph, as in <code>snake_case and more_words</code>,
 make the text between them italic. Put such words in <code>code</code>.</li><li>A footnote with an unbalanced parenthesis inside ends too early or
 never.</li><li><code>&gt;(m)</code> instead of <code>&gt;&gt;(m)</code> makes a margin note instead of a chapter
 mark.</li></ul>
 <h2 class="heading-2" id="where-to-go-next">Where to go next</h2><span class="vspace"></span>
-</p>
+
 <p>The showcase has one page for every feature, the syntax reference lists
 each mark with its exact rules, and the style sheet reference does the
 same for the page.

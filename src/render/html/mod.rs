@@ -91,6 +91,132 @@ pub fn new(config: &Config) -> Renderer<'_> {
     }
 }
 
+/// Paragraphs with only text in them. What the tree gives has headings, lists
+/// and the like in `<p>`, where a browser ends it, and leaves the text after them
+/// without one: that gets its own, and the empty ones go.
+fn own_paragraphs(html: &str) -> String {
+    /// an element that holds others: the `<p>` open in it as it was written,
+    /// and whether it is in the page yet
+    #[derive(Default)]
+    struct Within<'a> {
+        p: Option<&'a str>,
+        shown: bool,
+        /// links and the like that are open: a paragraph does not end in one
+        inline: usize,
+    }
+    impl Within<'_> {
+        fn show(&mut self, out: &mut String) {
+            if let (Some(tag), false) = (self.p, self.shown) {
+                out.push_str(tag);
+                self.shown = true;
+            }
+        }
+        fn end(&mut self, out: &mut String) {
+            if self.inline > 0 && self.shown {
+                return;
+            }
+            if std::mem::take(&mut self.shown) {
+                out.push_str("</p>");
+            }
+        }
+    }
+    const VSPACE: &str = "<span class=\"vspace\"></span>";
+    let mut out = String::with_capacity(html.len() + html.len() / 16);
+    let mut open = vec![Within::default()];
+    let mut rest = html;
+    while !rest.is_empty() {
+        let last = open.len() - 1;
+        let here = &mut open[last];
+        let text = &rest[..rest.find('<').unwrap_or(rest.len())];
+        if !text.is_empty() {
+            // (a space that does not break is text)
+            let words = text.trim_start_matches(|c: char| c.is_ascii_whitespace());
+            out.push_str(&text[..text.len() - words.len()]);
+            if !words.is_empty() {
+                here.show(&mut out);
+            }
+            out.push_str(words);
+            rest = &rest[text.len()..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix(VSPACE) {
+            out.push_str(VSPACE);
+            rest = after;
+            continue;
+        }
+        // to the `>` that is not in an attribute
+        let mut quoted = false;
+        let n = rest.bytes().position(|c| {
+            quoted ^= c == b'"';
+            c == b'>' && !quoted
+        });
+        let tag = &rest[..n.map_or(rest.len(), |n| n + 1)];
+        rest = &rest[tag.len()..];
+        let name = tag.trim_start_matches(['<', '/']).split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("");
+        let ends = tag.starts_with("</");
+        match name {
+            "p" => {
+                here.inline = 0;
+                here.end(&mut out);
+                here.p = if ends { None } else { Some(tag) };
+            }
+            "hr" => {
+                here.end(&mut out);
+                here.p = here.p.map(|_| "<p>");
+                out.push_str(tag);
+            }
+            // (nothing in them is a paragraph)
+            "pre" | "svg" if !ends => {
+                if name == "pre" {
+                    here.end(&mut out);
+                    here.p = here.p.map(|_| "<p>");
+                } else {
+                    here.show(&mut out);
+                }
+                let close = if name == "pre" { "</pre>" } else { "</svg>" };
+                let n = rest.find(close).map_or(rest.len(), |n| n + close.len());
+                out.push_str(tag);
+                out.push_str(&rest[..n]);
+                rest = &rest[n..];
+            }
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "li" | "table" | "thead" | "tbody" | "tr" | "td" | "th" | "caption" | "figure" | "figcaption" | "blockquote" | "div" | "section" | "header" | "nav" => {
+                here.end(&mut out);
+                if ends {
+                    if last > 0 {
+                        open.pop();
+                    }
+                } else {
+                    here.p = here.p.map(|_| "<p>");
+                    open.push(Within::default());
+                }
+                out.push_str(tag);
+            }
+            _ => {
+                here.show(&mut out);
+                if ends {
+                    here.inline = here.inline.saturating_sub(1);
+                } else if !matches!(name, "br" | "img" | "input" | "wbr") {
+                    here.inline += 1;
+                }
+                out.push_str(tag);
+            }
+        }
+    }
+    for w in open.iter_mut().rev() {
+        w.inline = 0;
+        w.end(&mut out);
+    }
+    out
+}
+
+/// an address, and its title as an attribute
+fn with_title(url: Tree) -> (Tree, String) {
+    match url {
+        Tree::Titled(url, title) => (*url, format!(" title=\"{}\"", escape_attr(&title))),
+        url => (url, String::new()),
+    }
+}
+
 /// what an address may not hold as it is
 fn in_address(url: &str) -> String {
     let mut out = String::with_capacity(url.len());
@@ -440,13 +566,16 @@ impl Renderer<'_> {
                 }
             }
             Tree::HyperRef(text, url) => {
-                let (url, title) = match *url {
-                    Tree::Titled(url, title) => (*url, format!(" title=\"{}\"", escape_attr(&title))),
-                    url => (url, String::new()),
-                };
+                let (url, title) = with_title(*url);
                 // (rendering has escaped the rest)
                 let url = in_address(&self.render_inner(url));
-                format!("<a href=\"{url}\"{title}>{}</a>", self.render_inner(*text))
+                let text = self.render_inner(*text);
+                let link = format!("<a href=\"{url}\"{title}>");
+                match text.strip_prefix("<figure>").and_then(|t| t.split_once('>')) {
+                    // an image: the link is in its figure
+                    Some((img, rest)) if rest.find("</figure>") == Some(rest.len() - "</figure>".len()) => format!("<figure>{link}{img}></a>{rest}"),
+                    _ => format!("{link}{text}</a>"),
+                }
             }
             Tree::DocRef(target, text) => {
                 format!(
@@ -575,13 +704,14 @@ impl Renderer<'_> {
             }
             Tree::ImageSizeSpec(_, _) => String::new(), // not applied in HTML MVP -- see module doc comment
             Tree::Image(caption, path, _size) => {
-                let path_str = self.render_inner(*path).replace('"', "&quot;");
+                let (path, title) = with_title(*path);
+                let path_str = self.render_inner(path).replace('"', "&quot;");
                 let caption_html = self.render_inner(*caption);
                 if caption_html.is_empty() {
-                    format!("<figure><img src=\"{path_str}\" alt=\"\"></figure>")
+                    format!("<figure><img src=\"{path_str}\" alt=\"\"{title}></figure>")
                 } else {
                     format!(
-                        "<figure><img src=\"{}\" alt=\"{}\"><figcaption>{}</figcaption></figure>",
+                        "<figure><img src=\"{}\" alt=\"{}\"{title}><figcaption>{}</figcaption></figure>",
                         path_str,
                         without_tags(&caption_html),
                         caption_html
@@ -895,6 +1025,7 @@ impl Renderer<'_> {
              <style>\n{preamble_css}\n</style>\n\
              {script}</head>\n<body>\n{title_page}<article>\n{article_body}\n{footnotes_html}\n\
              </article>\n</body>\n</html>\n",
+            article_body = own_paragraphs(&article_body),
             title = escape_html(&title),
             script = if self.config.justif { format!("{JUSTIF_SCRIPT}\n") } else { String::new() },
         )
@@ -921,6 +1052,23 @@ fn leading_color(t: &Tree) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn text_has_paragraphs_of_its_own() {
+        for (html, own) in [
+            ("<p>a</p>\n<p></p>", "<p>a</p>\n"),
+            ("<p><h1>a</h1><span class=\"vspace\"></span>\nb</p>", "<h1>a</h1><span class=\"vspace\"></span>\n<p>b</p>"),
+            ("<p>\u{a0}</p>", "<p>\u{a0}</p>"),
+            ("<p>a<hr>b <em>c</em></p>", "<p>a</p><hr><p>b <em>c</em></p>"),
+            ("<p class=\"x\">a<pre><p>b</p></pre></p>", "<p class=\"x\">a</p><pre><p>b</p></pre>"),
+            ("<p><ul><li>a<ul><li><p>b</p></li></ul></li></ul></p>", "<ul><li>a<ul><li><p>b</p></li></ul></li></ul>"),
+            ("<ul><li></p>\n<blockquote><p>a</p></blockquote>\n<p></li></ul>", "<ul><li>\n<blockquote><p>a</p></blockquote>\n</li></ul>"),
+            ("<p>a <em>b<figure><img></figure>c</em> d</p>", "<p>a <em>b<figure><img></figure>c</em> d</p>"),
+            ("<p><a title=\"<p>\" href=\"\">b</a></p>", "<p><a title=\"<p>\" href=\"\">b</a></p>"),
+        ] {
+            assert_eq!(super::own_paragraphs(html), own);
+        }
+    }
+
     #[test]
     fn code_gets_its_characters_back() {
         assert_eq!(super::render_literal_text("10 \\(en 12 \\[u2192] a\\~b < c"), "10 \u{2013} 12 \u{2192} a\u{a0}b &lt; c");

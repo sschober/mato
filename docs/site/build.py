@@ -297,11 +297,13 @@ def reference(out, name, title):
 
 def commonmark(text):
     """the numbers on the page are those that docs/benchmarks/commonmark.py has found"""
-    found = json.loads((DOCS / "benchmarks" / "commonmark.json").read_text())["sections"].values()
+    result = json.loads((DOCS / "benchmarks" / "commonmark.json").read_text())
+    found = result["sections"].values()
     good, total = sum(g for g, _ in found), sum(t for _, t in found)
     part = text[text.index("### CommonMark"):text.index("## Blocks")]
     rows = [tuple(map(int, m)) for m in re.findall(r"\| (\d+) of (\d+) \|", part)]
     assert (sum(g for g, _ in rows), sum(t for _, t in rows)) == (good, total), f"syntax.md: CommonMark is {good} of {total}, the table says otherwise"
+    assert f"{result['figures']} more examples would count, {good + result['figures']} in all" in part, "syntax.md: CommonMark with figures"
     assert f"{total} examples" in part and f"\n{good} of them" in part and f"{100 * good / total:.0f} %" in part, "syntax.md: CommonMark's sums"
 
 

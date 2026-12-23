@@ -26,27 +26,28 @@ small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) is the exact description of Markdown, with 652 examples. mato reads
-444 of them as described, 68 %. Full marks are not the aim: about a third of the others are examples of
+472 of them as described, 72 %. Full marks are not the aim: two in five of the others are examples of
 HTML and of code by indentation, which mato leaves out on purpose.
 
 | Examples of | read as described |
 |---|---|
 | paragraphs, text and line breaks | 27 of 31 |
-| emphasis | 125 of 132 |
-| code in a line and in blocks | 47 of 51 |
-| headings with `#` | 16 of 18 |
-| headings underlined, and rules | 27 of 46 |
-| lists | 44 of 74 |
-| quotations | 13 of 25 |
-| links, addresses and their definitions | 109 of 136 |
+| emphasis | 129 of 132 |
+| code in a line and in blocks | 48 of 51 |
+| headings with `#` | 17 of 18 |
+| headings underlined, and rules | 36 of 46 |
+| lists | 49 of 74 |
+| quotations | 16 of 25 |
+| links, addresses and their definitions | 113 of 136 |
 | backslashes and names of characters such as `&copy;` | 19 of 30 |
 | images | 3 of 22 |
-| HTML, code by indentation, tabs | 14 of 87 |
+| HTML, code by indentation, tabs | 15 of 87 |
 
-The examples test the corners of each rule rather than what is common. What fails most often outside of HTML and indented code:
+The examples test the corners of each rule rather than what is common. What is not read as described, outside of HTML and indented code, is mostly this:
 
 - An address with spaces in it is taken as one: `[text](my file.pdf)` is a link.
-- An image is a figure in mato, and its description the caption below it.
+- An image is a figure in mato, and its description the caption below it, where the examples have the bare image. With a figure
+  taken as the image it holds, 22 more examples would count, 494 in all, and every one about images.
 - A quotation goes on only in lines that start with `>`, and an underlined heading is one line.
 - `\-`, `\~` and `\%` mean something in mato.
 
@@ -203,6 +204,10 @@ A meta data block is a `---` line, then `key: value` lines, then a closing
 ```
 ![Caption](picture.jpg)
 ![Caption|200x120](drawing.svg)
+![Caption](picture.jpg "Title")
+![Caption][harbour]
+
+[harbour]: pictures/harbour.jpg
 ```
 
 The optional `|WIDTHxHEIGHT` gives the size in points (the default is
@@ -212,6 +217,9 @@ italics. When it does not fit on the page, it goes to the top of the next one
 and the text after it fills the page. mato embeds PNG, JPEG (upright,
 as the camera noted it), SVG and PDF (the first page); other formats leave the space empty, with a warning. HTML
 uses an `<img>`, which shows whatever the browser can.
+
+The path may be defined elsewhere under a name, as a link's address may. A title shows on web pages, when the pointer is on
+the image.
 
 ### Chapter marks
 
