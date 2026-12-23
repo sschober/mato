@@ -198,7 +198,7 @@ if __name__ == "__main__":
     rows = [[["Series", "1850", "1870", "1890", "Mean"]] + [[t.capitalize()] + [f"{rnd.uniform(1, 999):.1f}" for _ in range(4)] for t in rnd.sample(TERMS, 7)] for _ in range(TABLES)]
     doc = build(book, rnd)
     (out / "thesis.css").write_text(STYLE)
-    (out / "thesis.md").write_text("---\ntitle: The Time Machine\nauthor: H. G. Wells\nbibliography: works.bib\n---\n\n//toc\n\n" + "\n\n".join(write(doc, False, rows)) + "\n\n# Works cited\n\n//bibliography\n\n# Index\n\n//index\n")
+    (out / "thesis.md").write_text("---\ntitle: The Time Machine\nauthor: H. G. Wells\nbibliography: works.bib\n---\n\n# Contents\n\n//toc\n\n" + "\n\n".join(write(doc, False, rows)) + "\n\n# Works cited\n\n//bibliography\n\n# Index\n\n//index\n")
     end = "\n\n\\bibliographystyle{plainnat}\\bibliography{works}\n\\printindex\n\\end{document}\n"
     body = "\n\n".join(write(doc, True, rows))
     for name, font, default in [("thesis-pdf", "", ""), ("thesis", ALEGREYA, DEFAULT)]:

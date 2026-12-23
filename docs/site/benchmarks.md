@@ -41,7 +41,9 @@ has read the fonts and pictures already. After a small change LaTeX often gets b
 [[thesis pages]]
 
 The contents, a page with a picture, and the index. LaTeX sets them with its class *report*, mato
-in its own way, so the pages do not match line by line. pdfLaTeX uses Computer Modern, LuaLaTeX Alegreya
+in its own way, so the pages do not match line by line. LaTeX numbers the chapters and sections and
+counts figures within a chapter, which mato cannot do. LaTeX also moves figures and tables to where there is
+room; mato leaves them where they stand in the text, so some pages stay partly empty. pdfLaTeX uses Computer Modern, LuaLaTeX Alegreya
 like mato. groff is missing: its *ms* macros do not number captions and references by themselves, and a
 version made by hand would compare something else.
 
