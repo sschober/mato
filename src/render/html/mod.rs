@@ -74,6 +74,9 @@ pub struct Renderer<'a> {
     title: Option<String>,
     author: Option<String>,
     config: &'a Config,
+    /// inside `<strong>`, inside `<em>`
+    bold: bool,
+    italic: bool,
 }
 
 pub fn new(config: &Config) -> Renderer<'_> {
@@ -83,6 +86,8 @@ pub fn new(config: &Config) -> Renderer<'_> {
         title: None,
         author: None,
         config,
+        bold: false,
+        italic: false,
     }
 }
 
@@ -133,6 +138,7 @@ fn render_literal_text(s: &str) -> String {
                         Some('-') => (Some('\u{2212}'), false),
                         Some('&' | ':') => (None, false),
                         Some('e' | '\\') | None => (Some('\\'), false),
+                        Some(c) if c.is_ascii_punctuation() => (Some(c), false),
                         Some(c) => {
                             out.push_str(if in_figures { "</span>\\" } else { "\\" });
                             in_figures = false;
@@ -214,16 +220,15 @@ impl Renderer<'_> {
     /// apart, or hold paragraphs, are paragraphs
     fn list_items(&mut self, items: Tree) -> String {
         let parts = items.into_cat_parts();
-        let apart = parts.iter().any(|t| matches!(t, Tree::Paragraph()));
+        let apart = parts.iter().any(|t| matches!(t, Tree::Paragraph()) || matches!(t, Tree::ListItem(b, _) if has_paragraphs(b)));
         let mut out = String::new();
         for t in parts {
             match t {
                 Tree::Paragraph() | Tree::Empty() => {}
                 Tree::ListItem(b, _) => {
-                    let paragraphs = apart || has_paragraphs(&b);
                     let text = self.render_inner(*b);
                     let text = text.trim_end();
-                    if paragraphs {
+                    if apart {
                         out.push_str(&format!("<li><p>{}</p></li>", text.replace("\n</p>", "</p>")).replace("<p></p>", ""));
                     } else {
                         out.push_str(&format!("<li>{text}</li>"));
@@ -242,6 +247,16 @@ impl Renderer<'_> {
             }
         }
         out
+    }
+
+    fn in_font(&mut self, bold: bool, italic: bool, t: Tree) -> String {
+        let outer = (self.bold, self.italic);
+        self.bold |= bold;
+        self.italic |= italic;
+        let text = self.render_inner(t);
+        (self.bold, self.italic) = outer;
+        let text = if bold { format!("<strong>{text}</strong>") } else { text };
+        if italic { format!("<em>{text}</em>") } else { text }
     }
 
     fn render_inner(&mut self, exp: Tree) -> String {
@@ -281,16 +296,22 @@ impl Renderer<'_> {
             Tree::Literal(s) => render_literal_text(&s),
             Tree::PreformattedLiteral(s) => escape_html(&s),
             Tree::EscapeLit(s) => escape_html(&s),
-            Tree::Bold(b) => format!("<strong>{}</strong>", self.render_inner(*b)),
-            Tree::Italic(b) => format!("<em>{}</em>", self.render_inner(*b)),
-            Tree::BoldItalic(b) => format!("<strong><em>{}</em></strong>", self.render_inner(*b)),
+            Tree::Bold(b) => self.in_font(true, false, *b),
+            Tree::Italic(b) => self.in_font(false, true, *b),
+            // in bold text only the italics are new
+            Tree::BoldItalic(b) => match (self.bold, self.italic) {
+                (true, _) => self.in_font(false, true, *b),
+                (_, true) => self.in_font(true, false, *b),
+                _ => self.in_font(true, true, *b),
+            },
             Tree::SmallCaps(b) => format!("<span class=\"smallcaps\">{}</span>", self.render_inner(*b)),
             Tree::CodeBlock(lang, code) => {
                 let lang_str = self.render_inner(*lang);
                 let class = if lang_str.is_empty() {
                     String::new()
                 } else {
-                    format!(" class=\"language-{}\"", escape_attr(&lang_str))
+                    // (what follows the language is for other programs)
+                    format!(" class=\"language-{}\"", lang_str.split_whitespace().next().unwrap_or("").replace('"', "&quot;"))
                 };
                 format!("<pre><code{}>{}</code></pre>", class, self.render_inner(*code))
             }

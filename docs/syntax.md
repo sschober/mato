@@ -23,6 +23,36 @@ mato, or nothing:
 mato has besides: footnotes and margin notes where they are written, drop caps,
 small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` commands.
 
+### CommonMark
+
+[CommonMark](https://spec.commonmark.org/0.31.2/) is the exact description of Markdown, with 652 examples. mato reads
+388 of them as described, 60 %. Full marks are not the aim: more than a quarter of the others are examples of
+HTML and of code by indentation, which mato leaves out on purpose.
+
+| Examples of | read as described |
+|---|---|
+| paragraphs, text and line breaks | 27 of 31 |
+| emphasis | 125 of 132 |
+| code in a line and in blocks | 47 of 51 |
+| headings with `#` | 16 of 18 |
+| headings underlined, and rules | 24 of 46 |
+| lists | 44 of 74 |
+| quotations | 13 of 25 |
+| links, addresses and their definitions | 64 of 136 |
+| backslashes and names of characters such as `&copy;` | 12 of 30 |
+| images | 2 of 22 |
+| HTML, code by indentation, tabs | 14 of 87 |
+
+The examples test the corners of each rule rather than what is common. What fails most often outside of HTML and indented code:
+
+- A link's title, `[text](address "title")`, is read but not shown.
+- An image is a figure in mato, and its description the caption below it.
+- A quotation goes on only in lines that start with `>`, and a heading's underline has three signs or more.
+- `\-`, `\~` and `\%` mean something in mato, and of the names of characters it knows the usual ones.
+
+Compared is the web page that `mato html` makes, with its quotation marks and dashes counted as plain ones; the
+[script](https://github.com/sschober/mato/blob/main/docs/benchmarks/commonmark.py) shows how.
+
 ## Blocks
 
 ### Paragraphs and line breaks
@@ -140,7 +170,8 @@ fn main() {}
 ```
 ````
 
-The block ends at a line of three backticks. The type after the opening
+The block ends at a line of three backticks, or of as many as it began with, so that a block between
+four can show one between three. The type after the opening
 fence is optional. Lines of `~~~` do the same. The type `pikchr` (or `pic`) draws the block as a
 diagram with [Pikchr](https://pikchr.org/), a language in the spirit of pic:
 centered like an image, at Pikchr's scale and at most as wide as the line,

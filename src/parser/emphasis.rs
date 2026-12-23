@@ -92,7 +92,7 @@ pub(super) fn pairs(text: &str) -> Pairs {
 
 /// the end of the code that `n` backticks before `from` have opened, if it
 /// closes on the same or one of the next lines of the paragraph
-fn code_end(input: &[u8], from: usize, n: usize) -> Option<usize> {
+pub(super) fn code_end(input: &[u8], from: usize, n: usize) -> Option<usize> {
     let mut i = from;
     while i < input.len() {
         if input[i] == b'\n' && input.get(i + 1) == Some(&b'\n') && n < 3 {

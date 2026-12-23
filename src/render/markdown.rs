@@ -282,7 +282,8 @@ fn reflow(s: &str, width: usize) -> String {
     let lines: Vec<&str> = s.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     let mut i = 0;
-    let mut code = false;
+    // the fence of the code block a line is in
+    let mut code = None;
     // meta data: a `---` block at the very top
     if lines.first() == Some(&"---") {
         out.push(lines[0].to_string());
@@ -297,13 +298,15 @@ fn reflow(s: &str, width: usize) -> String {
     }
     while i < lines.len() {
         let line = lines[i];
-        if code {
+        if let Some(f) = code {
             out.push(line.to_string());
-            code = !(line.starts_with("```") || line.ends_with("```"));
+            if blocks::closes_fence(line, f) {
+                code = None;
+            }
             i += 1;
-        } else if line.starts_with("```") {
+        } else if let Some(f) = blocks::fence(line).filter(|_| line.starts_with(['`', '~'])) {
             out.push(line.to_string());
-            code = !(line.len() > 3 && line.ends_with("```"));
+            code = Some(f);
             i += 1;
         } else if raw_block(&lines[i..]) > 0 {
             // as it was written
@@ -352,23 +355,20 @@ fn reflow(s: &str, width: usize) -> String {
 /// the finished file: no spaces at the ends of lines (but in code)
 fn tidy(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut code = false;
-    let mut mark = "```";
+    let mut code = None;
     for (i, line) in s.split('\n').enumerate() {
-        if !code {
-            mark = if line.trim_start().starts_with("~~~") { "~~~" } else { "```" };
-        }
-        let fence = line.starts_with(mark);
-        if code {
+        if let Some(f) = code {
             // a code block keeps its lines as they are
             if i > 0 {
                 out.push('\n');
             }
             out.push_str(line);
-            code = !fence;
+            if blocks::closes_fence(line, f) {
+                code = None;
+            }
             continue;
         }
-        code = fence;
+        code = blocks::fence(line);
         // an empty list item keeps the space after its `-`: without it
         // the line is not a list item
         let line = if line.trim_start() == "- " { line } else { line.trim_end_matches(' ') };
@@ -576,12 +576,14 @@ impl Render for Renderer {
                 let below = " ".repeat(marker.len());
                 let text = Self::unwrapped(*b_exp);
                 let mut out = String::new();
-                let mut code = false;
+                let mut code = None;
                 for (i, line) in text.split('\n').enumerate() {
-                    let inside = code;
-                    if line.trim_start().starts_with("```") {
-                        code = !code;
-                    }
+                    let inside = code.is_some();
+                    code = match code {
+                        Some(f) if blocks::closes_fence(line, f) => None,
+                        Some(f) => Some(f),
+                        None => blocks::fence(line),
+                    };
                     if i == 0 {
                         out.push_str(&format!("{indent}{marker}{line}\n"));
                     } else {

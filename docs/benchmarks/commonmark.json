@@ -6,7 +6,7 @@
    11
   ],
   "Backslash escapes": [
-   4,
+   5,
    13
   ],
   "Entity and numeric character references": [
@@ -22,7 +22,7 @@
    19
   ],
   "ATX headings": [
-   11,
+   16,
    18
   ],
   "Setext headings": [
@@ -34,7 +34,7 @@
    12
   ],
   "Fenced code blocks": [
-   10,
+   26,
    29
   ],
   "HTML blocks": [
@@ -58,11 +58,11 @@
    25
   ],
   "List items": [
-   22,
+   23,
    48
   ],
   "Lists": [
-   19,
+   21,
    26
   ],
   "Inlines": [
@@ -70,15 +70,15 @@
    1
   ],
   "Code spans": [
-   13,
+   21,
    22
   ],
   "Emphasis and strong emphasis": [
-   105,
+   125,
    132
   ],
   "Links": [
-   35,
+   39,
    90
   ],
   "Images": [

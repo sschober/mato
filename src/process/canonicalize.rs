@@ -132,8 +132,27 @@ fn replace_small_caps(s: String) -> String {
 /// replaces 0-9 with old style figure references
 pub(super) fn replace_old_style_figures(s: String) -> String {
     let mut result = String::new();
-    for c in s.chars() {
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
         match c {
+            // what a backslash belongs to stays as it is: `\\3`, `\\[u2192]`, `\\(12`
+            '\\' => {
+                result.push(c);
+                let n = it.next();
+                result.extend(n);
+                match n {
+                    Some('[') => {
+                        for c in it.by_ref() {
+                            result.push(c);
+                            if c == ']' {
+                                break;
+                            }
+                        }
+                    }
+                    Some('(') => result.extend(it.by_ref().take(2)),
+                    _ => {}
+                }
+            }
             '0' => result.push_str("\\[zero.oldstyle]"),
             '1' => result.push_str("\\[one.oldstyle]"),
             '2' => result.push_str("\\[two.oldstyle]"),

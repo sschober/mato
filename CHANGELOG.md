@@ -10,6 +10,10 @@ lists the changes that matter to users.
   says which others mato knows. `mato fonts list` and `mato styles list` do the same as without `list`.
 - `mato man doc.md` writes a document as a man page. `mato man install` installs a page about mato and one
   about each of its commands; their sources are in [docs/man](docs/man).
+- More of Markdown is read as [CommonMark](docs/syntax.md#commonmark) has it: code between four or more backticks, which
+  may hold lines of three; headings that end in `#`; `\.` and the like on web pages; backslashes and `<>` in a link's address.
+  A `[` whose `]` is in code no longer takes the rest of the document with it.
+- `C:\Users` keeps its backslash in the PDF.
 - `mato check` only checks: of the fonts beyond the default ones it names those that are broken.
 
 ## 0.19.0

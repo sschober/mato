@@ -128,6 +128,8 @@ pub struct Parser<'a> {
     list_as_written: bool,
     /// from here on no line closes a code block
     no_fence: Option<usize>,
+    /// up to where no run of so many backticks closes code
+    no_code: HashMap<usize, usize>,
 }
 
 /// a problem in the input: the parser reports it and goes on
@@ -172,6 +174,7 @@ impl Parser<'_> {
             after_list: None,
             list_as_written: false,
             no_fence: None,
+            no_code: HashMap::new(),
         }
     }
 
@@ -407,7 +410,7 @@ impl Parser<'_> {
         let level = self.parse_heading_level(0);
         let (line_no, col) = (self.current_line, self.current_col);
         let line = self.parse_string_until(b"\n");
-        let (text, heading_name) = split_heading_anchor(&line);
+        let (text, heading_name) = split_heading_anchor(blocks::without_closing_marks(&line));
         let result = heading(self.heading_text(text, line_no, col), level, heading_name);
         if self.at_end() {
             return result;
@@ -525,7 +528,7 @@ impl Parser<'_> {
     }
 
     fn parse_link(&mut self) -> Tree {
-        if !self.closes_from(1, b']') {
+        if !self.link_text_closes() {
             self.warn("'[' without closing ']', taken as text");
             self.advance();
             return lit("[");
@@ -557,10 +560,10 @@ impl Parser<'_> {
                 }
                 self.consume(b')');
                 // (the title is for a web page's readers)
-                let (address, title) = blocks::split_title(&url);
-                if title.is_some() {
+                let address = blocks::destination(&url).0;
+                if address != url {
                     let raw = String::from_utf8_lossy(&self.input[start..self.current_position.min(self.input_len)]).into_owned();
-                    return Tree::Source(Box::new(hyperref(link_text, lit(address))), raw);
+                    return Tree::Source(Box::new(hyperref(link_text, blocks::address(&address))), raw);
                 }
                 let exp_url = lit(&url);
                 // the space after a link stays in the text (HTML and the PDF
@@ -620,9 +623,6 @@ impl Parser<'_> {
         lit(&self.parse_string_until(break_chars))
     }
 
-    fn parse_preformatted_literal(&mut self, break_chars: &[u8]) -> Tree {
-        prelit(&self.parse_string_until(break_chars))
-    }
 
     /// a `//` line: a command to the typesetter
     fn parse_pass_through(&mut self) -> Tree {
@@ -635,11 +635,6 @@ impl Parser<'_> {
         }
     }
 
-    fn consume_all_space(&mut self) {
-        while !self.at_end() && self.current_char == b' ' {
-            self.consume(b' ')
-        }
-    }
 
     /// parse a key value pair in a meta data header. key and value are delimited by `:`.
     fn parse_meta_data_item(&mut self) -> Tree {
@@ -735,57 +730,110 @@ impl Parser<'_> {
         }
     }
 
-    fn parse_code_block(&mut self) -> Tree {
-        let mut block_type = empty();
-        self.consume(b'`');
-        self.consume(b'`');
-        self.consume_all_space(); // slurp away aditional white space
-        if self.current_char != b'\n' {
-            block_type = self.parse_literal(b"\n");
-        }
-        if self.at_end() {
-            return Tree::CodeBlock(Box::new(block_type), Box::new(empty()));
-        }
-        self.consume(b'\n');
-        let mut result = self.parse_preformatted_literal(b"`");
-        // when parse_preformatted_literal returns, it encountered a ` char we are in a code block
-        // and such a block is only ended by three backticks on a line
-        while !(self.at_end() || self.peek(1, b'`') && self.peek(2, b'`')) {
-            result = result.cat(prelit("`"));
-            self.consume(b'`');
-            result = result.cat(self.parse_preformatted_literal(b"`"))
-        }
+    /// a line of three backticks or more, and what is up to one like it
+    fn parse_code_block(&mut self, indent: usize) -> Tree {
+        let start = self.current_position;
+        let first = self.parse_string_until(b"\n");
+        let fence = blocks::fence(&first).unwrap_or((b'`', 3));
+        let info = first.trim_start_matches('`').trim();
+        let kind = if info.is_empty() { empty() } else { lit(info) };
         if !self.at_end() {
-            self.consume(b'`');
-            if !self.at_end() && self.current_char != 4 {
-                self.consume(b'`');
-                if !self.at_end() && self.current_char != 4 {
-                    self.consume(b'`');
-                }
+            self.consume(b'\n');
+        }
+        let body = self.current_position.min(self.input_len);
+        let mut end = body;
+        while !self.at_end() {
+            let line = self.parse_string_until(b"\n");
+            if blocks::closes_fence(&line, fence) {
+                break;
             }
+            if !self.at_end() {
+                self.advance();
+            }
+            end = self.current_position.min(self.input_len);
         }
-        if self.dedent > 0 {
-            result = self.dedented(result);
+        let mut code = prelit(self.text.get(body..end).unwrap_or(""));
+        let dedent = self.dedent.max(indent);
+        if dedent > 0 {
+            code = blocks::dedented(code, dedent);
         }
-        Tree::CodeBlock(Box::new(block_type), Box::new(result))
+        let block = Tree::CodeBlock(Box::new(kind), Box::new(code));
+        if fence.1 == 3 {
+            return block;
+        }
+        // (a list with one in it stays as it is written)
+        self.list_as_written |= self.dedent > 0;
+        self.written(block, start)
     }
 
+    /// `code`, ``code with a ` in it``, or a block of it
     fn parse_code(&mut self) -> Tree {
-        self.consume(b'`'); // opening quote
-                            // here, we need to peek 1 and 2 characters ahead to see if
-                            // they are also back ticks, and if so parse a code block
-                            // instead of an inline code snippet.
-        if self.peek(0, b'`') && self.peek(1, b'`') {
-            return self.parse_code_block();
+        let start = self.current_position;
+        let n = self.input[start..].iter().take_while(|c| **c == b'`').count();
+        if n >= 3 {
+            // (what is further in than this is not at the start of its line;
+            // a long line is not searched for each of its backticks)
+            const FURTHEST: usize = 1000;
+            let near = start.saturating_sub(FURTHEST);
+            let from = memchr::memrchr(b'\n', &self.input[near..start]).map_or(near, |i| near + i + 1);
+            let before = self.text.get(from..start).filter(|_| from == 0 || from > near).unwrap_or("x");
+            let info = || self.input[start + n..].iter().take_while(|c| **c != b'\n');
+            // (after the mark of a list item it is at the start of its line, too)
+            if before.chars().all(|c| c.is_ascii_digit() || " -*+.)[]xX".contains(c)) && !info().any(|c| *c == b'`') {
+                return self.parse_code_block(if before.trim().is_empty() { before.len() } else { 0 });
+            }
         }
-        // an unclosed backtick is just a backtick (as in CommonMark)
-        if self.at_end() || !self.closes_from(0, b'`') {
-            return escape_lit("`");
+        let Some(end) = self.code_end(start, n) else {
+            // unclosed backticks are just backticks (as in CommonMark)
+            for _ in 0..n {
+                self.advance();
+            }
+            return if n == 1 { escape_lit("`") } else { lit(&"\\[ga]".repeat(n)) };
+        };
+        while self.current_position < end {
+            self.advance();
         }
+        let code = self.text.get(start + n..end - n).unwrap_or("");
+        // a space on either side keeps a backtick in it apart
+        let space = |c: char| c == ' ' || c == '\n';
+        let inner = code.strip_prefix(space).and_then(|c| c.strip_suffix(space)).filter(|c| !c.trim().is_empty());
+        let t = Tree::InlineCode(Box::new(lit(inner.unwrap_or(code))));
+        if n > 1 || inner.is_some() { self.written(t, start) } else { t }
+    }
 
-        let exp = self.parse_literal(b"`");
-        self.consume(b'`'); // closing quote
-        Tree::InlineCode(Box::new(exp))
+    /// where the code that `n` backticks at `start` open ends, in this paragraph
+    fn code_end(&mut self, start: usize, n: usize) -> Option<usize> {
+        // (looked for once, however many of them there are)
+        if self.no_code.get(&n).is_some_and(|&e| start < e) {
+            return None;
+        }
+        let para = self.ahead.para_end(start, self.input_len);
+        let end = emphasis::code_end(&self.input[..para], start + n, n);
+        if end.is_none() {
+            self.no_code.insert(n, para);
+        }
+        end
+    }
+
+    /// is the `]` of the `[` here in this paragraph, and not in code?
+    fn link_text_closes(&mut self) -> bool {
+        // (no further than a link's text is long)
+        const LONGEST: usize = 4000;
+        let mut i = self.current_position + 1;
+        let end = self.ahead.para_end(i, self.input_len);
+        let most = end.min(i + LONGEST);
+        while i < most {
+            match self.input[i] {
+                b']' => return true,
+                b'\\' => i += 2,
+                b'`' => {
+                    let n = self.input[i..].iter().take_while(|c| **c == b'`').count();
+                    i = self.code_end(i, n).unwrap_or(i + n);
+                }
+                _ => i += 1,
+            }
+        }
+        most < end && self.closes_from(1, b']')
     }
 
     fn parse_image_size(&mut self) -> Tree {
@@ -831,10 +879,10 @@ impl Parser<'_> {
             let path = self.parse_string_until(b")");
             self.consume(b')');
             // (the title is for a web page's readers)
-            let (address, title) = blocks::split_title(path.trim_end());
-            if title.is_some() {
+            let address = blocks::destination(&path).0;
+            if address != path.trim_end() {
                 let raw = String::from_utf8_lossy(&self.input[start..self.current_position.min(self.input_len)]).into_owned();
-                return Tree::Source(Box::new(image(caption, lit(address), size_spec)), raw);
+                return Tree::Source(Box::new(image(caption, blocks::address(&address), size_spec)), raw);
             }
             image(caption, lit(&path), size_spec)
         } else {

@@ -55,6 +55,7 @@ fn plain(text: &str) -> String {
             Some('~' | ' ') => out.push('\u{a0}'),
             Some('&' | ':' | '%') => {}
             Some('\\') => out.push('\\'),
+            Some(c) if c.is_ascii_punctuation() => out.push(c),
             _ => {
                 out.push('\\');
                 continue;

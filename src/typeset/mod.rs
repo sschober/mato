@@ -771,7 +771,13 @@ fn literal_chars(s: &str) -> Vec<InChar> {
             Some('-') => out.push(InChar::Exact('\u{2212}')),
             Some('e') | Some('\\') => out.push(InChar::Char('\\')),
             Some('~') | Some(' ') => out.push(InChar::Char('\u{a0}')),
-            Some(o) => out.push(InChar::Char(o)),
+            // `\\.` is a full stop, `C:\\Users` keeps its backslash
+            Some(o) => {
+                if o.is_alphanumeric() {
+                    out.push(InChar::Char('\\'));
+                }
+                out.push(InChar::Char(o));
+            }
             None => out.push(InChar::Char('\\')),
         }
     }

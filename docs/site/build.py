@@ -290,7 +290,19 @@ def frame_rules():
 
 def reference(out, name, title):
     text = (DOCS / f"{name}.md").read_text().replace("](style.md)", "](style.html)").replace("](style.md#", "](style.html#").replace("](syntax.md)", "](syntax.html)").replace("](syntax.md#", "](syntax.html#")
+    if name == "syntax":
+        commonmark(text)
     (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f"<main>\n{contents(markdown(text))}\n</main>"))
+
+
+def commonmark(text):
+    """the numbers on the page are those that docs/benchmarks/commonmark.py has found"""
+    found = json.loads((DOCS / "benchmarks" / "commonmark.json").read_text())["sections"].values()
+    good, total = sum(g for g, _ in found), sum(t for _, t in found)
+    part = text[text.index("### CommonMark"):text.index("## Blocks")]
+    rows = [tuple(map(int, m)) for m in re.findall(r"\| (\d+) of (\d+) \|", part)]
+    assert (sum(g for g, _ in rows), sum(t for _, t in rows)) == (good, total), f"syntax.md: CommonMark is {good} of {total}, the table says otherwise"
+    assert f"{total} examples" in part and f"\n{good} of them" in part and f"{100 * good / total:.0f} %" in part, "syntax.md: CommonMark's sums"
 
 
 def contents(body):
