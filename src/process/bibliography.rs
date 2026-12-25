@@ -10,7 +10,6 @@ use crate::bibtex::{self, Entry, Name, Names};
 use crate::config::{Citations, Config};
 use crate::syntax::{lit, Reference, Tree};
 use crate::{m_trc, parent_dir, Process};
-use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -282,7 +281,7 @@ impl<'a> List<'a> {
         }
         // numbers go by the text, names by the alphabet
         let from = if numbers { in_order } else { 0 };
-        entries[from..].sort_by(|a, b| by_name(a, b));
+        entries[from..].sort_by_cached_key(|e| name_key(e));
         let mut works: Vec<Work> =
             entries.into_iter().map(|entry| Work { entry, who: words.who(entry), year: entry.year().unwrap_or_else(|| words.no_year().into()) }).collect();
         if !numbers {
@@ -533,14 +532,12 @@ fn makers(e: &Entry) -> (Names, bool) {
     (e.names("editor"), true)
 }
 
-fn by_name(a: &Entry, b: &Entry) -> Ordering {
-    let key = |e: &Entry| {
-        let title = e.get(&["title"]).unwrap_or_default();
-        let who = makers(e).0.names.iter().map(Name::inverted).collect::<Vec<_>>().join(" ");
-        let who = if who.is_empty() { e.get(&["organization", "institution"]).unwrap_or_else(|| title.clone()) } else { who };
-        (sorting(&who), e.year().unwrap_or_default(), sorting(&title), e.key.clone())
-    };
-    key(a).cmp(&key(b))
+/// what works are sorted by
+fn name_key(e: &Entry) -> (String, String, String, String) {
+    let title = e.get(&["title"]).unwrap_or_default();
+    let who = makers(e).0.names.iter().map(Name::inverted).collect::<Vec<_>>().join(" ");
+    let who = if who.is_empty() { e.get(&["organization", "institution"]).unwrap_or_else(|| title.clone()) } else { who };
+    (sorting(&who), e.year().unwrap_or_default(), sorting(&title), e.key.clone())
 }
 
 /// letters as in a dictionary: no case, no accents, no punctuation

@@ -143,7 +143,7 @@ pub enum InChar {
 /// a color as 16 bit RGB
 pub type Rgb = (u16, u16, u16);
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Style {
     pub font: usize,
     pub size: i32,
@@ -302,25 +302,34 @@ pub struct ParaBuilder<'a> {
     /// minimum letters before the first / after the last hyphenation
     /// point
     pub hyph_min: (usize, usize),
-    /// the points of the words so far, if they are to be kept
-    pub known: Option<&'a KnownPoints>,
+    /// the words so far, if they are to be kept
+    pub known: Option<&'a KnownWords>,
 }
 
-/// the hyphenation points of the words of a document, and which are weak, by
-/// `ParaBuilder::hyph_min`: most words come more than once
+/// what is known of the words of a document, as most come more than once: the
+/// hyphenation points, and which are weak, by `ParaBuilder::hyph_min`, and the
+/// words as set, by their style too
 #[derive(Default)]
-pub struct KnownPoints(std::cell::RefCell<crate::font::FnvMap<(usize, usize), PointsOf>>);
+pub struct KnownWords {
+    points: std::cell::RefCell<crate::font::FnvMap<(usize, usize), PointsOf>>,
+    set: std::cell::RefCell<crate::font::FnvMap<HowSet, WordsOf>>,
+}
+
+/// a style and `ParaBuilder::hyph_min`
+type HowSet = (Style, (usize, usize));
+type WordsOf = crate::font::FnvMap<String, Rc<[Item]>>;
 
 type PointsOf = crate::font::FnvMap<String, Rc<[(usize, bool)]>>;
 
-impl KnownPoints {
+impl KnownWords {
     /// for another text: its words decide which points are weak
     pub fn clear(&self) {
-        self.0.borrow_mut().clear();
+        self.points.borrow_mut().clear();
+        self.set.borrow_mut().clear();
     }
 
-    fn get(&self, min: (usize, usize), word: &str, find: impl FnOnce() -> Vec<(usize, bool)>) -> Rc<[(usize, bool)]> {
-        let mut known = self.0.borrow_mut();
+    fn points(&self, min: (usize, usize), word: &str, find: impl FnOnce() -> Vec<(usize, bool)>) -> Rc<[(usize, bool)]> {
+        let mut known = self.points.borrow_mut();
         let known = known.entry(min).or_default();
         if let Some(points) = known.get(word) {
             return points.clone();
@@ -478,7 +487,7 @@ impl<'a> ParaBuilder<'a> {
         }
         let at = |points: &[(usize, bool)]| points.iter().map(|&(k, weak)| (from + a + k, weak)).collect();
         match self.known {
-            Some(known) => at(&known.get(self.hyph_min, &core, || self.word_points(h, &core))),
+            Some(known) => at(&known.points(self.hyph_min, &core, || self.word_points(h, &core))),
             None => at(&self.word_points(h, &core)),
         }
     }
@@ -544,7 +553,41 @@ impl<'a> ParaBuilder<'a> {
         Some((self.fonts.fallback(word[0].1, &chars[..n].iter().collect::<String>())?, n))
     }
 
+    /// the word's text and style, if it is a plain one: how that is set
+    /// depends on nothing else
+    fn plain_word(&self) -> Option<(String, Style)> {
+        let st = self.word.first()?.1;
+        let plain = self.tracking == 0
+            && self.explicit.is_empty()
+            && self.places.is_empty()
+            && self.word_color.iter().all(|(color, link, strike)| color.is_none() && link.is_none() && !strike);
+        if !plain {
+            return None;
+        }
+        // (a figure in its old style form is another glyph)
+        let plain = |(c, s): &(InChar, Style)| if let InChar::Char(c) = c { (*s == st).then_some(*c) } else { None };
+        let text = self.word.iter().map(plain).collect::<Option<String>>()?;
+        Some((text, st))
+    }
+
+    /// sets the word, or takes it as it was set before
     fn flush_word(&mut self) {
+        let Some((known, (text, st))) = self.known.and_then(|k| Some((k, self.plain_word()?))) else { return self.set_word() };
+        let key = (st, self.hyph_min);
+        if let Some(items) = known.set.borrow().get(&key).and_then(|words| words.get(&text)) {
+            self.items.extend_from_slice(items);
+            self.word.clear();
+            self.word_color.clear();
+            return;
+        }
+        let (from, warned) = (self.items.len(), self.warnings.len());
+        self.set_word();
+        if self.warnings.len() == warned {
+            known.set.borrow_mut().entry(key).or_default().insert(text, self.items[from..].into());
+        }
+    }
+
+    fn set_word(&mut self) {
         let mut weak_at = Vec::new();
         if self.word.is_empty() {
             return;
@@ -801,6 +844,40 @@ pub struct LineDebug {
     pub weak_hyphen: bool,
 }
 
+/// all that the search for a paragraph's breaks depends on
+#[derive(PartialEq)]
+struct Search {
+    /// for each breakpoint and the end of the paragraph: width, spaces and
+    /// their width up to there, a line's penalty for ending there, and
+    /// whether that is with a hyphen
+    ends: Vec<(i32, i64, i32, i64, bool)>,
+    /// width, spaces and their width before a line that starts at the
+    /// beginning or after a breakpoint
+    begins: Vec<(i32, i64, i32)>,
+    measure: Measure,
+    rag: bool,
+    line_penalty: i64,
+}
+
+/// the breaks found so far, for a text that is set more than once until its
+/// page numbers are right: most paragraphs stay the same
+#[derive(Default)]
+pub struct KnownBreaks(std::cell::RefCell<crate::font::FnvMap<(usize, i32), Vec<(Search, Rc<[usize]>)>>>);
+
+impl KnownBreaks {
+    fn get(&self, search: Search) -> Rc<[usize]> {
+        let key = (search.ends.len(), search.ends.last().map_or(0, |e| e.0));
+        let mut known = self.0.borrow_mut();
+        let same = known.entry(key).or_default();
+        if let Some((_, chosen)) = same.iter().find(|(s, _)| *s == search) {
+            return chosen.clone();
+        }
+        let chosen: Rc<[usize]> = search.run().into();
+        same.push((search, chosen.clone()));
+        chosen
+    }
+}
+
 struct Bp {
     /// item index
     p: usize,
@@ -876,17 +953,19 @@ pub struct Breaker {
     /// stretched or shrunk, a line costs by how much it falls short of
     /// the measure, hyphens cost more (see `rag_cost`)
     pub rag: bool,
+    /// the breaks so far, if they are to be kept
+    known: Option<Rc<KnownBreaks>>,
 }
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, rag: false }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, rag: false, known: None }
     }
 }
 
 /// the measure of a paragraph's lines: the first `narrow` ones (beside a
 /// drop cap) `first`, the others `rest`, each (width, indent)
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Measure {
     narrow: usize,
     first: (i32, i32),
@@ -944,7 +1023,11 @@ fn overfull(nat: i32, tlen: i32) -> i64 {
     if tlen > 0 { (i64::from(nat - tlen) * 10_000 / i64::from(tlen)).min(10_000_000) } else { 10_000 }
 }
 
-impl Breaker {
+fn twice(tlen: i32) -> i32 {
+    if tlen > 0 { tlen.saturating_mul(2) } else { i32::MAX }
+}
+
+impl Search {
     /// a line's demerits without penalties, and its fitness class; None
     /// when it cannot be set (its spaces would shrink beyond their limit).
     /// `nat` natural width, `nsp` spaces of natural width `stw`, `tlen` the
@@ -1021,6 +1104,121 @@ impl Breaker {
         Some(((pen + b) * (pen + b), 2))
     }
 
+    /// a dynamic program over all breakpoints: those at which the lines end
+    /// (from 1; one more than there are for the end of the paragraph)
+    fn run(&self) -> Vec<usize> {
+        let m = self.measure;
+        let n = self.ends.len() - 1;
+        // the widest measure, for the cut-off of the search
+        let tlen = m.rest.0.max(m.first.0);
+        let too_long = twice(tlen);
+        let kn = m.narrow + 1;
+        const INF: i64 = i64::MAX / 4;
+        // per breakpoint and fitness class of the line ending there (0
+        // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
+        // and where the line starts with which class before it
+        // ... and also per number of lines set so far, up to `m.narrow`
+        // (the narrow lines' count matters, beyond it all lines are alike)
+        // (`kn` of them in a row for each breakpoint)
+        let mut best = vec![[INF; 4]; kn * (n + 2)];
+        let mut prev = vec![[(usize::MAX, 0usize, 0u8); 4]; kn * (n + 2)];
+        best[0][2] = 0;
+        // where the line after a breakpoint starts, None unless a line can
+        // end there: looked up for every pair of breakpoints
+        let mut starts: Vec<Option<(i32, i64, i32)>> = Vec::with_capacity(n + 2);
+        let mut widths: Vec<i32> = Vec::with_capacity(n + 2);
+        starts.push(Some(self.begins[0]));
+        widths.push(0);
+        let hyphen_at = |j: usize| j >= 1 && self.ends[j - 1].4;
+        for j in 1..=n + 1 {
+            // from the nearest start back; on a tie the earliest start
+            // wins, as it did when the loop ran forward (hence `<=`)
+            let (end_w, end_s, end_sp, penalty, hyphen) = self.ends[j - 1];
+            let after_hyphen = if hyphen {
+                DOUBLE_HYPHEN_DEMERITS
+            } else if j == n + 1 {
+                FINAL_HYPHEN_DEMERITS
+            } else {
+                0
+            };
+            for i in (0..j).rev() {
+                let nat = end_w - widths[i];
+                if nat > too_long && i + 1 < j {
+                    break;
+                }
+                let Some((_, s0, sp0)) = starts[i] else { continue };
+                let (nsp, stw) = (end_s - s0, end_sp - sp0);
+                if nsp < 0 || nat <= 0 {
+                    continue;
+                }
+                // with spaces in it a line has to fit, squeezed as far as
+                // it may be; one that is an eighth of the measure from that
+                // ends the search as well (the margin as above)
+                if nsp > 0 && stw > 0 && nat > tlen {
+                    let least = if self.rag { nat } else { nat - stw / SHRINK_DIV - expand_room(nat - stw) };
+                    if least > tlen {
+                        if least - tlen > tlen / 8 {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                let extra = if after_hyphen > 0 && hyphen_at(i) { penalty + after_hyphen } else { penalty };
+                for k0 in 0..kn {
+                    let from = best[i * kn + k0];
+                    if from.iter().all(|&b| b >= INF) {
+                        continue;
+                    }
+                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
+                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
+                    let k1 = (k0 + 1).min(m.narrow);
+                    let to = j * kn + k1;
+                    for (c0, &before) in from.iter().enumerate() {
+                        if before >= INF {
+                            continue;
+                        }
+                        // a very loose line next to a tight one, or the like
+                        let adj = if (c0 as i32 - class as i32).abs() > 1 { ADJ_DEMERITS } else { 0 };
+                        let d = before + cost + extra + adj + short_last;
+                        if d <= best[to][class] {
+                            best[to][class] = d;
+                            prev[to][class] = (i, k0, c0 as u8);
+                        }
+                    }
+                }
+            }
+            if j <= n {
+                let start = self.begins[j];
+                let reached = best[j * kn..(j + 1) * kn].iter().any(|r| r.iter().any(|&b| b < INF));
+                widths.push(start.0);
+                starts.push(reached.then_some(start));
+            }
+        }
+        // traceback, from the cheapest class of the last line
+        let mut chosen = Vec::new();
+        let (mut k, mut c) = (0..kn).flat_map(|k| (0..4).map(move |c| (k, c))).min_by_key(|&(k, c)| best[(n + 1) * kn + k][c]).unwrap_or((0, 2));
+        let mut cur = n + 1;
+        while cur > 0 && cur != usize::MAX {
+            let (i, k0, c0) = prev[cur * kn + k][c];
+            cur = i;
+            k = k0;
+            c = usize::from(c0);
+            if cur > 0 && cur != usize::MAX {
+                chosen.push(cur);
+            }
+        }
+        chosen.reverse();
+        chosen.push(n + 1);
+        chosen
+    }
+}
+
+impl Breaker {
+    /// one that looks its breaks up in `known` first
+    pub fn keeping(known: Option<Rc<KnownBreaks>>) -> Self {
+        Breaker { known, ..Breaker::default() }
+    }
+
     /// break `items` into lines. `first` = (number of lines, their indent)
     /// set at a narrower width; the rest is set at `line_length` with
     /// `indent`.
@@ -1067,7 +1265,6 @@ impl Breaker {
         // the widest measure, for the cut-off of the search; greedy
         // breaking has no narrow lines
         let tlen = m.rest.0.max(m.first.0);
-        let kn = m.narrow + 1;
         // prefix widths / space counts
         let mut w = vec![0i32; it.len() + 1];
         let mut s = vec![0usize; it.len() + 1];
@@ -1143,7 +1340,7 @@ impl Breaker {
         // the measure it costs over 2e8, more than breaking it at a point
         // in between; the nearest start, j - 1, is always tried, so every
         // breakpoint can still be reached.
-        let too_long = if tlen > 0 { tlen.saturating_mul(2) } else { i32::MAX };
+        let too_long = twice(tlen);
         let nat_of = |i: usize, j: usize| -> i32 {
             let (w0, _, _) = start_of(i);
             if j == n + 1 {
@@ -1178,126 +1375,34 @@ impl Breaker {
             chosen.push(n + 1);
             return self.emit(it, &bps, &chosen, m);
         }
-        const INF: i64 = i64::MAX / 4;
-        // per breakpoint and fitness class of the line ending there (0
-        // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
-        // and where the line starts with which class before it
-        // ... and also per number of lines set so far, up to `m.narrow`
-        // (the narrow lines' count matters, beyond it all lines are alike)
-        // (`kn` of them in a row for each breakpoint)
-        let mut best = vec![[INF; 4]; kn * (n + 2)];
-        let mut prev = vec![[(usize::MAX, 0usize, 0u8); 4]; kn * (n + 2)];
-        best[0][2] = 0;
-        // where the line after a breakpoint starts, None unless a line can
-        // end there: looked up for every pair of breakpoints
-        let mut starts: Vec<Option<(i32, i64, i32)>> = Vec::with_capacity(n + 2);
-        let mut widths: Vec<i32> = Vec::with_capacity(n + 2);
         let begin = |i: usize| {
             let (w, s, sp) = start_of(i);
             (w, s as i64, sp)
         };
-        starts.push(Some(begin(0)));
-        widths.push(0);
-        let hyphen_at = |j: usize| j >= 1 && j <= n && !bps[j - 1].space;
-        for j in 1..=n + 1 {
-            // from the nearest start back; on a tie the earliest start
-            // wins, as it did when the loop ran forward (hence `<=`)
-            let (end_w, end_s, end_sp) = if j == n + 1 {
-                (total_w, total_s as i64, sp[it.len()])
-            } else {
-                let b = &bps[j - 1];
-                let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
-                (w[b.p] + hw - b.rp, s[b.p] as i64, sp[b.p])
-            };
-            // TeX's penalties: a hyphen, two in a row, one ending the last
-            // line but one
-            let hyphen = hyphen_at(j);
-            let mut penalty = 0;
-            if hyphen {
-                let hp = if self.rag { RAG_HYPHEN_PENALTY } else { HYPHEN_PENALTY };
-                penalty += hp * hp;
-                if bps[j - 1].edge {
-                    penalty += EDGE_HYPHEN_DEMERITS;
-                }
-                if bps[j - 1].weak {
-                    penalty += WEAK_HYPHEN_DEMERITS;
-                }
+        // TeX's penalties: a hyphen here, two in a row and one ending the
+        // last line but one in `Search::run`
+        let penalty = |b: &Bp| {
+            if b.space {
+                return 0;
             }
-            let after_hyphen = if hyphen {
-                DOUBLE_HYPHEN_DEMERITS
-            } else if j == n + 1 {
-                FINAL_HYPHEN_DEMERITS
-            } else {
-                0
-            };
-            for i in (0..j).rev() {
-                let nat = end_w - widths[i];
-                if nat > too_long && i + 1 < j {
-                    break;
-                }
-                let Some((_, s0, sp0)) = starts[i] else { continue };
-                let (nsp, stw) = (end_s - s0, end_sp - sp0);
-                if nsp < 0 || nat <= 0 {
-                    continue;
-                }
-                // with spaces in it a line has to fit, squeezed as far as
-                // it may be; one that is an eighth of the measure from that
-                // ends the search as well (the margin as above)
-                if nsp > 0 && stw > 0 && nat > tlen {
-                    let least = if self.rag { nat } else { nat - stw / SHRINK_DIV - expand_room(nat - stw) };
-                    if least > tlen {
-                        if least - tlen > tlen / 8 {
-                            break;
-                        }
-                        continue;
-                    }
-                }
-                let extra = if after_hyphen > 0 && hyphen_at(i) { penalty + after_hyphen } else { penalty };
-                for k0 in 0..kn {
-                    let from = best[i * kn + k0];
-                    if from.iter().all(|&b| b >= INF) {
-                        continue;
-                    }
-                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
-                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
-                    let k1 = (k0 + 1).min(m.narrow);
-                    let to = j * kn + k1;
-                    for (c0, &before) in from.iter().enumerate() {
-                        if before >= INF {
-                            continue;
-                        }
-                        // a very loose line next to a tight one, or the like
-                        let adj = if (c0 as i32 - class as i32).abs() > 1 { ADJ_DEMERITS } else { 0 };
-                        let d = before + cost + extra + adj + short_last;
-                        if d <= best[to][class] {
-                            best[to][class] = d;
-                            prev[to][class] = (i, k0, c0 as u8);
-                        }
-                    }
-                }
-            }
-            if j <= n {
-                let start = begin(j);
-                let reached = best[j * kn..(j + 1) * kn].iter().any(|r| r.iter().any(|&b| b < INF));
-                widths.push(start.0);
-                starts.push(reached.then_some(start));
-            }
-        }
-        // traceback, from the cheapest class of the last line
-        let mut chosen = Vec::new();
-        let (mut k, mut c) = (0..kn).flat_map(|k| (0..4).map(move |c| (k, c))).min_by_key(|&(k, c)| best[(n + 1) * kn + k][c]).unwrap_or((0, 2));
-        let mut cur = n + 1;
-        while cur > 0 && cur != usize::MAX {
-            let (i, k0, c0) = prev[cur * kn + k][c];
-            cur = i;
-            k = k0;
-            c = usize::from(c0);
-            if cur > 0 && cur != usize::MAX {
-                chosen.push(cur);
-            }
-        }
-        chosen.reverse();
-        chosen.push(n + 1);
+            let hp = if self.rag { RAG_HYPHEN_PENALTY } else { HYPHEN_PENALTY };
+            hp * hp + if b.edge { EDGE_HYPHEN_DEMERITS } else { 0 } + if b.weak { WEAK_HYPHEN_DEMERITS } else { 0 }
+        };
+        let end = |b: &Bp| {
+            let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
+            (w[b.p] + hw - b.rp, s[b.p] as i64, sp[b.p], penalty(b), !b.space)
+        };
+        let search = Search {
+            ends: bps.iter().map(end).chain([(total_w, total_s as i64, sp[it.len()], 0, false)]).collect(),
+            begins: (0..=n).map(begin).collect(),
+            measure: m,
+            rag: self.rag,
+            line_penalty: self.line_penalty,
+        };
+        let chosen = match &self.known {
+            Some(known) => known.get(search),
+            None => search.run().into(),
+        };
         self.emit(it, &bps, &chosen, m)
     }
 
@@ -1462,14 +1567,14 @@ impl Breaker {
 
 #[cfg(test)]
 mod tests {
-    use super::{breaks_after, Breaker, InChar};
+    use super::{breaks_after, InChar, Measure, Search};
     use super::is_joint;
 
     /// a word far wider than the measure takes a line of its own; the text
     /// around it is broken as ever
     #[test]
     fn very_wide_gaps_are_not_all_the_same() {
-        let b = Breaker::default();
+        let b = Search { ends: Vec::new(), begins: Vec::new(), measure: Measure { narrow: 0, first: (0, 0), rest: (0, 0) }, rag: false, line_penalty: 10 };
         let cost = |short: i32| b.line_cost(100_000 - short, 1, 2_000, 100_000, false).unwrap().0;
         assert!(cost(20_000) < cost(40_000) && cost(40_000) < cost(60_000));
         // a word alone, with the hole behind it
@@ -1499,6 +1604,57 @@ mod tests {
         let counts: Vec<usize> = lines.iter().map(|l| l.glyphs.len()).collect();
         assert_eq!((counts[0], counts[1]), (2, 5_000));
         assert!(counts[2..].iter().all(|&n| n <= 8), "{counts:?}");
+    }
+
+    #[test]
+    fn known_breaks_are_those_found_anew() {
+        use super::*;
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, rare: None };
+        let text = |lengths: &[usize]| {
+            let mut items = Vec::new();
+            for n in lengths {
+                items.extend((0..*n).map(|_| Item::G(g.clone())));
+                items.push(Item::Space(3_000));
+            }
+            items.pop();
+            items
+        };
+        let known = Rc::new(KnownBreaks::default());
+        // the second and third are as long as the first, and have as many words
+        for lengths in [[2, 5, 3, 7, 2, 4, 6, 1], [7, 1, 6, 2, 5, 4, 2, 3], [1, 6, 4, 2, 7, 3, 5, 2]] {
+            for (width, first) in [(60_000, (0, 0)), (90_000, (0, 0)), (60_000, (2, 15_000))] {
+                let items = text(&lengths);
+                let ends = |b: &mut Breaker| b.break_paragraph(&items, width, 0, first).iter().map(|l| l.glyphs.len()).collect::<Vec<_>>();
+                let anew = ends(&mut Breaker::default());
+                for _ in 0..2 {
+                    assert_eq!(ends(&mut Breaker::keeping(Some(known.clone()))), anew);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_plain_words_are_known_again() {
+        use super::*;
+        let fonts = Fonts::new(&[]).unwrap();
+        let word = |chars: &[InChar], change: fn(&mut ParaBuilder)| {
+            let mut b = ParaBuilder::new(&fonts, None);
+            change(&mut b);
+            for c in chars {
+                b.push_char(c.clone(), Style { font: 0, size: 10_000 });
+            }
+            b.plain_word().map(|w| w.0)
+        };
+        let typed = [InChar::Char('1'), InChar::Char('8')];
+        assert_eq!(word(&typed, |_| ()).as_deref(), Some("18"));
+        // another glyph for the same figure, a point to hyphenate at, a color,
+        // letter spacing, a place with a name
+        assert_eq!(word(&[InChar::Char('1'), InChar::OldStyle('8')], |_| ()), None);
+        assert_eq!(word(&[InChar::Char('1'), InChar::Char(SHY), InChar::Char('8')], |_| ()), None);
+        assert_eq!(word(&typed, |b| b.color = Some((1, 2, 3))), None);
+        assert_eq!(word(&typed, |b| b.strike = true), None);
+        assert_eq!(word(&typed, |b| b.tracking = 5), None);
+        assert_eq!(word(&typed, |b| b.next_places.push("here".into())), None);
     }
 
     #[test]

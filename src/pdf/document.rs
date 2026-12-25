@@ -773,8 +773,10 @@ const SRGB_ICC: &[u8] = include_bytes!("../../data/icc/sRGB-v2-micro.icc");
 /// 16 bytes in hex from two 64-bit FNV-1a hashes of `data`: an
 /// identifier, not a checksum anyone verifies
 fn file_id(data: &[u8]) -> String {
-    let fnv = |basis: u64| data.iter().fold(basis, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    format!("{:016X}{:016X}", fnv(0xcbf2_9ce4_8422_2325), fnv(0x6c62_272e_07bb_0142))
+    let fnv = |h: u64, b: u8| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    // (both at once: with photographs these are millions of bytes)
+    let (a, b) = data.iter().fold((0xcbf2_9ce4_8422_2325, 0x6c62_272e_07bb_0142), |(a, b), &x| (fnv(a, x), fnv(b, x)));
+    format!("{a:016X}{b:016X}")
 }
 
 fn xml_escape(s: &str) -> String {

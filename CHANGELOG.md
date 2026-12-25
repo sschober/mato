@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.22.3
+
+- Faster again, most of all with a table of contents, an index or references to pages. mato sets such a text twice, until its page
+  numbers are right, and now keeps the line breaks of the paragraphs that stay the same. Words that come again are not
+  put together from their letters again. The PDFs are the same to the byte, but for the version in them.
+
 ## 0.22.2
 
 - A third faster with long documents, and with a quarter less memory: the search for the line breaks leaves out lines that cannot

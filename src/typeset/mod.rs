@@ -619,8 +619,10 @@ pub struct Renderer {
     /// the words of the document and of the word list (`MATO_WORDS`, or
     /// ~/.local/share/mato/words.txt), lower case: a compound's joints
     lexicon: std::collections::HashSet<String>,
-    /// the hyphenation points found with them
-    points: para::KnownPoints,
+    /// its words as they were set, and their hyphenation points
+    words: para::KnownWords,
+    /// the breaks of its paragraphs, while it is set more than once
+    breaks: Option<Rc<para::KnownBreaks>>,
     /// the page of every named place, as the last pass set them, where
     /// the document prints page numbers (`Tree::PageNumber`, `Tree::Toc`,
     /// `Tree::Index`)
@@ -652,7 +654,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), points: Default::default(), page_of: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), words: Default::default(), breaks: None, page_of: Default::default(), warnings: Vec::new() })
 }
 
 /// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
@@ -2983,7 +2985,7 @@ impl Renderer {
         let s = p.s.clone();
         let s = &*s;
         let ll = s.line_length();
-        let mut breaker = Breaker::default();
+        let mut breaker = Breaker::keeping(self.breaks.clone());
         let typo_on = self.typo.is_some();
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let end = range.end;
@@ -4342,13 +4344,20 @@ impl Renderer {
         }
         self.lexicon = word_list().clone();
         vocabulary(tree, &mut self.lexicon);
-        self.points.clear();
+        self.words.clear();
         self.page_of.clear();
         if !prints_page_numbers(tree) {
             return self.pass(tree).0;
         }
-        // the numbers printed can move the text: until they are those of
-        // the pages as set
+        self.breaks = Some(Rc::default());
+        let document = self.settle(tree);
+        self.breaks = None;
+        document
+    }
+
+    /// the numbers printed can move the text: sets it until they are those of
+    /// the pages as set
+    fn settle(&mut self, tree: &Tree) -> Document {
         for _ in 0..PASSES {
             let (document, page_of) = self.pass(tree);
             if page_of == self.page_of {
@@ -4411,7 +4420,7 @@ impl Renderer {
     fn para_builder(&self) -> ParaBuilder<'_> {
         let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
         pb.lexicon = Some(&self.lexicon);
-        pb.known = Some(&self.points);
+        pb.known = Some(&self.words);
         pb
     }
 }
