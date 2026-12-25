@@ -14,6 +14,15 @@ li { margin: 0.2em 0; }
 li p { text-indent: 0; margin: 0 0 0.4em; }
 blockquote { margin: 0.8em 1.5em; }
 blockquote p:first-child { text-indent: 0; }
+.alert { margin: 0.8em 0; padding-left: 1em; border-left: 3px solid; }
+.alert p { text-align: left; }
+.alert-title, .alert-title + p { text-indent: 0; }
+.alert-title { font-weight: bold; break-after: avoid; page-break-after: avoid; }
+.alert-note { border-color: #0F6A8F; }
+.alert-tip { border-color: #35701F; }
+.alert-important { border-color: #7A3E9D; }
+.alert-warning { border-color: #8F5A00; }
+.alert-caution { border-color: #A32A2A; }
 hr { width: 30%; margin: 1.5em auto; border: 0; border-top: 1px solid; opacity: 0.4; }
 code, pre { font-family: monospace; font-size: 0.85em; hyphens: none; -webkit-hyphens: none; }
 pre { margin: 0.8em 0; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }

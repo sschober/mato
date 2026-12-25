@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 
 use crate::font::Font;
 use crate::highlight::{KINDS, NAMES};
+use crate::syntax::Alert;
 use crate::typeset::{Background, Content, Face, MarginBox, Offset, PageStyle, TitlePage, PT};
 
 /// basic units per inch
@@ -408,14 +409,28 @@ pub(crate) fn set_code_colors(st: &mut PageStyle) {
     let dark = dark_code(st);
     st.code_colors = if dark { crate::highlight::DARK } else { crate::highlight::LIGHT }.map(color);
     st.code_marked = color(crate::highlight::MARKED[usize::from(dark)]);
+    st.alert_colors = ALERTS[usize::from(st.text_color.is_some_and(is_light))];
+}
+
+fn is_light(c: Rgb) -> bool {
+    3 * u32::from(c.0) + 6 * u32::from(c.1) + u32::from(c.2) > 5 * 65_535
+}
+
+/// of the bar beside an alert and its title, on a light ground and on a dark one
+pub(crate) const ALERTS: [[Rgb; 5]; 2] = [
+    [hex(0x0F6A8F), hex(0x35701F), hex(0x7A3E9D), hex(0x8F5A00), hex(0xA32A2A)],
+    [hex(0x7CC4E0), hex(0x8FD08F), hex(0xC9A0E8), hex(0xE0B04C), hex(0xF29A9A)],
+];
+
+const fn hex(c: u32) -> Rgb {
+    (((c >> 16) & 255) as u16 * 257, ((c >> 8) & 255) as u16 * 257, (c & 255) as u16 * 257)
 }
 
 /// is code light on dark?
 pub(crate) fn dark_code(st: &PageStyle) -> bool {
-    let light = |c: Rgb| 3 * u32::from(c.0) + 6 * u32::from(c.1) + u32::from(c.2) > 5 * 65_535;
     match (st.code_background, st.code_color.or(st.text_color)) {
-        (Some(ground), _) => !light(ground),
-        (None, text) => text.is_some_and(light),
+        (Some(ground), _) => !is_light(ground),
+        (None, text) => text.is_some_and(is_light),
     }
 }
 
@@ -751,6 +766,7 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
             st.colors.push((n.to_string(), c));
         }
     }
+    let alerts = Alert::ALL.map(|a| st.colors.iter().find(|(n, _)| n.strip_prefix("alert-") == Some(a.name())).map(|(_, c)| *c));
     let mut language = None;
     let root = vars.iter().rev().find(|(n, _)| n == "--lang").map(|(_, v)| unquote(v));
     for l in lang.into_iter().chain(root) {
@@ -1071,6 +1087,9 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     let [title, section] = lone.map(|(show, look)| show.then_some(look));
     (st.title_page, st.section_page) = (title, section);
     set_code_colors(&mut st);
+    for (c, own) in st.alert_colors.iter_mut().zip(alerts) {
+        *c = own.unwrap_or(*c);
+    }
     for (c, part) in st.code_colors.iter_mut().zip(parts) {
         *c = part.unwrap_or(*c).filter(|_| code_colors);
     }
@@ -1577,6 +1596,8 @@ mod tests {
         assert_eq!(one("@page { size: A4 landscape }").style.paper_width, 842_000);
         assert_eq!(one("@page { size: 100mm 200mm; margin: 1cm }").style.paper_width, 283_465);
         assert_eq!(read(&[Sheet::text("t", ":root { --lang: de }")], Some("en")).unwrap().lang, "en");
+        assert_eq!(one(":root { --alert-tip: #000000 }").style.alert_colors[..2], [ALERTS[0][0], (0, 0, 0)]);
+        assert_eq!(one("body { color: white }").style.alert_colors, ALERTS[1]);
         assert!(one(":root { --lang: de }").style.german_quotes);
         assert_eq!(one("@page { margin: 10in }").warnings.len(), 1);
         for broken in ["body {", "body { font", "}", "{", "body { font: }", "@media print {", "a { color: var(--x }", "/*", "\"", "p { margin: 1 2 3 4 5 }"] {

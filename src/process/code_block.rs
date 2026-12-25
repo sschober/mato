@@ -16,7 +16,7 @@ fn walk(exp: Tree) -> Tree {
         Tree::List(b, l) => Tree::List(Box::new(walk(*b)), l),
         Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(walk(*b)), l, n),
         Tree::ListItem(b, l) => Tree::ListItem(Box::new(walk(*b)), l),
-        Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(walk(*b))),
+        Tree::BlockQuote(k, b) => Tree::BlockQuote(k, Box::new(walk(*b))),
         Tree::CodeBlock(kind, content) if diagram::is_diagram(&kind) => draw(kind, content),
         _ => exp,
     }

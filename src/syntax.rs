@@ -3,6 +3,43 @@
 
 use std::fmt;
 
+/// what a quotation that begins with `[!NOTE]` or the like is, as on GitHub
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alert {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
+impl Alert {
+    pub const ALL: [Alert; 5] = [Alert::Note, Alert::Tip, Alert::Important, Alert::Warning, Alert::Caution];
+
+    /// in small letters, as in `--alert-note`
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        ["note", "tip", "important", "warning", "caution"][self as usize]
+    }
+
+    /// the kind that a line names, `[!NOTE]`; capitals do not matter
+    #[must_use]
+    pub fn of(line: &str) -> Option<Alert> {
+        let name = line.trim().strip_prefix("[!")?.strip_suffix(']')?;
+        Alert::ALL.into_iter().find(|a| a.name().eq_ignore_ascii_case(name))
+    }
+
+    /// what stands above its text
+    #[must_use]
+    pub fn title(self, german: bool) -> &'static str {
+        if german {
+            ["Hinweis", "Tipp", "Wichtig", "Warnung", "Vorsicht"][self as usize]
+        } else {
+            ["Note", "Tip", "Important", "Warning", "Caution"][self as usize]
+        }
+    }
+}
+
 /// Expressions are the building blocks of an abstract syntax tree
 #[derive(Debug)]
 pub enum Tree {
@@ -85,7 +122,8 @@ pub enum Tree {
     OrderedList(Box<Tree>, u8, u32),
     /// at the start of a list item, `[x]` or `[ ]`
     Checkbox(bool),
-    BlockQuote(Box<Tree>),
+    /// `>`; with a first line such as `[!NOTE]` it is an alert
+    BlockQuote(Option<Alert>, Box<Tree>),
     Table(Box<Table>),
     /// a horizontal rule
     Rule,
@@ -283,7 +321,7 @@ impl Tree {
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
             | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
-            | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Titled(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => vec![b],
+            | Tree::OrderedList(b, ..) | Tree::BlockQuote(_, b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Titled(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => vec![b],
             Tree::Index(e) => e.iter_mut().map(|e| &mut e.text).collect(),
             Tree::Bibliography(r) => r.iter_mut().map(|r| &mut r.text).collect(),
             Tree::Toc(e) => e.iter_mut().map(|e| &mut e.text).collect(),
@@ -351,7 +389,7 @@ impl Tree {
                 | Tree::List(b, _)
                 | Tree::ListItem(b, _)
                 | Tree::OrderedList(b, ..)
-                | Tree::BlockQuote(b)
+                | Tree::BlockQuote(_, b)
                 | Tree::Strike(b)
                 | Tree::Source(b, _)
                 | Tree::Titled(b, _)
@@ -500,7 +538,7 @@ impl fmt::Display for Tree {
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
             Tree::Source(t, _) | Tree::Titled(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) => t.fmt(f),
-            Tree::OrderedList(t, ..) | Tree::BlockQuote(t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
+            Tree::OrderedList(t, ..) | Tree::BlockQuote(_, t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {
                 write!(f, "{} [label=\"\"];\n{} -> {};\n{t}", address_of(self), address_of(self), address_of(t))
             }
             Tree::Table(_) | Tree::Bibliography(_) | Tree::Toc(_) | Tree::Index(_) | Tree::Place(_) | Tree::Figure(_) | Tree::PageNumber(_) | Tree::HeadingNumber(..) | Tree::Rule | Tree::HardBreak | Tree::Checkbox(_) => write!(f, "{} [label=\"\"]", address_of(self)),

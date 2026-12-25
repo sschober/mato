@@ -24,6 +24,7 @@
   --link: #1a5490;
   --rule: #ccc;
   --code-keyword: #9B2C4A; --code-string: #4F7012; --code-comment: #707070; --code-number: #0F6A8F; --code-added: #35701F; --code-removed: #A32A2A; --code-marked: #FFF0BF;
+  --alert-note: #0F6A8F; --alert-tip: #35701F; --alert-important: #7A3E9D; --alert-warning: #8F5A00; --alert-caution: #A32A2A;
   /* Without this, native browser chrome (scrollbars foremost) renders in
      its light default regardless of --bg -- there's nothing here telling
      it the page might be dark. Matters most for the data-theme overrides
@@ -39,6 +40,7 @@
     --link: #7fb4e8;
     --rule: #444;
     --code-keyword: #F08CA6; --code-string: #A9CC6A; --code-comment: #9AA0A8; --code-number: #7CC4E0; --code-added: #8FD08F; --code-removed: #F29A9A; --code-marked: #4A4526;
+    --alert-note: #7CC4E0; --alert-tip: #8FD08F; --alert-important: #C9A0E8; --alert-warning: #E0B04C; --alert-caution: #F29A9A;
     color-scheme: dark;
   }
 }
@@ -58,6 +60,7 @@
   --link: #7fb4e8;
   --rule: #444;
   --code-keyword: #F08CA6; --code-string: #A9CC6A; --code-comment: #9AA0A8; --code-number: #7CC4E0; --code-added: #8FD08F; --code-removed: #F29A9A; --code-marked: #4A4526;
+  --alert-note: #7CC4E0; --alert-tip: #8FD08F; --alert-important: #C9A0E8; --alert-warning: #E0B04C; --alert-caution: #F29A9A;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -67,6 +70,7 @@
   --link: #1a5490;
   --rule: #ccc;
   --code-keyword: #9B2C4A; --code-string: #4F7012; --code-comment: #707070; --code-number: #0F6A8F; --code-added: #35701F; --code-removed: #A32A2A; --code-marked: #FFF0BF;
+  --alert-note: #0F6A8F; --alert-tip: #35701F; --alert-important: #7A3E9D; --alert-warning: #8F5A00; --alert-caution: #A32A2A;
   color-scheme: light;
 }
 
@@ -157,6 +161,16 @@ blockquote {
   margin: 1em 0; padding-left: 1em;
   border-left: 3px solid var(--rule); color: var(--muted);
 }
+
+/* > [!NOTE] and the like */
+.alert { --alert: var(--alert-note); margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--alert); }
+.alert-tip { --alert: var(--alert-tip); }
+.alert-important { --alert: var(--alert-important); }
+.alert-warning { --alert: var(--alert-warning); }
+.alert-caution { --alert: var(--alert-caution); }
+.alert-title { color: var(--alert); font-weight: bold; margin-bottom: 0.2em; }
+.alert-title, .alert-title + p { text-indent: 0; }
+.alert > :last-child { margin-bottom: 0; }
 
 /* title and author, for the styles that show them */
 .title-page { display: none; }

@@ -299,7 +299,7 @@ impl<'a> Divided<'a> {
                 }
                 Part::Start { name, attributes, empty } => {
                     let level = name.strip_prefix('h').and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=6).contains(n));
-                    let columns = open.iter().all(|(n, tag)| *n == "div" && !tag.is_empty());
+                    let columns = open.iter().all(|(n, tag)| *n == "div" && !tag.is_empty() && !tag.contains("\"alert "));
                     if let Some(level) = level.filter(|_| divided && columns) {
                         let long = self.here().body.len() > LONG;
                         if (level == 1 || level == 2 && long) && !blank(&self.here().body) {

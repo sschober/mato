@@ -554,8 +554,9 @@ impl Render for Renderer {
                 out
             }
             Tree::Checkbox(done) => if done { "[x] " } else { "[ ] " }.to_owned(),
-            Tree::BlockQuote(b) => {
-                let text = Self::unwrapped(*b);
+            Tree::BlockQuote(alert, b) => {
+                let first = alert.map_or_else(String::new, |a| format!("[!{}]\n", a.name().to_uppercase()));
+                let text = first + &Self::unwrapped(*b);
                 text.lines().map(|l| if l.is_empty() { ">\n".into() } else { format!("> {l}\n") }).collect()
             }
             Tree::Rule => "***\n".to_owned(),

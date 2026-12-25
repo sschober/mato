@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use super::{Parser, MAX_DEPTH};
 use crate::escapes;
 use crate::process::bibliography;
-use crate::syntax::{empty, footnote, heading, hyperref, lit, prelit, Align, Table, Tree};
+use crate::syntax::{empty, footnote, heading, hyperref, lit, prelit, Alert, Align, Table, Tree};
 use std::collections::HashMap;
 
 /// `[name]: url` and `[^name]: text` lines, by name
@@ -731,8 +731,12 @@ impl<'a> Parser<'a> {
             text.push('\n');
             self.go_to(self.current_position + line.len() + 1);
         }
+        // (an alert with nothing in it is a quotation, as on GitHub)
+        let (first, below) = text.split_once('\n').unwrap_or((&text, ""));
+        let alert = Alert::of(first).filter(|_| !below.trim().is_empty());
+        let (text, line_no) = if alert.is_some() { (below, line_no + 1) } else { (text.as_str(), line_no) };
         let body = self.sub(text.trim_end_matches('\n'), Part::Blocks, line_no, 0, 2);
-        self.written(Tree::BlockQuote(Box::new(body)), start)
+        self.written(Tree::BlockQuote(alert, Box::new(body)), start)
     }
 
     fn parse_tilde_fence(&mut self) -> Tree {
@@ -1659,7 +1663,11 @@ mod tests {
     #[test]
     fn quotations() {
         has("> a\n> b\n>\n> - c\n\nd", &["BlockQuote(", "Paragraph", "List("]);
-        has("> a\n> > b", &["BlockQuote(Cat(Cat(L(\"a\"), LineBreak), BlockQuote(L(\"b\"))))"]);
+        has("> a\n> > b", &["BlockQuote(None, Cat(Cat(L(\"a\"), LineBreak), BlockQuote(None, L(\"b\"))))"]);
+        has("> [!note] \n> b", &["BlockQuote(Some(Note), L(\"b\"))"]);
+        for s in ["> [!NOTE]", "> [!NOTE]\n>\n", "> [!NOTE] a\n> b", "> [!NEWS]\n> b", "> a\n> [!NOTE]"] {
+            has(s, &["BlockQuote(None, "]);
+        }
         hasnt("x\n>(a note) y", "BlockQuote");
         hasnt(">>(m)\nx", "BlockQuote");
     }

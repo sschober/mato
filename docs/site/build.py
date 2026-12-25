@@ -46,6 +46,7 @@ SNIPPETS = {
     "22-index": ("Index", "<code>#(term)</code> marks a term, and <code>//index</code> lists them all with their pages. What stands before a <code>=</code> is shown in the text, what follows it goes into the index, with <code>&gt;</code> for a term below another. A web page names the sections."),
     "23-columns": ("Columns", "<code>//columns 2</code> sets what follows in two columns, which end level, and <code>//columns 1</code> goes back to one. For a whole text the style sheet says <code>body { columns: 2; }</code>."),
     "24-formulas": ("Formulas", "What stands between dollar signs is a formula, written as in LaTeX: one sign on each side in the line, two on a line of its own. A name behind it gives it a number to refer to."),
+    "25-alerts": ("Alerts", "A quotation that begins with <code>[!NOTE]</code>, <code>[!TIP]</code>, <code>[!IMPORTANT]</code>, <code>[!WARNING]</code> or <code>[!CAUTION]</code> stands out, as on GitHub. The style sheet can change the colors."),
     "16-errors": ("Mistakes", "A mark without its partner stays text, and mato says where. The parser goes on with the rest."),
 }
 

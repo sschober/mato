@@ -153,6 +153,20 @@ A quotation is set apart from the text around it. Each of its lines starts with 
 > > further quotations
 ```
 
+#### Alerts
+
+A quotation whose first line is `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` stands out from the text,
+as on GitHub:
+
+```markdown
+> [!WARNING]
+> Do not open the oven in the first twenty minutes.
+```
+
+It gets a title and a bar in a color of its own. In a German document the titles are Hinweis, Tipp, Wichtig, Warnung and
+Vorsicht. The name stands alone on its line, in capitals or not; with another name, or with nothing below it, the text stays a
+quotation. The [style sheet](style.md#colors-of-alerts) can change the colors.
+
 ### Tables
 
 A table is written with bars between its columns and a line of hyphens under its head:
@@ -288,6 +302,7 @@ What is to be known about a document, such as its title and its author, can stan
 ---
 title: Why mato?
 author: Sven Schober
+lang: en
 ---
 ```
 
@@ -295,6 +310,9 @@ The block is a `---` line, then `key: value` lines, then a closing
 `---` line. `title` and `author` become the PDF's document properties, and
 `title` the title of the HTML page. Some styles set them on a title page. In an e-book
 (`mato epub`), `cover: picture.jpg` names the picture for its cover. Other keys are left alone.
+
+`lang` is the language, `en` or `de` (`de-AT` is German, too). It decides on hyphenation, quotation marks and the words mato adds,
+and goes before the `--lang` of the style sheet, but not before `--lang` on the command line.
 
 ### Images
 

@@ -85,7 +85,7 @@ Some of it only the author can do:
 - **Describe your pictures.** The text in the brackets of `![…](picture.jpg)` is what is read instead of the picture. A
   picture without one is taken for an ornament and passed over.
 - **Leave out no heading level.** Begin with `#`, and put a `###` only below a `##`.
-- **Say the language.** English is the default; German has `--lang: de` in the style sheet or `--lang de` when
+- **Say the language.** English is the default; German has `lang: de` in the meta data, `--lang: de` in the style sheet or `--lang de` when
   you call mato.
 - **Give the document a title** in its [meta data](syntax.html#meta-data-block). Without one, the first heading is its title.
 - **Mind the contrast.** Your style sheet can set any color. Pale gray on white is hard to read for many.

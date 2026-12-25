@@ -483,3 +483,27 @@ A = \begin{pmatrix} \cos\varphi & -\sin\varphi \\
 ```
 
 <img src="../assets/showcase/24-formulas.png" alt="Formulas, set by mato" width="397">
+
+## Alerts
+
+A quotation that begins with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` stands out, as on GitHub. The style sheet can change the colors.
+
+```text
+# Bread without kneading
+
+Stir flour, water, salt and a little yeast, and leave the dough
+alone until the next day.
+
+> [!TIP]
+> Wet hands do not stick to it.
+
+> [!WARNING]
+> The pot goes into the oven empty and comes out at 250 degrees.
+> Two dry cloths are better than one.
+
+> [!NOTE]
+> - Flour: 400 g
+> - Water: 320 g
+```
+
+<img src="../assets/showcase/25-alerts.png" alt="Alerts, set by mato" width="397">

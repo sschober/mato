@@ -83,6 +83,8 @@ pub struct PageStyle {
     /// of keywords, strings …, as in `highlight::Kind`, and behind lines that stand out
     pub code_colors: [Option<(u16, u16, u16)>; crate::highlight::KINDS],
     pub code_marked: Option<(u16, u16, u16)>,
+    /// of alerts, in the order of `Alert::ALL`
+    pub alert_colors: [(u16, u16, u16); 5],
     /// the family for formulas (`--math-font`); None: the best there is
     pub math_font: Option<String>,
     /// how wide diagrams and images without a size are set (None: a diagram
@@ -286,6 +288,7 @@ impl PageStyle {
             background: None,
             marker_color: None,
             code_background: None,
+            alert_colors: crate::css::ALERTS[0],
             code_color: None,
             code_colors: highlight::LIGHT.map(crate::css::color),
             code_marked: crate::css::color(highlight::MARKED[0]),
@@ -399,7 +402,7 @@ enum Block {
     /// `quote`: how many quotations it is in; `joined`: it goes on after a
     /// line break in the one above
     /// `tag`, here and below: the element of the structure it is
-    Para { tag: usize, items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Tagged>, item: Option<ListItem>, quote: i32, joined: bool },
+    Para { tag: usize, items: Vec<Item>, indent: bool, dropcap: Option<DropCap>, notes: Vec<Tagged>, item: Option<ListItem>, quote: i32, joined: bool, bars: Vec<Bar> },
     /// a left margin note, level with the next line
     LeftNote(Tagged),
     /// `title` and `name` for the PDF bookmark
@@ -414,11 +417,13 @@ enum Block {
     /// `inset`: where the text of the list item it is in starts
     /// `marked`: which of them stand out
     /// `numbers`: what stands before each, and how wide that is
-    Code { lines: Vec<Line>, marked: Vec<bool>, inset: i32, numbers: (Vec<Option<Line>>, i32) },
+    Code { lines: Vec<Line>, marked: Vec<bool>, inset: i32, numbers: (Vec<Option<Line>>, i32), bars: Vec<Bar> },
     /// an image, centered, with its label below
     Image(Image),
+    /// the end of an alert whose last part draws no bar of its own
+    Bars(Vec<Bar>),
     /// `caption`: above it, like an image's; `name`: a place links lead to
-    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, spans: Vec<[usize; 4]>, caption: Vec<Line>, name: Option<String> },
+    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, spans: Vec<[usize; 4]>, caption: Vec<Line>, name: Option<String>, inset: i32 },
     /// a formula on a line of its own; `number`: "(1)", at the right edge
     Formula { line: Line, set: Rc<math::Setting>, number: Option<Line>, name: String, inset: i32 },
     /// a horizontal rule
@@ -547,6 +552,16 @@ const LIST_SHIFT: i32 = 18 * PT;
 
 /// how far a quotation is indented on both sides
 const QUOTE_SHIFT: i32 = 18 * PT;
+const BAR_WIDTH: i32 = 2 * PT;
+
+/// the bar beside an alert; each has a number, so that it is one bar from
+/// its first line to its last
+#[derive(Clone, Copy)]
+struct Bar {
+    id: usize,
+    x: i32,
+    color: Rgb,
+}
 
 /// a list being collected
 struct OpenList {
@@ -668,7 +683,7 @@ fn vocabulary(t: &Tree, out: &mut std::collections::HashSet<String>) {
             }
             Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
             | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::LeftSidenote(b)
-            | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
+            | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(_, b)
             | Tree::Strike(b) | Tree::Source(b, _) | Tree::Cite(b, _) => stack.push(b),
             Tree::Bibliography(r) => stack.extend(r.iter().map(|r| &r.text)),
             Tree::Toc(e) => stack.extend(e.iter().map(|e| &e.text)),
@@ -696,7 +711,7 @@ fn prints_page_numbers(t: &Tree) -> bool {
             Tree::PageNumber(_) | Tree::Toc(_) | Tree::Index(_) => return true,
             Tree::Document(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::Quote(b)
             | Tree::Footnote(b) | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _)
-            | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b) | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
+            | Tree::ListItem(b, _) | Tree::OrderedList(b, ..) | Tree::BlockQuote(_, b) | Tree::Strike(b) | Tree::Source(b, _) => stack.push(b),
             Tree::Table(t) => stack.extend(t.rows.iter().flatten()),
             Tree::Image(b, ..) => stack.push(b),
             Tree::Figure(f) => stack.extend([&f.body, &f.caption]),
@@ -908,6 +923,16 @@ fn plain_text(chars: &[InChar], german: bool) -> String {
     out.trim().to_string()
 }
 
+/// does it begin with something that has a blank line above it?
+fn begins_apart(t: &Tree) -> bool {
+    match t {
+        Tree::Cat(..) => t.cat_parts().into_iter().find(|p| !matches!(p, Tree::Empty() | Tree::LineBreak())).is_some_and(begins_apart),
+        Tree::Source(b, _) => begins_apart(b),
+        Tree::Table(_) | Tree::CodeBlock(..) | Tree::Diagram(_) | Tree::Image(..) | Tree::Figure(_) => true,
+        _ => false,
+    }
+}
+
 /// the keys (in lower case) and values of a document's meta data
 #[must_use]
 pub fn meta_data(t: &Tree) -> Vec<(String, String)> {
@@ -986,6 +1011,9 @@ struct Collector<'a> {
     lists: Vec<OpenList>,
     /// how many quotations the text is in
     quote: i32,
+    /// the bars of the alerts it is in, and how many there were so far
+    bars: Vec<Bar>,
+    alerts: usize,
     strike: bool,
     /// the next paragraph goes on after a line break
     joined: bool,
@@ -1033,6 +1061,8 @@ impl<'a> Collector<'a> {
             in_item: None,
             lists: Vec::new(),
             quote: 0,
+            bars: Vec::new(),
+            alerts: 0,
             strike: false,
             joined: false,
             run: false,
@@ -1354,9 +1384,9 @@ impl<'a> Collector<'a> {
                 img.name = its_name;
                 self.blocks.push(Block::Image(img));
             }
-            Some(Block::Table { tag, align, rows, spans, .. }) => {
+            Some(Block::Table { tag, align, rows, spans, inset, .. }) => {
                 let caption = if lines.is_empty() { lines } else { tagged(lines, self.structure.caption(tag)) };
-                self.blocks.push(Block::Table { tag, align, rows, spans, caption, name: its_name });
+                self.blocks.push(Block::Table { tag, align, rows, spans, caption, name: its_name, inset });
             }
             // a diagram shown as code
             other => {
@@ -1395,7 +1425,7 @@ impl<'a> Collector<'a> {
         }
         self.end_para();
         let number = if m.number.is_empty() { None } else { self.r.plain_line(&format!("({})", m.number).chars().map(InChar::Char).collect::<Vec<_>>(), self.style(Face::R, size)) };
-        let inset = self.in_item.as_ref().map_or(0, |i| i.text_x);
+        let inset = self.in_item.as_ref().map_or(0, |i| i.text_x) + self.quote_inset();
         // no wider than the line
         let room = self.measure - inset - number.as_ref().map_or(0, |n| n.width + size);
         let mut whole = set.whole(&node, true);
@@ -1436,6 +1466,11 @@ impl<'a> Collector<'a> {
         b
     }
 
+    /// how far quotations move their text to the right
+    fn quote_inset(&self) -> i32 {
+        (self.quote * QUOTE_SHIFT).min(self.measure / 3)
+    }
+
     fn end_para(&mut self) {
         if let Some(mut b) = self.cur.take() {
             if b.is_empty() {
@@ -1466,7 +1501,7 @@ impl<'a> Collector<'a> {
             let above = self.blocks.iter().rev().find_map(|b| if let Block::Para { tag, .. } = b { Some(*tag) } else { None });
             let tag = above.filter(|_| joined).or(self.para_tag).unwrap_or_else(|| self.structure.add("P"));
             self.structure.place_notes();
-            self.blocks.push(Block::Para { tag, items, indent, dropcap, notes, item, quote: self.quote, joined });
+            self.blocks.push(Block::Para { tag, items, indent, dropcap, notes, item, quote: self.quote, joined, bars: self.bars.clone() });
             self.after_heading = false;
         }
     }
@@ -1528,7 +1563,7 @@ impl<'a> Collector<'a> {
             );
         }
         self.structure.place_notes();
-        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, spans: t.spans.clone(), caption: Vec::new(), name: None });
+        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, spans: t.spans.clone(), caption: Vec::new(), name: None, inset: self.quote_inset() });
     }
 
     fn open_list(&mut self, b: &Tree, number: Option<u32>, size: i32) {
@@ -1805,7 +1840,7 @@ impl<'a> Collector<'a> {
                 code_text(body, &mut src);
                 let st = self.style(Face::Code, size);
                 let lines = src.strip_suffix('\n').unwrap_or(&src).split('\n').collect::<Vec<_>>();
-                let inset = self.in_item.as_ref().map_or(0, |i| i.text_x);
+                let inset = self.in_item.as_ref().map_or(0, |i| i.text_x) + self.quote_inset();
                 let s = &self.r.style;
                 // (in a field there is as much room on the right as on the
                 // left)
@@ -1849,7 +1884,7 @@ impl<'a> Collector<'a> {
                 }
                 let lines = set;
                 self.warnings.extend(warnings);
-                self.blocks.push(Block::Code { lines, marked, inset, numbers: (of_lines, gutter) });
+                self.blocks.push(Block::Code { lines, marked, inset, numbers: (of_lines, gutter), bars: self.bars.clone() });
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -1928,16 +1963,40 @@ impl<'a> Collector<'a> {
                     self.item = self.in_item.clone();
                 }
             }
-            Tree::BlockQuote(b) => {
+            Tree::BlockQuote(alert, b) => {
                 self.before_block(was_para_break);
-                self.quote += 1;
-                self.structure.open("BlockQuote");
+                self.structure.open(if alert.is_some() { "Div" } else { "BlockQuote" });
                 self.cont_text = true;
                 self.at_para_break = false;
+                if let Some(a) = alert {
+                    let color = self.r.style.alert_colors[*a as usize];
+                    let x = self.in_item.as_ref().map_or(0, |i| i.text_x) + self.quote_inset();
+                    self.alerts += 1;
+                    self.bars.push(Bar { id: self.alerts, x, color });
+                    self.quote += 1;
+                    self.item = self.in_item.clone();
+                    let outer = self.color.replace(color);
+                    self.walk(&Tree::Literal(a.title(self.r.style.german_quotes).into()), Face::B, size);
+                    self.end_para();
+                    self.color = outer;
+                    self.cont_text = true;
+                    self.at_para_break = false;
+                    if begins_apart(b) {
+                        self.blocks.push(Block::Blank);
+                    }
+                } else {
+                    self.quote += 1;
+                }
                 self.item = self.in_item.clone();
                 self.walk(b, face, size);
                 self.end_para();
                 self.structure.close();
+                if alert.is_some() {
+                    if !matches!(self.blocks.last(), Some(Block::Para { .. } | Block::Code { .. })) {
+                        self.blocks.push(Block::Bars(self.bars.clone()));
+                    }
+                    self.bars.pop();
+                }
                 self.quote -= 1;
                 self.after_block();
             }
@@ -2380,6 +2439,39 @@ struct Fill {
     /// the blank line after the date heading's rule only takes effect
     /// before another heading
     rule_space: bool,
+    /// the last bars of alerts: whose, on which page or column, and which
+    /// of its marks
+    bars: Vec<(usize, usize, usize)>,
+}
+
+impl Fill {
+    /// the bars beside the line on grid line `n`: new ones, or those of the
+    /// lines above reach down to it
+    fn bars(&mut self, p: &mut Pages, bars: &[Bar], n: i32) {
+        self.bars_to(p, bars, n, 0);
+    }
+
+    /// `more`: how much further down
+    fn bars_to(&mut self, p: &mut Pages, bars: &[Bar], n: i32, more: i32) {
+        let (y, size) = (p.s.grid(n), p.s.size);
+        let (top, end, left) = (y - size * 4 / 5, y + size / 4 + more, p.s.left);
+        let bar = |x: i32, y: i32, h: i32, color: Rgb| {
+            let shape = Shape::rect(0, 0, BAR_WIDTH, h, color);
+            Mark::Image { y, x, w: BAR_WIDTH, h, path: Pic::Drawing(Rc::new(Drawn { shapes: vec![shape], labels: Vec::new() })), tag: 0 }
+        };
+        for b in bars {
+            let begun = self.bars.iter().find(|(id, serial, _)| *id == b.id && *serial == p.serial).and_then(|(.., at)| p.page().get_mut(*at));
+            if let Some(m) = begun {
+                let y = *m.y();
+                *m = bar(left + b.x, y, end - y, b.color);
+            } else {
+                let at = p.page().len();
+                self.bars.retain(|(id, ..)| *id != b.id);
+                self.bars.push((b.id, p.serial, at));
+                p.page().push(bar(left + b.x, top, end - top, b.color));
+            }
+        }
+    }
 }
 
 impl Pages {
@@ -2759,7 +2851,7 @@ impl Renderer {
     fn set_pages(&self, blocks: &[Block], footnotes: &[Tagged]) -> (Vec<Vec<Mark>>, Vec<usize>) {
         let s = Rc::new(self.style.clone());
         let mut p = Pages::new(s);
-        let mut st = Fill { first_block: true, sections: Vec::new(), bookmarks: 1, prev_rule: false, note_lines_above: 0, rule_space: false };
+        let mut st = Fill { first_block: true, sections: Vec::new(), bookmarks: 1, prev_rule: false, note_lines_above: 0, rule_space: false, bars: Vec::new() };
         self.fill(&mut p, &mut st, blocks, 0..blocks.len(), footnotes);
         (p.finish(), st.sections)
     }
@@ -3029,7 +3121,28 @@ impl Renderer {
                         }
                     }
                 }
-                Block::Para { tag, items, indent, dropcap, notes, item, quote, joined } => {
+                Block::Bars(bars) => {
+                    if !p.at_top() {
+                        st.bars_to(p, bars, p.n - 1, p.s.leading / 3);
+                    }
+                }
+                Block::Para { tag, items, indent, dropcap, notes, item, quote, joined, bars } => {
+                    // the title of an alert stays with its text, of which up to
+                    // three lines may have to stay together, with their notes
+                    if bars.last().is_some_and(|b| st.bars.iter().all(|(id, ..)| *id != b.id)) && !p.at_top() {
+                        let mut need = 2;
+                        let mut notes = 0;
+                        if let Some(Block::Para { items, .. }) = blocks.get(bi + 1) {
+                            let inset = (quote * QUOTE_SHIFT).min(ll / 3);
+                            need = breaker.break_greedy(items, ll - inset).len().clamp(1, 3) as i32 + s.para_space;
+                            for m in items.iter().filter_map(|i| if let Item::Mark(m) = i { Some(*m) } else { None }) {
+                                notes += breaker.break_greedy(&footnotes[m].items, ll).len();
+                            }
+                        }
+                        if !p.fits(p.n + need, notes.min(MOVED_NOTES)) {
+                            p.next_page();
+                        }
+                    }
                     let inset = (quote * QUOTE_SHIFT).min(ll / 3);
                     let full = ll;
                     // a term of an index stays with the first one below it
@@ -3184,6 +3297,7 @@ impl Renderer {
                         if !own.is_empty() {
                             self.add_notes(p, own, i as i32 >= orphans);
                         }
+                        st.bars(p, bars, p.n);
                         let y = s.grid(p.n);
                         let mut l = l;
                         // a table of contents' page number, which comes after
@@ -3217,7 +3331,7 @@ impl Renderer {
                         p.n += 1 + if i + 2 == more.len() { more[i + 1] } else { 0 };
                     }
                 }
-                Block::Code { lines, marked, inset, numbers: (numbers, gutter) } => {
+                Block::Code { lines, marked, inset, numbers: (numbers, gutter), bars } => {
                     // its lines run on the grid, with one blank line above
                     // and one below; a block that does not fit goes on
                     // across the page break
@@ -3254,6 +3368,9 @@ impl Renderer {
                     // the block and one more line must end above the
                     // footnotes
                     if !p.at_top() && s.grid(p.n + k) + 1 < p.trap() {
+                        for i in [0, k - 1] {
+                            st.bars(p, bars, p.n + i);
+                        }
                         let first = s.grid(p.n);
                         p.page().extend(field(first, k));
                         let mut from = 0;
@@ -3282,6 +3399,7 @@ impl Renderer {
                             if !p.fits(p.n, 0) {
                                 p.next_page();
                             }
+                            st.bars(p, bars, p.n);
                             let y = s.grid(p.n);
                             p.page().extend(field(y, 1));
                             if *stands_out {
@@ -3338,12 +3456,12 @@ impl Renderer {
                     p.page().push(mark);
                     p.n += 1;
                 }
-                Block::Table { align, rows, spans, caption, name, .. } => {
+                Block::Table { align, rows, spans, caption, name, inset, .. } => {
                     if std::mem::take(&mut st.rule_space) {
                         p.n -= 1;
                     }
                     let waiting = p.floats.len();
-                    self.set_table(p, &mut breaker, align, (rows, spans), footnotes, (caption, name.as_deref()));
+                    self.set_table(p, &mut breaker, (align, *inset), (rows, spans), footnotes, (caption, name.as_deref()));
                     if p.floats.len() > waiting {
                         next = close_gap(p, blank, blocks, next);
                     }
@@ -3687,10 +3805,10 @@ impl Renderer {
     /// a table on the line grid, with a rule above, below and under its
     /// head: as wide as its text, or as the line with the wide columns
     /// broken; the head again on every page
-    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, align: &[Align], (rows, spans): (&[Vec<Tagged>], &[[usize; 4]]), footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>)) {
+    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, (align, inset): (&[Align], i32), (rows, spans): (&[Vec<Tagged>], &[[usize; 4]]), footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>)) {
         let s = p.s.clone();
         let s = &*s;
-        let ll = s.line_length();
+        let ll = s.line_length() - inset;
         let gap = s.size * 3 / 2;
         let cols = align.len() as i32;
         if cols == 0 {
@@ -3726,7 +3844,7 @@ impl Renderer {
             open.remove(0);
         }
         let total: i32 = widths.iter().sum::<i32>() + gap * (cols - 1);
-        let x0 = s.left + if s.ragged { 0 } else { ((ll - total) / 2).max(0) };
+        let x0 = s.left + inset + if s.ragged { 0 } else { ((ll - total) / 2).max(0) };
         // how wide each cell is, over its columns
         let mut wide = vec![widths.clone(); rows.len()];
         for [r, c, high, n] in spans {
@@ -3759,7 +3877,7 @@ impl Renderer {
         if name.is_some() && !notes && !p.at_top() && (waits || !p.fits(p.n + all - 1, 0)) && all < s.lines_per_page() {
             let mut own = Pages::new(p.s.clone());
             (own.n, own.top_n) = (0, 0);
-            self.set_table(&mut own, breaker, align, (rows, spans), footnotes, (caption, name));
+            self.set_table(&mut own, breaker, (align, inset), (rows, spans), footnotes, (caption, name));
             p.floats.push(Float::Table(own.pages.swap_remove(0), own.n + 1));
             return;
         }
@@ -4869,6 +4987,27 @@ mod tests {
         assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography), left out"]);
     }
 
+    #[test]
+    fn an_alert_has_one_bar_on_each_page() {
+        let Some(mut r) = diary() else { return };
+        let bars = |d: &Document| -> Vec<Vec<(i32, i32)>> {
+            let of = |p: &Page| p.marks.iter().filter_map(|m| if let Mark::Image { y, w: BAR_WIDTH, h, .. } = m { Some((*y, *h)) } else { None }).collect();
+            d.pages.iter().map(of).collect()
+        };
+        let d = prepared(&mut r, "> [!NOTE]\n> One.\n>\n> ```\n> Two\n> ```\n>\n> - Three\n");
+        let (first, last) = (at(&d, "Hinweis").0, at(&d, "Three").0);
+        assert_eq!(bars(&d), [[(first - r.style.size * 4 / 5, last - first + r.style.size * 4 / 5 + r.style.size / 4)]]);
+        // a title never stands alone at the end of a page
+        let lines = r.style.lines_per_page();
+        for n in lines - 8..lines + 2 {
+            for text in ["Word and\\\n> more\\\n> of it.".to_string(), "Word^(A note.) ".to_string() + &"and more ".repeat(20), "Word".to_string()] {
+                let d = prepared(&mut r, &("x\\\n".repeat(n as usize) + "x\n\n> [!TIP]\n> " + &text + "\n"));
+                assert_eq!(find(&d, "Tipp").0, find(&d, "Word").0, "{n} {text}");
+                assert!(bars(&d).iter().all(|b| b.len() < 2), "{n}");
+            }
+        }
+    }
+
     /// the elements as text: `H1 P(Link) L(LI(Lbl LBody(P)))`
     fn structure_of(d: &Document, i: usize) -> String {
         let e = &d.elements[i];
@@ -4896,6 +5035,7 @@ mod tests {
         check("# A\n\nText^(A note.) here.\n\n## B\n\n>(beside) More.\n", "H1 P Note H2 P Note");
         check("- a\n- b\n  - c\n\n1. d\n", "L(LI(Lbl LBody(P)) LI(Lbl LBody(P L(LI(Lbl LBody(P)))))) L(LI(Lbl LBody(P)))");
         check("> quoted\n>\n> - a\n\nText\n", "BlockQuote(P L(LI(Lbl LBody(P)))) P");
+        check("> [!TIP]\n> a\n\nb\n", "Div(P P) P");
         check("a\\\nb\n\n```\nx\n\n  y z\n```\n", "P P(Code Code)");
         check("| a | b |\n|--|--|\n| 1^(n) |  |\n\n: Few/few/\n", "Table(Caption TR(TH TH) TR(TD TD)) Note");
         check("# A\n\n//toc\n\n## B\n", "H1 TOC(TOCI(Reference)) H2");

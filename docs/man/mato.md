@@ -71,7 +71,7 @@ the hyphenation patterns.
   mato's defaults, whatever `style.css` there is.
 
 - `-l`, `--lang` `en`|`de`\
-  the language, for hyphenation and quotation marks. Without it the style
+  the language, for hyphenation and quotation marks. Without it `lang` in the document, else the style
   sheet's counts, else English.
 
 - `-h`, `--help`\

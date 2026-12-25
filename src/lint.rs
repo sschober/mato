@@ -18,6 +18,10 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
 pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
     let (mut tree, mut diags) = Parser::parse_with_diagnostics(text);
     diags.extend(check_tree(&tree, text));
+    if let Some(Err(l)) = crate::topdf::language(text) {
+        let line = text.lines().position(|t| t.to_lowercase().starts_with("lang")).map_or(1, |n| n + 1);
+        diags.push(Diagnostic { line, col: 1, message: crate::topdf::unknown_language(&l) });
+    }
     diags.extend(check_citations(&mut tree, text, path, || {
         // (the style sheet is read only if it matters)
         crate::locate(path, "style.css")
@@ -133,7 +137,7 @@ impl Walk {
             Tree::CodeBlock(kind, b) if crate::diagram::is_diagram(kind) => self.diagrams.push(crate::diagram::code_source(b)),
             Tree::Document(b) | Tree::Bold(b) | Tree::Italic(b) | Tree::BoldItalic(b) | Tree::SmallCaps(b)
             | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b) | Tree::List(b, _)
-            | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) | Tree::OrderedList(b, ..) | Tree::BlockQuote(b)
+            | Tree::ListItem(b, _) | Tree::MetaDataBlock(b) | Tree::OrderedList(b, ..) | Tree::BlockQuote(_, b)
             | Tree::Strike(b) | Tree::Source(b, _) | Tree::Titled(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => self.walk(b, in_mark),
             Tree::Table(t) => t.rows.iter().flatten().for_each(|c| self.walk(c, in_mark)),
             Tree::Cat(..) => {
@@ -213,6 +217,13 @@ mod tests {
         let d = lint(">>(\\{red}s)\ntext \\{red}more\n");
         assert_eq!(d.len(), 1, "{d:?}");
         assert_eq!((d[0].line, d[0].col), (2, 6));
+    }
+
+    #[test]
+    fn unknown_language() {
+        let d = lint("---\ntitle: x\nlang: fr\n---\n\na\n");
+        assert_eq!(d.iter().map(|d| (d.line, d.message.as_str())).collect::<Vec<_>>(), [(3, "lang: en or de, not 'fr'")]);
+        assert!(lint("---\nlang: de\n---\n\na\n").is_empty());
     }
 
     #[test]

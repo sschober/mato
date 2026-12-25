@@ -66,8 +66,22 @@ impl Job {
     }
 
     /// the page setup from the style sheets
+    /// (a `lang` in the document's meta data goes before the style's, `self.lang`
+    /// before both)
     pub fn setup(&self) -> Result<css::Setup, String> {
-        let lang = self.lang.as_deref();
+        let own = if self.lang.is_none() { self.text().ok().and_then(|t| language(&t)) } else { None };
+        match own {
+            Some(Err(l)) => {
+                let mut setup = self.setup_in(None)?;
+                setup.warnings.push(unknown_language(&l));
+                Ok(setup)
+            }
+            Some(Ok(l)) => self.setup_in(Some(l)),
+            None => self.setup_in(self.lang.as_deref()),
+        }
+    }
+
+    fn setup_in(&self, lang: Option<&str>) -> Result<css::Setup, String> {
         if !self.styles.is_empty() {
             let sheets: Vec<Sheet> = self.styles.iter().map(|s| Sheet::named(s)).collect::<Result<_, _>>()?;
             return css::read(&sheets, lang);
@@ -203,6 +217,29 @@ impl Job {
     }
 }
 
+/// the language in the meta data at a text's beginning, `lang: de` (or
+/// `de-AT`): `en` or `de`; Err: one that mato does not know
+#[must_use]
+pub fn language(text: &str) -> Option<Result<&'static str, String>> {
+    let head = text.strip_prefix("---")?;
+    let block = &text[..3 + head.find("\n---")? + 4];
+    let tree = crate::parser::Parser::parse(block);
+    let value = typeset::meta_data(&tree).into_iter().find(|(k, _)| k == "lang").map(|(_, v)| v.trim().trim_matches(['"', '\'']).trim().to_string());
+    tree.dispose();
+    let value = value.filter(|v| !v.is_empty())?;
+    Some(match value.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "en" => Ok("en"),
+        "de" => Ok("de"),
+        _ => Err(value),
+    })
+}
+
+/// what mato says to it
+#[must_use]
+pub fn unknown_language(l: &str) -> String {
+    format!("lang: en or de, not '{l}'")
+}
+
 /// the characters one font does not have in one warning, not in one each:
 /// a word in Hebrew would give half a dozen
 fn join_missing(warnings: Vec<String>) -> Vec<String> {
@@ -257,5 +294,39 @@ mod tests {
         assert_eq!(join_missing(vec![one.clone()]), [one.clone()]);
         let all = join_missing(vec![w("image x.jpg: no such file, space left empty"), one, w("unknown color x"), w("AlegreyaR has no ל (U+05DC), no other font either: left out")]);
         assert_eq!(all, ["image x.jpg: no such file, space left empty", "AlegreyaR has no ש ל, no other font either: left out", "unknown color x"]);
+    }
+
+    #[test]
+    fn language_of_the_document() {
+        for (text, want) in [
+            ("---\nlang: de\n---\nx", Some(Ok("de"))),
+            ("---\ntitle: a\nLang: \"de-AT\"\n---\n", Some(Ok("de"))),
+            ("---\nlang: en_GB\n---", Some(Ok("en"))),
+            ("---\nlang: fr\n---\n", Some(Err("fr".to_string()))),
+            ("---\nlang:\n---\n", None),
+            ("---\ntitle: a\n---\nlang: de\n", None),
+            ("x\n\n---\nlang: de\n---\n", None),
+            ("---\nlang: de\n", None),
+            ("", None),
+        ] {
+            assert_eq!(language(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_document_goes_before_its_style() {
+        let dir = std::env::temp_dir().join(format!("mato-lang-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let md = dir.join("a.md");
+        let job = |text: &str, lang: Option<&str>| {
+            fs::write(&md, text).unwrap();
+            Job { input: md.to_string_lossy().into_owned(), no_style: true, lang: lang.map(Into::into), ..Job::default() }.setup().unwrap()
+        };
+        let german = "---\nlang: de\n---\n";
+        assert!(job(german, None).style.german_quotes);
+        assert_eq!(job(german, Some("en")).lang, "en");
+        let french = job("---\nlang: fr\n---\n", None);
+        assert_eq!((french.lang.as_str(), french.warnings), ("en", vec![unknown_language("fr")]));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

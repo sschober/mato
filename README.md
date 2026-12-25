@@ -80,6 +80,7 @@ GitHub. For the page there is more:
 | `$E = mc^2$`, `$$…$$` | a formula, in the line or on one of its own |
 | `#(line)`, `#(spaces = word space)` | a term for the index |
 | `//index` | the index, with page numbers |
+| `> [!NOTE]` | a note, tip or warning that stands out, as on GitHub |
 | `//columns 2` | what follows in two columns, until `//columns 1` |
 
 - All of this is on the [documentation pages](https://sschober.github.io/mato/), too, with

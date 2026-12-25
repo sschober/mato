@@ -30,7 +30,8 @@ usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de
                     style.css next to the file, else ~/.config/mato/style.css,
                     else A4 with mato's fonts
   --no-style        mato's defaults, whatever style.css there is
-  --lang en|de      hyphenation and quotes (default: the style's, English)
+  --lang en|de      hyphenation and quotes (default: the document's, the
+                    style's, English)
 
 commands:
   styles            lists the page styles; styles show NAME prints one as a

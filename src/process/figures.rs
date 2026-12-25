@@ -64,7 +64,7 @@ impl Figures {
             Tree::List(b, l) => Tree::List(Box::new(self.walk(*b)), l),
             Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
             Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
-            Tree::BlockQuote(b) => Tree::BlockQuote(Box::new(self.walk(*b))),
+            Tree::BlockQuote(k, b) => Tree::BlockQuote(k, Box::new(self.walk(*b))),
             Tree::Math(mut m) if !m.name.is_empty() => {
                 self.equations += 1;
                 m.number = format!("{}{}", self.chapter, self.equations);
@@ -196,7 +196,7 @@ fn is_gap(t: &Tree) -> bool {
 fn ends_paragraph(t: &Tree) -> bool {
     match t {
         Tree::Cat(..) => t.cat_parts().into_iter().any(ends_paragraph),
-        Tree::Paragraph() | Tree::Heading(..) | Tree::List(..) | Tree::OrderedList(..) | Tree::BlockQuote(_) | Tree::Table(_)
+        Tree::Paragraph() | Tree::Heading(..) | Tree::List(..) | Tree::OrderedList(..) | Tree::BlockQuote(..) | Tree::Table(_)
         | Tree::CodeBlock(..) | Tree::Diagram(_) | Tree::Image(..) | Tree::PassThrough(_) | Tree::Rule => true,
         _ => false,
     }

@@ -976,7 +976,7 @@ mod tests {
             Tree::HyperRef(b, _) => show(b),
             Tree::Footnote(b) => format!("^({})", show(b)),
             Tree::RightSidenote(b) => format!(">({})", show(b)),
-            Tree::Heading(b, ..) | Tree::BlockQuote(b) => show(b),
+            Tree::Heading(b, ..) | Tree::BlockQuote(_, b) => show(b),
             Tree::LineBreak() => " ".into(),
             Tree::Bibliography(r) => r.iter().map(|r| format!("\n{}{}", r.label.as_deref().map(|l| format!("{l} ")).unwrap_or_default(), show(&r.text))).collect(),
             _ => String::new(),

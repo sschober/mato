@@ -4,6 +4,15 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.21.0
+
+- Alerts as on GitHub: a quotation that begins with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` gets a title
+  and a bar in a color of its own, in the PDF, on web pages and in e-books. In German documents the titles are German.
+  `--alert-note: #0F6A8F` and the like in the style sheet change the colors. See [alerts](docs/syntax.md#alerts).
+- `lang: de` in the block at the start of a document sets its language. Before, only the style sheet and `--lang` did, and mato
+  passed over it in silence. It says so now when it does not know the language.
+- Code, formulas and tables in a quotation are set in as far as its text.
+
 ## 0.20.1
 
 The first version to download since 0.17.0; what 0.18.0 to 0.20.0 brought is in the [changelog](https://github.com/sschober/mato/blob/main/CHANGELOG.md).

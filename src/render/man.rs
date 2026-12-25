@@ -176,7 +176,11 @@ impl Renderer {
                 }
                 out + &request(".EE") + &request(".RE") + &request(if self.items > 0 { ".IP" } else { ".PP" })
             }
-            Tree::BlockQuote(t) => format!("{}{}{}{}", request(".RS 4"), self.tree(*t), request(".RE"), request(".PP")),
+            Tree::BlockQuote(None, t) => format!("{}{}{}{}", request(".RS 4"), self.tree(*t), request(".RE"), request(".PP")),
+            Tree::BlockQuote(Some(a), t) => {
+                let title = Tree::Bold(Box::new(Tree::Literal(a.title(false).into())));
+                format!("{}{}{}{}{}{}", request(".PP"), self.tree(title), request(".RS 4"), self.tree(*t), request(".RE"), request(".PP"))
+            }
             Tree::List(t, _) => self.list(*t, None),
             Tree::OrderedList(t, _, n) => self.list(*t, Some(n)),
             Tree::ListItem(t, _) => self.tree(*t),
@@ -474,6 +478,11 @@ mod tests {
             crate::prepare(&mut crate::create_html_chain(&config, false), &config, "# x(1)\n\n| a | b |\n|---|---|\n| `x` | y z |\n")
         });
         assert_eq!(t.unwrap(), "'\\\" t\n.TH \"x\" \"1\" \"\" \"\" \"\"\n.TS\nlb lbx\nl lx.\na\tb\n\\fBx\\fR\tT{\ny z\nT}\n.TE\n");
+    }
+
+    #[test]
+    fn alerts() {
+        assert_eq!(body("a\n\n> [!TIP]\n> b"), "a\n.PP\n\\fBTip\\fR\n.RS 4\nb\n.RE\n");
     }
 
     #[test]

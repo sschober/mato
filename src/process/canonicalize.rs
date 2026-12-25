@@ -84,7 +84,7 @@ impl Canonicalizer {
                 f.body = *self.walk(std::mem::replace(&mut f.body, Tree::Empty()), fmt);
                 Tree::Figure(f)
             }
-            Tree::BlockQuote(be) => Tree::BlockQuote(self.walk(*be, fmt)),
+            Tree::BlockQuote(k, be) => Tree::BlockQuote(k, self.walk(*be, fmt)),
             Tree::Strike(be) => Tree::Strike(self.walk(*be, fmt)),
             Tree::CodeBlock(b1, b2) => Tree::CodeBlock(b1, self.walk(*b2, fmt)),
             Tree::MetaDataBlock(b_exp) => meta_data_block(*self.walk(*b_exp, fmt)),

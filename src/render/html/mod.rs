@@ -660,7 +660,13 @@ impl Renderer<'_> {
             }
             Tree::Checkbox(done) => format!("<input type=\"checkbox\" disabled{}> ", if done { " checked" } else { "" }),
             // between paragraphs, not in one: the text after it starts its own
-            Tree::BlockQuote(b) => format!("</p>\n<blockquote><p>{}</p></blockquote>\n<p>", self.render_inner(*b)),
+            Tree::BlockQuote(Some(a), b) => format!(
+                "</p>\n<div class=\"alert alert-{}\" role=\"note\"><p class=\"alert-title\">{}</p><p>{}</p></div>\n<p>",
+                a.name(),
+                a.title(self.config.german_quotes),
+                self.render_inner(*b)
+            ),
+            Tree::BlockQuote(None, b) => format!("</p>\n<blockquote><p>{}</p></blockquote>\n<p>", self.render_inner(*b)),
             Tree::Rule => "<hr>".to_string(),
             Tree::HardBreak => "<br>\n".to_string(),
             Tree::Titled(b, _) => self.render_inner(*b),
@@ -1033,6 +1039,11 @@ impl Renderer<'_> {
         }
         if body.contains("<blockquote>") {
             for (empty, none) in [("<p></p>\n<blockquote>", "<blockquote>"), ("</blockquote>\n<p></p>", "</blockquote>"), ("</blockquote>\n<p>\n</p>", "</blockquote>"), ("</blockquote>\n<p>\n", "</blockquote>\n<p>")] {
+                body = body.replace(empty, none);
+            }
+        }
+        if body.contains("<div class=\"alert ") {
+            for (empty, none) in [("<p></p>\n<div class=\"alert ", "<div class=\"alert "), ("</div>\n<p></p>", "</div>"), ("</div>\n<p>\n</p>", "</div>"), ("</div>\n<p>\n", "</div>\n<p>")] {
                 body = body.replace(empty, none);
             }
         }
