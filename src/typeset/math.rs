@@ -4,9 +4,9 @@
 use ttf_parser::math::{Constants, GlyphConstruction, MathValue};
 use ttf_parser::GlyphId;
 
-use super::para::{Fonts, InChar, PGlyph, Style};
+use super::para::{Fonts, InChar, PGlyph, Rgb, Style};
 use crate::fallback::MathFont;
-use crate::math::{form, negated, with_limits, Align, Alphabet, Kind, Node};
+use crate::math::{form, has_limits, is_brace, negated, Align, Alphabet, Kind, Look, Node, Shape, Table};
 
 /// a formula or a part of one: its size around the point on the baseline
 /// where it starts, and what is in it
@@ -19,7 +19,11 @@ pub struct Setting {
     /// at their x; `rise` is their y, as everywhere down from the baseline
     pub glyphs: Vec<(i32, PGlyph)>,
     /// x, y of the upper edge, width, height
-    pub rules: Vec<[i32; 4]>,
+    pub rules: Vec<([i32; 4], Option<Rgb>)>,
+    /// lines from a point to another, and how thick
+    pub strokes: Vec<([i32; 4], i32, Option<Rgb>)>,
+    /// the baselines of the rows, if it is a table
+    pub rows: Vec<i32>,
 }
 
 impl Setting {
@@ -31,7 +35,9 @@ impl Setting {
             g.rise += y;
             (gx + x, g)
         }));
-        self.rules.extend(other.rules.into_iter().map(|[rx, ry, w, h]| [rx + x, ry + y, w, h]));
+        self.rules.extend(other.rules.into_iter().map(|([rx, ry, w, h], c)| ([rx + x, ry + y, w, h], c)));
+        self.strokes.extend(other.strokes.into_iter().map(|([ax, ay, bx, by], w, c)| ([ax + x, ay + y, bx + x, by + y], w, c)));
+        self.rows.extend(other.rows.into_iter().map(|r| r + y));
     }
 
     fn append(&mut self, other: Setting) {
@@ -41,7 +47,7 @@ impl Setting {
     }
 
     fn rule(&mut self, x: i32, y: i32, w: i32, h: i32) {
-        self.rules.push([x, y, w, h]);
+        self.rules.push(([x, y, w, h], None));
         self.h = self.h.max(-y);
         self.d = self.d.max(y + h);
     }
@@ -52,6 +58,13 @@ impl Setting {
         let mut out = Setting { w, h: i32::MIN / 2, d: i32::MIN / 2, ..Setting::default() };
         out.put(self, 0, y);
         out
+    }
+
+    /// what has no color of its own gets this one
+    fn paint(&mut self, c: Rgb) {
+        self.glyphs.iter_mut().for_each(|(_, g)| g.color = g.color.or(Some(c)));
+        self.rules.iter_mut().for_each(|(_, own)| *own = own.or(Some(c)));
+        self.strokes.iter_mut().for_each(|(.., own)| *own = own.or(Some(c)));
     }
 
     /// nothing, as wide as this
@@ -111,17 +124,21 @@ pub struct Setter<'a> {
     size: i32,
     /// the text around: for `\text`
     text: Style,
+    /// ... and its italic, bold and code
+    looks: [Style; 3],
+    /// how wide the line is, for `multline`; 0: as wide as it needs
+    pub room: i32,
     pub warnings: Vec<String>,
 }
 
 impl<'a> Setter<'a> {
     /// None: the font has no measures for formulas
-    pub fn new(fonts: &'a Fonts, math: &MathFont, text: Style) -> Option<Setter<'a>> {
+    pub fn new(fonts: &'a Fonts, math: &MathFont, text: Style, looks: [Style; 3]) -> Option<Setter<'a>> {
         let face = ttf_parser::Face::parse(math.data, math.index).ok()?;
         let c = face.tables().math?.constants?;
         let font = fonts.adopt(&math.font)?;
         let upm = i64::from(face.units_per_em()).max(1);
-        let mut s = Setter { fonts, font, face, c, upm, size: text.size, text, warnings: Vec::new() };
+        let mut s = Setter { fonts, font, face, c, upm, size: text.size, text, looks, room: 0, warnings: Vec::new() };
         // its small letters as high as the text's, within reason
         let own = s.face.glyph_index('x').and_then(|g| s.face.glyph_bounding_box(g)).map_or(0, |b| s.units(i32::from(b.y_max), text.size));
         let x = fonts.glyph(text, &InChar::Char('x')).map_or(0, |g| i32::from(fonts.get(g.font).glyphs[g.glyph].height) * text.size / 1000);
@@ -135,7 +152,9 @@ impl<'a> Setter<'a> {
     /// everything smaller by this many percent
     pub fn shrink(&mut self, percent: i32) {
         self.size = self.size * percent / 100;
-        self.text.size = self.text.size * percent / 100;
+        for st in self.looks.iter_mut().chain([&mut self.text]) {
+            st.size = st.size * percent / 100;
+        }
     }
 
     fn units(&self, v: i32, size: i32) -> i32 {
@@ -174,28 +193,33 @@ impl<'a> Setter<'a> {
         g.text = Some(text.to_string().into());
         let b = self.face.glyph_bounding_box(id);
         let v = |f: fn(&ttf_parser::Rect) -> i16| b.as_ref().map_or(0, |b| self.units(f(b).into(), size));
-        Setting { w: g.w, h: v(|b| b.y_max), d: -v(|b| b.y_min), glyphs: vec![(0, g)], rules: Vec::new() }
+        Setting { w: g.w, h: v(|b| b.y_max), d: -v(|b| b.y_min), glyphs: vec![(0, g)], ..Setting::default() }
     }
 
     /// a letter of the text's font
     fn letter(&mut self, c: char, l: Level) -> Setting {
-        let st = Style { font: self.text.font, size: self.text.size * self.percent(l) / 100 };
+        self.letter_in(self.text, c, l)
+    }
+
+    fn letter_in(&mut self, st: Style, c: char, l: Level) -> Setting {
+        let st = Style { font: st.font, size: st.size * self.percent(l) / 100 };
         let Some(g) = self.fonts.glyph(st, &InChar::Char(c)).or_else(|| self.fonts.fallback(st, c.encode_utf8(&mut [0; 4]))) else {
             self.warnings.push(format!("no font has '{c}', left out of a formula"));
             return Setting::default();
         };
         let m = self.fonts.get(g.font).glyphs[g.glyph];
         let v = |v: i16| i32::from(v) * g.size / 1000;
-        Setting { w: g.w, h: v(m.height), d: v(m.depth), glyphs: vec![(0, g)], rules: Vec::new() }
+        Setting { w: g.w, h: v(m.height), d: v(m.depth), glyphs: vec![(0, g)], ..Setting::default() }
     }
 
-    fn words(&mut self, s: &str, l: Level) -> Setting {
+    fn words(&mut self, s: &str, look: Look, l: Level) -> Setting {
+        let st = match look { Look::Plain => self.text, Look::Italic => self.looks[0], Look::Bold => self.looks[1], Look::Code => self.looks[2] };
         let mut out = Setting::default();
         for c in s.chars() {
             if c.is_whitespace() || c == '~' {
-                out.w += self.fonts.space_width(self.text) * self.percent(l) / 100;
+                out.w += self.fonts.space_width(st) * self.percent(l) / 100;
             } else {
-                let g = self.letter(c, l);
+                let g = self.letter_in(st, c, l);
                 out.append(g);
             }
         }
@@ -323,6 +347,98 @@ impl<'a> Setter<'a> {
         out
     }
 
+    /// a formula that is wider than `room` on several lines, broken before a
+    /// relation or, if need be, before a plus; None: it has no such place
+    pub fn lines(&mut self, node: &Node, room: i32) -> Option<Setting> {
+        let l = Level { n: 0, cramped: false };
+        let (atoms, _) = self.atoms(node, l);
+        let n = atoms.len();
+        // where each part starts and ends when they stand in one line
+        let mut from = Vec::with_capacity(n);
+        let mut end = Vec::with_capacity(n);
+        // a line may start here: how bad that is
+        let mut breaks: Vec<(usize, i64)> = vec![(0, 0)];
+        let (mut x, mut depth) = (0, 0i64);
+        // what stands behind the first relation, below which the others go
+        let mut first: Option<(i32, i32)> = None;
+        for (i, (space, a)) in atoms.iter().enumerate() {
+            x += space;
+            from.push(x);
+            if first.is_some_and(|f| f.1 < 0) {
+                first = first.map(|f| (f.0, x));
+            }
+            if a.kind == Kind::Rel && depth == 0 && first.is_none() {
+                first = Some((x, -1));
+            }
+            if i > 0 && matches!(a.kind, Kind::Rel | Kind::Bin) {
+                breaks.push((i, depth * 150 + if a.kind == Kind::Bin { 40 } else { 0 }));
+            }
+            depth = match a.kind { Kind::Open => depth + 1, Kind::Close => (depth - 1).max(0), _ => depth };
+            x += a.set.w;
+            end.push(x);
+        }
+        if breaks.len() < 2 {
+            return None;
+        }
+        breaks.push((n, 0));
+        let size = self.px(l);
+        let (at, behind) = first.filter(|f| f.1 > 0 && f.0 <= room * 2 / 5).unwrap_or((2 * size, 4 * size));
+        let indent = |i: usize| if i == 0 { 0 } else if atoms[i].1.kind == Kind::Rel { at } else { behind };
+        // the best way to get to each place, and from where
+        let mut best: Vec<Option<(i64, usize)>> = vec![None; breaks.len()];
+        best[0] = Some((0, 0));
+        for k in 1..breaks.len() {
+            for j in (0..k).rev() {
+                let (a, b) = (breaks[j].0, breaks[k].0);
+                let w = indent(a) + end[b - 1] - from[a];
+                if end[b - 1] - from[a] > room {
+                    // (one further back is wider still)
+                    break;
+                }
+                if w > room {
+                    continue;
+                }
+                let Some((cost, _)) = best[j] else { continue };
+                let empty = i64::from(room - w) * 100 / i64::from(room.max(1));
+                let cost = cost + 1000 + breaks[k].1 + if b < n { empty * empty / 50 } else { 0 };
+                if best[k].is_none_or(|(c, _)| cost < c) {
+                    best[k] = Some((cost, j));
+                }
+            }
+        }
+        let mut k = breaks.len() - 1;
+        best[k]?;
+        let mut starts = Vec::new();
+        while k > 0 {
+            k = best[k]?.1;
+            starts.push(breaks[k].0);
+        }
+        starts.reverse();
+        let mut lines: Vec<(i32, Setting)> = Vec::with_capacity(starts.len());
+        for (i, (space, a)) in atoms.into_iter().enumerate() {
+            if starts.get(lines.len()) == Some(&i) {
+                let x = if i == 0 { 0 } else if a.kind == Kind::Rel { at } else { behind };
+                lines.push((x, a.set));
+            } else {
+                let line = &mut lines.last_mut().expect("the first part starts a line").1;
+                line.w += space;
+                line.append(a.set);
+            }
+        }
+        let mut out = Setting::default();
+        let (mut y, mut low, mut w) = (0, 0, 0);
+        for (i, (x, line)) in lines.into_iter().enumerate() {
+            let (h, d) = (line.h.max(size * 7 / 10), line.d.max(size * 3 / 10));
+            y = if i == 0 { h } else { (y + size * 3 / 2).max(y + low + h + size * 3 / 10) };
+            low = d;
+            w = w.max(x + line.w);
+            out.put(line, x, y);
+        }
+        (out.w, out.h, out.d) = (w, 0, y + low);
+        let lift = (y + low) / 2 + self.axis(l);
+        Some(out.lowered(-lift))
+    }
+
     fn set(&mut self, node: &Node, l: Level) -> Setting {
         let mut out = Setting::default();
         self.row(node, l, &mut |set, space, _| {
@@ -335,24 +451,40 @@ impl<'a> Setter<'a> {
     /// what is in a row one after the other, with the space after each
     /// and whether a line may end there
     fn row(&mut self, node: &Node, l: Level, f: &mut dyn FnMut(Setting, i32, bool)) {
-        let one = [node.clone()];
+        let (atoms, rest) = self.atoms(node, l);
+        if atoms.is_empty() {
+            return f(Setting::space(rest), 0, false);
+        }
+        let mut atoms = atoms.into_iter().peekable();
+        if let Some((space, _)) = atoms.peek().filter(|a| a.0 != 0) {
+            f(Setting::space(*space), 0, false);
+        }
+        while let Some((_, a)) = atoms.next() {
+            let (space, ends) = match atoms.peek() {
+                Some((space, next)) => (*space, matches!(a.kind, Kind::Rel | Kind::Bin) && next.kind != Kind::Rel),
+                None => (rest, false),
+            };
+            f(a.set, space, ends);
+        }
+    }
+
+    /// the parts of a row, each with the space before it, and the space
+    /// after the last
+    fn atoms(&mut self, node: &Node, l: Level) -> (Vec<(i32, Atom)>, i32) {
         let nodes = match node {
-            Node::Row(all) => with_limits(all.clone()),
-            _ => one.to_vec(),
+            Node::Row(all) => all.as_slice(),
+            one => std::slice::from_ref(one),
         };
-        // the parts, and the space that is written before each
-        let mut atoms: Vec<(i32, Atom)> = Vec::new();
+        let mut atoms: Vec<(i32, Atom)> = Vec::with_capacity(nodes.len());
         let mut before = 0;
         let em = self.px(l);
         let mu = |v: i32| v * em / 18;
-        let spaces: Vec<Option<i32>> = nodes.iter().map(|n| if let Node::Space(v) = n { Some(mu(*v)) } else { None }).collect();
-        for (n, space) in nodes.iter().zip(spaces) {
-            match space {
-                Some(s) => before += s,
-                None => {
-                    let a = self.atom(n, l);
-                    atoms.push((std::mem::take(&mut before), a));
-                }
+        for n in nodes {
+            if let Node::Space(v) = n {
+                before += mu(*v);
+            } else {
+                let a = self.atom(n, l);
+                atoms.push((std::mem::take(&mut before), a));
             }
         }
         // a sign that joins two things is none where one is missing: −1
@@ -366,23 +498,13 @@ impl<'a> Setter<'a> {
                 atoms[i - 1].1.kind = Ord;
             }
         }
-        if atoms.last().is_some_and(|a| a.1.kind == Bin) {
-            atoms.last_mut().expect("just seen").1.kind = Ord;
+        if let Some((_, a)) = atoms.last_mut().filter(|a| a.1.kind == Bin) {
+            a.kind = Ord;
         }
-        if atoms.is_empty() {
-            return f(Setting::space(before), 0, false);
+        for i in 1..atoms.len() {
+            atoms[i].0 += mu(between(atoms[i - 1].1.kind, atoms[i].1.kind, l.n > 1));
         }
-        let kinds: Vec<(i32, Kind)> = atoms.iter().map(|(s, a)| (*s, a.kind)).collect();
-        for (i, (written, a)) in atoms.into_iter().enumerate() {
-            if i == 0 && written != 0 {
-                f(Setting::space(written), 0, false);
-            }
-            let (space, ends) = match kinds.get(i + 1) {
-                Some((written, next)) => (written + mu(between(a.kind, *next, l.n > 1)), matches!(a.kind, Rel | Bin) && *next != Rel),
-                None => (before, false),
-            };
-            f(a.set, space, ends);
-        }
+        (atoms, before)
     }
 
     fn atom(&mut self, n: &Node, l: Level) -> Atom {
@@ -415,7 +537,7 @@ impl<'a> Setter<'a> {
                 }
                 plain(out, Kind::Op)
             }
-            Node::Text(s) => plain(self.words(s, l), Kind::Ord),
+            Node::Text(s, look) => plain(self.words(s, *look, l), Kind::Ord),
             Node::Space(_) => plain(Setting::default(), Kind::Ord),
             Node::Scripts { base, sub, sup, limits } => self.scripts(base, sub.as_deref(), sup.as_deref(), *limits, l),
             Node::Fraction { over, under, bar, display } => {
@@ -449,13 +571,84 @@ impl<'a> Setter<'a> {
                 }
                 plain(out, Kind::Ord)
             }
-            Node::Table { rows, align, open, close, display } => {
-                let t = self.table(rows, align, *display, l);
-                if open.is_none() && close.is_none() {
-                    return plain(t, Kind::Ord);
+            Node::Table(t) => {
+                let set = self.table(t, l);
+                if t.open.is_none() && t.close.is_none() {
+                    return plain(set, Kind::Ord);
                 }
-                let need = self.needed(&[&t], l);
-                plain(self.fenced(*open, *close, vec![t], &[], need, l), Kind::Inner)
+                let need = self.needed(&[&set], l);
+                plain(self.fenced(t.open, t.close, vec![set], &[], need, l), Kind::Inner)
+            }
+            Node::As(kind, of) => plain(self.set(of, l), *kind),
+            Node::Phantom { of, seen, wide, high } => {
+                let mut set = self.set(of, l);
+                if !seen {
+                    set = Setting { w: set.w, h: set.h, d: set.d, ..Setting::default() };
+                }
+                if !wide {
+                    set.w = 0;
+                }
+                if !high {
+                    (set.h, set.d) = (0, 0);
+                }
+                plain(set, Kind::Ord)
+            }
+            Node::Boxed(of) => {
+                let inner = self.set(of, l);
+                let (gap, t) = (self.px(l) * 3 / 10, self.measure(self.c.fraction_rule_thickness(), l));
+                let (w, h, d) = (inner.w + 2 * gap, inner.h + gap, inner.d + gap);
+                let mut out = Setting::default();
+                out.put(inner, gap + t, 0);
+                out.rule(0, -h - t, w + 2 * t, t);
+                out.rule(0, d, w + 2 * t, t);
+                out.rule(0, -h, t, h + d);
+                out.rule(w + t, -h, t, h + d);
+                out.w = w + 2 * t;
+                plain(out, Kind::Ord)
+            }
+            Node::Cancel { of, up, down } => {
+                let mut out = self.set(of, l);
+                let t = self.measure(self.c.fraction_rule_thickness(), l);
+                let (w, h, d) = (out.w, out.h + t, out.d + t);
+                if *up {
+                    out.strokes.push(([0, d, w, -h], t, None));
+                }
+                if *down {
+                    out.strokes.push(([0, -h, w, d], t, None));
+                }
+                (out.h, out.d) = (h, d);
+                plain(out, Kind::Ord)
+            }
+            Node::Arrow { sign, above, below } => {
+                let small = l.script();
+                let over = self.set(above, small);
+                let under = below.as_ref().map(|n| self.set(n, small.cramped()));
+                let size = self.px(l);
+                let least = over.w.max(under.as_ref().map_or(0, |u| u.w)) + size * 6 / 10;
+                let mut out = self.grown(*sign, least.max(size), false, size).0;
+                // (a font may have it in one length only)
+                let w = out.w.max(least);
+                if out.w < w {
+                    let x = (w - out.w) / 2;
+                    let arrow = std::mem::take(&mut out);
+                    out.put(arrow, x, 0);
+                }
+                out.w = w;
+                let (h, d, gap) = (out.h, out.d, size / 9);
+                let x = (w - over.w) / 2;
+                let y = -(h + gap + over.d);
+                out.put(over, x, y);
+                if let Some(u) = under {
+                    let (x, y) = ((w - u.w) / 2, d + gap + u.h);
+                    out.put(u, x, y);
+                }
+                plain(out, Kind::Rel)
+            }
+            Node::Color(c, of) => {
+                // (a single sign stays what it is)
+                let mut a = if let Node::Row(_) = **of { plain(self.set(of, l), Kind::Ord) } else { self.atom(of, l) };
+                a.set.paint(*c);
+                a
             }
             Node::Styled(n @ 0..=3, of) => plain(self.set(of, Level { n: *n, ..l }), Kind::Ord),
             Node::Styled(..) => plain(Setting::default(), Kind::Ord),
@@ -572,7 +765,8 @@ impl<'a> Setter<'a> {
             _ => Atom { set: self.set(of, l.cramped()), kind: Kind::Ord, lean: 0, accent: None, single: false, big: false },
         };
         let size = self.px(l);
-        let brace = matches!(sign, '⏞' | '⏟');
+        // (arrows below are put there like braces)
+        let brace = is_brace(sign) || matches!(sign, '→' | '←' | '↔');
         let (w, h, d) = (base.set.w, base.set.h, base.set.d);
         let mut out = Atom { kind: Kind::Ord, ..base };
         if self.face.glyph_index(sign).is_none() {
@@ -596,7 +790,7 @@ impl<'a> Setter<'a> {
             let y = if below { d + gap + mark.h } else { -(h + gap + mark.d) };
             out.set.put(mark, x, y);
             // the words at the brace are limits
-            out.big = true;
+            out.big = is_brace(sign);
             out.accent = None;
             out.single = false;
             return out;
@@ -619,8 +813,7 @@ impl<'a> Setter<'a> {
 
     fn scripts(&mut self, base: &Node, sub: Option<&Node>, sup: Option<&Node>, limits: Option<bool>, l: Level) -> Atom {
         let b = self.atom(base, l);
-        let brace = b.big && matches!(base, Node::Accent { .. });
-        let own = brace || l.n == 0 && matches!(base, Node::Big(_, true) | Node::Name(_, true));
+        let own = has_limits(base) && (l.n == 0 || matches!(base, Node::Accent { .. }));
         if limits.unwrap_or(own) {
             return self.limits(b, sub, sup, l);
         }
@@ -711,51 +904,95 @@ impl<'a> Setter<'a> {
         Atom { set: out, kind: b.kind, lean: 0, accent: None, single: false, big: false }
     }
 
-    fn table(&mut self, rows: &[Vec<Node>], align: &[Align], display: bool, l: Level) -> Setting {
-        let level = Level { n: if display { 0 } else { l.n.max(1) }, ..l };
+    fn table(&mut self, t: &Table, l: Level) -> Setting {
+        let display = t.shape.display();
+        let level = Level { n: if display { 0 } else if t.shape == Shape::Small { l.n.max(2) } else { l.n.max(1) }, ..l };
         let size = self.px(level);
-        let cells: Vec<Vec<Setting>> = rows
-            .iter()
-            .map(|r| {
-                r.iter()
-                    .enumerate()
-                    .map(|(i, n)| {
-                        // `&= b`: the sign has its space on both sides
-                        if display && i % 2 == 1 && align.get(i) == Some(&Align::Left) {
-                            let joined = match n {
-                                Node::Row(all) => [Node::Row(Vec::new())].into_iter().chain(all.iter().cloned()).collect(),
-                                n => vec![Node::Row(Vec::new()), n.clone()],
-                            };
-                            return self.set(&Node::Row(joined), level);
-                        }
-                        self.set(n, level)
-                    })
-                    .collect()
-            })
-            .collect();
-        let n = cells.iter().map(Vec::len).max().unwrap_or(0);
-        let widths: Vec<i32> = (0..n).map(|i| cells.iter().filter_map(|r| r.get(i)).map(|c| c.w).max().unwrap_or(0)).collect();
+        // `&= b`: the sign has its space on both sides
+        let pairs = matches!(t.shape, Shape::Lines | Shape::Close);
+        let cells: Vec<Vec<Setting>> = t.rows.iter().enumerate().map(|(y, r)| {
+            r.iter().enumerate().map(|(i, n)| {
+                let relation = (pairs && i % 2 == 1 || t.shape == Shape::Stairs && y > 0) && !t.words.contains(&y);
+                match n {
+                    Node::Row(all) if relation => self.set(&Node::Row([Node::Row(Vec::new())].into_iter().chain(all.iter().cloned()).collect()), level),
+                    n if relation => self.set(&Node::Row(vec![Node::Row(Vec::new()), n.clone()]), level),
+                    n => self.set(n, level),
+                }
+            }).collect()
+        }).collect();
+        let words = |y: usize| t.words.contains(&y);
+        let n = cells.iter().enumerate().filter(|(y, _)| !words(*y)).map(|(_, r)| r.len()).max().unwrap_or(0);
+        let widths: Vec<i32> = (0..n).map(|i| cells.iter().enumerate().filter(|(y, _)| !words(*y)).filter_map(|(_, r)| r.get(i)).map(|c| c.w).max().unwrap_or(0)).collect();
         // the pairs of `aligned` stand together
-        let gap = |i: usize| if display && align.get(i + 1) == Some(&Align::Left) { 0 } else if display { 2 * size } else { size };
+        let gap = |i: usize| match t.shape {
+            Shape::Lines if !t.align.is_empty() => if i % 2 == 0 { 0 } else { 2 * size },
+            Shape::Close => 0,
+            Shape::Equations => size * 5 / 18,
+            Shape::Small => size / 2,
+            Shape::Matrix | Shape::Shown => size,
+            Shape::Lines | Shape::Stairs => 2 * size,
+        };
+        // (lines at the edges stand off a little)
+        let thin = self.measure(self.c.fraction_rule_thickness(), level);
+        let ruled = !t.bars.is_empty() || !t.rules.is_empty();
+        let edge = if ruled { size / 2 } else { 0 };
+        let whole = widths.iter().sum::<i32>() + (0..n.saturating_sub(1)).map(gap).sum::<i32>() + 2 * edge;
+        let wide = if t.shape == Shape::Stairs && l.n == 0 { whole.max(self.room) } else if t.shape == Shape::Stairs { whole + 2 * size } else { whole };
+        let last = cells.len().saturating_sub(1);
         let (mut out, mut y) = (Setting::default(), 0);
         let line = size * if display { 150 } else { 120 } / 100;
-        let mut low = 0;
+        let (mut low, mut rows) = (0, Vec::with_capacity(cells.len()));
+        // the upper edges of the rows, halfway to the one before
+        let mut tops = Vec::with_capacity(cells.len() + 1);
         for (i, r) in cells.into_iter().enumerate() {
             let (h, d) = r.iter().fold((size * 7 / 10, size * 3 / 10), |(h, d), c| (h.max(c.h), d.max(c.d)));
+            let more = t.gaps.iter().find(|(row, _)| row + 1 == i).map_or(0, |(_, g)| g * size / 18) + if t.rules.iter().any(|r| r.0 == i) { size * 3 / 10 } else { 0 };
+            let before = y + low;
             // at least a line apart, and never close to each other
-            y = if i == 0 { h } else { (y + line).max(y + low + h + size * if display { 30 } else { 15 } / 100) };
+            y = if i == 0 { h + if t.rules.iter().any(|r| r.0 == 0) { size * 3 / 10 } else { 0 } } else { (y + line).max(y + low + h + size * if display { 30 } else { 15 } / 100) + more };
+            tops.push(if i == 0 { 0 } else { (before + y - h) / 2 });
             low = d;
-            let mut x = 0;
-            for (i, c) in r.into_iter().enumerate() {
-                let spare = widths[i] - c.w;
-                let at = match align.get(i) { Some(Align::Left) => 0, Some(Align::Right) => spare, _ => spare / 2 };
+            rows.push(y);
+            if words(i) {
+                r.into_iter().for_each(|c| out.put(c, 0, y));
+                continue;
+            }
+            let mut x = edge;
+            for (k, c) in r.into_iter().enumerate() {
+                let spare = widths[k] - c.w;
+                let at = match (t.shape, t.align.get(k)) {
+                    (Shape::Stairs, _) if last > 0 => if i == 0 { 0 } else if i == last { wide - c.w } else { (wide - c.w) / 2 },
+                    (_, Some(Align::Left)) => 0,
+                    (_, Some(Align::Right)) => spare,
+                    _ => spare / 2,
+                };
                 out.put(c, x + at, y);
-                x += widths[i] + gap(i);
+                x += widths[k] + if k + 1 < n { gap(k) } else { 0 };
             }
         }
-        out.w = widths.iter().sum::<i32>() + (0..n.saturating_sub(1)).map(gap).sum::<i32>();
-        let high = y + low;
+        let high = y + low + if t.rules.iter().any(|r| r.0 == last + 1) { size * 3 / 10 } else { 0 };
+        tops.push(high);
+        // the middle of the gap before a column
+        let left = |i: usize| match i {
+            0 => 0,
+            i if i >= n => whole - thin,
+            i => edge + widths[..i].iter().sum::<i32>() + (0..i).map(gap).sum::<i32>() - gap(i - 1) / 2,
+        };
+        for (at, times) in &t.bars {
+            for k in 0..i32::from(*times) {
+                let x = left(*at) + if *at >= n { -k } else { k } * 3 * thin;
+                out.rule(x, 0, thin, high);
+            }
+        }
+        for (i, (row, a, b)) in t.rules.iter().enumerate() {
+            let twice = t.rules[..i].iter().filter(|r| r.0 == *row).count() as i32;
+            let (a, b) = (left(*a), if *b >= n { whole } else { left(*b) });
+            let y = tops.get(*row).copied().unwrap_or(high) + twice * 3 * thin - if *row > last { thin } else { 0 };
+            out.rule(a, y, (b - a).max(0), thin);
+        }
+        out.w = wide;
         (out.h, out.d) = (0, high);
+        out.rows = rows;
         let lift = high / 2 + self.axis(l);
         out.lowered(-lift)
     }

@@ -4,6 +4,20 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.22.0
+
+- Formulas can do much more of what LaTeX and amsmath can. See [formulas](https://sschober.github.io/mato/syntax.html#formulas).
+  - Commands of your own: `\newcommand`, `\def` and `\DeclareMathOperator` hold from where they stand to the end of the document.
+  - `\boxed`, `\cancel`, `\color`, `\phantom`, `\substack`, `\xrightarrow`, `\choose`, `\tbinom`, `\genfrac`, `\mathrel`, `\hspace`, and
+    some 200 more signs, nearly all of amssymb.
+  - `multline`, `alignedat`, `rcases`, `dcases`, `smallmatrix`, `\intertext`, and lines in tables (`{l|r}`, `\hline`, `\cline`).
+  - Lines of `align` have numbers of their own with `\label{name}`, or what `\tag{…}` says.
+- A formula that is wider than the text goes on in the next line, before a relation or a plus, where it became very small.
+- Some things in formulas were wrong without a warning: `\\[20pt]` added no space, the lines of `{l|r}` were missing, `[c|c]` after
+  `\begin{pmatrix}` was printed, `\text{if $x$}` had the dollar signs in it, `\textbf` was not bold. On web pages columns that
+  are set to the right were on the left in Chrome.
+- Formulas are read once instead of twice, so documents full of them are done a little sooner. Nothing changes for others.
+
 ## 0.21.2
 
 - SVG and PDF pictures without a size are as large as they say themselves, at most as wide as the line. They were squeezed into

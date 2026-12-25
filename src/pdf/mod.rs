@@ -476,24 +476,41 @@ impl Writer<'_> {
                 self.out.require_version((1, 5));
                 self.fixed = true;
             }
+            let mut now = None;
             for (gx, g) in &m.glyphs {
+                if g.color != now {
+                    now = g.color;
+                    self.set_color(now.or(color));
+                }
                 self.select(g);
                 self.go(x + scaled(*gx), y + g.rise);
                 self.glyph(g);
+            }
+            if now.is_some() {
+                self.set_color(color);
             }
             if own {
                 self.text().raw_op("EMC");
                 self.fixed = false;
             }
         }
-        for &[rx, ry, w, h] in &m.rules {
-            self.go(x + scaled(rx), y + ry);
-            self.tag_graphics(0);
-            let shape = Shape::rect(0, 0, scaled(w), h, color.unwrap_or((0, 0, 0)));
-            let g = &mut self.page().graphics;
-            let (gx, gy) = (g.cur_x.as_f64(), g.cur_y.as_f64());
-            g.raw(shape_ops(&shape, gx, gy));
+        let text = color.unwrap_or((0, 0, 0));
+        for &([rx, ry, w, h], own) in &m.rules {
+            self.formula_shape(x + scaled(rx), y + ry, &Shape::rect(0, 0, scaled(w), h, own.unwrap_or(text)));
         }
+        for &([ax, ay, bx, by], width, own) in &m.strokes {
+            let stroke = crate::typeset::Stroke { color: own.unwrap_or(text), width, dash: None, round: false };
+            let path = vec![Seg::M(0, 0), Seg::L(scaled(bx - ax), by - ay)];
+            self.formula_shape(x + scaled(ax), y + ay, &Shape { fill: None, stroke: Some(stroke), path });
+        }
+    }
+
+    fn formula_shape(&mut self, x: i32, y: i32, shape: &Shape) {
+        self.go(x, y);
+        self.tag_graphics(0);
+        let g = &mut self.page().graphics;
+        let (gx, gy) = (g.cur_x.as_f64(), g.cur_y.as_f64());
+        g.raw(shape_ops(shape, gx, gy));
     }
 
     /// a glyph of a color font: its picture, and unseen on top of it a

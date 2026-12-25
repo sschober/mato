@@ -88,8 +88,8 @@ What else sets them apart:
 ## What this does not show
 
 - How good the pages are: that is on the page [Typography](typography.html).
-- LaTeX and groff can do far more than mato: LaTeX has all of mathematics and thousands of packages, groff has
-  drawings and formats for every kind of paper; mato sets only [the formulas that most texts need](syntax.html#formulas). If you need those, a fraction of a second is no reason to
+- LaTeX and groff can do far more than mato: LaTeX has thousands of packages, for chemistry, units and commutative diagrams among others, and groff has
+  drawings and formats for every kind of paper. Of LaTeX's mathematics, mato sets [what LaTeX itself and amsmath have](syntax.html#formulas). If you need those, a fraction of a second is no reason to
   go without.
 - An expert gets more out of groff and LaTeX than these plain settings do.
 - groff reads Alegreya from a description that mato's older versions made for it, with all kerning pairs.

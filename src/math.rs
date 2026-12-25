@@ -2,10 +2,13 @@
 //! MathML for web pages and e-books. How they are set is in
 //! `typeset::math`.
 //!
-//! It is the part of LaTeX's mathematics that most texts need; a command
-//! that is not known stands in the formula as it was written, with a
-//! warning.
+//! It is what LaTeX itself and amsmath have, with commands of one's own
+//! (`\newcommand`); a command that is not known stands in the formula as it
+//! was written, with a warning.
+use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::rc::Rc;
+use std::sync::LazyLock;
 
 /// what a sign is to its neighbours: this decides the space between them
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +50,7 @@ pub enum Node {
     /// `\sin`, `\lim`: a word that is an operator, and whether it takes limits
     Name(String, bool),
     /// `\text{…}`
-    Text(String),
+    Text(String, Look),
     Scripts { base: Box<Node>, sub: Option<Box<Node>>, sup: Option<Box<Node>>, limits: Option<bool> },
     /// with a bar or without
     Fraction { over: Box<Node>, under: Box<Node>, bar: bool, display: Option<bool> },
@@ -60,14 +63,111 @@ pub enum Node {
     Accent { sign: char, of: Box<Node>, wide: bool, below: bool },
     /// a line above or below
     Lined { of: Box<Node>, below: bool },
-    Table { rows: Vec<Vec<Node>>, align: Vec<Align>, open: Option<char>, close: Option<char>, display: bool },
+    Table(Box<Table>),
     /// in eighteenths of an em
     Space(i32),
     /// `\displaystyle` and the like: 0 displayed, 1 as in text, 2 and 3 smaller
     Styled(u8, Box<Node>),
     /// `\not` before a sign
     Not(Box<Node>),
+    /// to its neighbours like a sign of this kind: `\mathrel{…}`
+    As(Kind, Box<Node>),
+    /// takes the room of `of`, or none, in its width and height; seen or not
+    Phantom { of: Box<Node>, seen: bool, wide: bool, high: bool },
+    /// in a frame
+    Boxed(Box<Node>),
+    /// struck out from the lower left to the upper right, and the other way
+    Cancel { of: Box<Node>, up: bool, down: bool },
+    /// an arrow as long as what stands above and below it
+    Arrow { sign: char, above: Box<Node>, below: Option<Box<Node>> },
+    Color(Rgb, Box<Node>),
 }
+
+type Rgb = (u16, u16, u16);
+
+/// the font of words in a formula
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Plain,
+    Italic,
+    Bold,
+    Code,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    pub rows: Vec<Vec<Node>>,
+    pub align: Vec<Align>,
+    pub open: Option<char>,
+    pub close: Option<char>,
+    pub shape: Shape,
+    /// lines before a column, one or two
+    pub bars: Vec<(usize, u8)>,
+    /// lines above a row (or below the last), from a column to before another
+    pub rules: Vec<(usize, usize, usize)>,
+    /// more room below a row, in eighteenths of an em
+    pub gaps: Vec<(usize, i32)>,
+    /// rows that are words between the lines (`\intertext`)
+    pub words: Vec<usize>,
+}
+
+/// how far apart things are in a table, and how large
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Matrix,
+    /// `smallmatrix`, `\substack`
+    Small,
+    /// `dcases`: a matrix of displayed formulas
+    Shown,
+    /// `aligned`: pairs of columns
+    Lines,
+    /// `alignedat`: pairs without room between them
+    Close,
+    /// `eqnarray`: the sign between two columns
+    Equations,
+    /// `multline`: the first line on the left, the last on the right
+    Stairs,
+}
+
+impl Shape {
+    /// are its formulas set as those on lines of their own?
+    #[must_use]
+    pub fn display(self) -> bool {
+        !matches!(self, Shape::Matrix | Shape::Small)
+    }
+}
+
+/// a line of a formula with a name (`\label`) or a number of its own (`\tag`)
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Label {
+    /// the row of the table that the formula is; None: the whole formula
+    pub row: Option<usize>,
+    pub name: String,
+    /// "": to be counted
+    pub number: String,
+    /// `\tag*`: without brackets
+    pub bare: bool,
+}
+
+impl Label {
+    #[must_use]
+    pub fn shown(&self) -> String {
+        if self.bare { self.number.clone() } else { format!("({})", self.number) }
+    }
+}
+
+/// a command the document defines
+#[derive(Debug)]
+struct Macro {
+    arguments: usize,
+    /// of the first one
+    default: Option<Vec<char>>,
+    body: Vec<char>,
+}
+
+/// the commands a document has defined so far, by name
+#[derive(Debug, Default)]
+pub struct Macros(HashMap<String, Rc<Macro>>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
@@ -81,6 +181,9 @@ pub enum Align {
 pub struct Formula {
     pub node: Node,
     pub warnings: Vec<String>,
+    pub labels: Vec<Label>,
+    /// it only defines commands
+    pub unseen: bool,
 }
 
 /// commands that stand for one sign
@@ -120,6 +223,36 @@ const SIGNS: &[(&str, char, Kind)] = {
     ("langle", '⟨', Open), ("rangle", '⟩', Close), ("lfloor", '⌊', Open), ("rfloor", '⌋', Close), ("lceil", '⌈', Open), ("rceil", '⌉', Close),
     ("lbrace", '{', Open), ("rbrace", '}', Close), ("lbrack", '[', Open), ("rbrack", ']', Close), ("lvert", '|', Open), ("rvert", '|', Close),
     ("lVert", '‖', Open), ("rVert", '‖', Close), ("vert", '|', Ord), ("Vert", '‖', Ord), ("|", '‖', Ord), ("backslash", '\\', Ord),
+    ("beth", 'ℶ', Ord), ("gimel", 'ℷ', Ord), ("daleth", 'ℸ', Ord), ("digamma", 'ϝ', Ord), ("eth", 'ð', Ord), ("mho", '℧', Ord), ("Finv", 'Ⅎ', Ord), ("Game", '⅁', Ord), ("hslash", 'ℏ', Ord), ("Bbbk", '𝕜', Ord),
+    ("varGamma", '𝛤', Ord), ("varDelta", '𝛥', Ord), ("varTheta", '𝛩', Ord), ("varLambda", '𝛬', Ord), ("varXi", '𝛯', Ord), ("varPi", '𝛱', Ord), ("varSigma", '𝛴', Ord), ("varPhi", '𝛷', Ord), ("varPsi", '𝛹', Ord), ("varOmega", '𝛺', Ord),
+    ("complement", '∁', Ord), ("checkmark", '✓', Ord), ("maltese", '✠', Ord), ("circledR", '®', Ord), ("circledS", 'Ⓢ', Ord), ("surd", '√', Ord), ("backprime", '‵', Ord),
+    ("measuredangle", '∡', Ord), ("sphericalangle", '∢', Ord), ("blacksquare", '■', Ord), ("Box", '□', Ord), ("Diamond", '◇', Ord), ("lozenge", '◊', Ord), ("blacklozenge", '⧫', Ord), ("bigstar", '★', Ord),
+    ("triangledown", '▽', Ord), ("blacktriangle", '▲', Ord), ("blacktriangledown", '▼', Ord), ("diagup", '╱', Ord), ("diagdown", '╲', Ord),
+    ("clubsuit", '♣', Ord), ("diamondsuit", '♢', Ord), ("heartsuit", '♡', Ord), ("spadesuit", '♠', Ord), ("flat", '♭', Ord), ("natural", '♮', Ord), ("sharp", '♯', Ord), ("S", '§', Ord), ("P", '¶', Ord), ("pounds", '£', Ord), ("copyright", '©', Ord),
+    ("dotsm", '⋯', Inner), ("dotsi", '⋯', Inner), ("dotso", '…', Inner), ("iddots", '⋰', Inner), ("adots", '⋰', Inner), ("ldotp", '.', Punct), ("cdotp", '·', Punct),
+    ("diamond", '⋄', Bin), ("bigtriangleup", '△', Bin), ("bigtriangledown", '▽', Bin), ("triangleleft", '◃', Bin), ("triangleright", '▹', Bin), ("bigcirc", '◯', Bin),
+    ("boxplus", '⊞', Bin), ("boxminus", '⊟', Bin), ("boxtimes", '⊠', Bin), ("boxdot", '⊡', Bin), ("ltimes", '⋉', Bin), ("rtimes", '⋊', Bin), ("leftthreetimes", '⋋', Bin), ("rightthreetimes", '⋌', Bin),
+    ("dotplus", '∔', Bin), ("divideontimes", '⋇', Bin), ("intercal", '⊺', Bin), ("smallsetminus", '∖', Bin), ("Cap", '⋒', Bin), ("Cup", '⋓', Bin), ("barwedge", '⊼', Bin), ("doublebarwedge", '⩞', Bin), ("veebar", '⊻', Bin),
+    ("curlyvee", '⋎', Bin), ("curlywedge", '⋏', Bin), ("circledast", '⊛', Bin), ("circledcirc", '⊚', Bin), ("circleddash", '⊝', Bin), ("centerdot", '⋅', Bin), ("lhd", '⊲', Bin), ("rhd", '⊳', Bin), ("unlhd", '⊴', Bin), ("unrhd", '⊵', Bin),
+    ("leqq", '≦', Rel), ("geqq", '≧', Rel), ("lesssim", '≲', Rel), ("gtrsim", '≳', Rel), ("lessapprox", '⪅', Rel), ("gtrapprox", '⪆', Rel), ("lessgtr", '≶', Rel), ("gtrless", '≷', Rel), ("lesseqgtr", '⋚', Rel), ("gtreqless", '⋛', Rel),
+    ("eqslantless", '⪕', Rel), ("eqslantgtr", '⪖', Rel), ("lll", '⋘', Rel), ("ggg", '⋙', Rel), ("lessdot", '⋖', Rel), ("gtrdot", '⋗', Rel), ("approxeq", '≊', Rel), ("thicksim", '∼', Rel), ("thickapprox", '≈', Rel), ("backsim", '∽', Rel), ("backsimeq", '⋍', Rel),
+    ("precsim", '≾', Rel), ("succsim", '≿', Rel), ("precapprox", '⪷', Rel), ("succapprox", '⪸', Rel), ("preccurlyeq", '≼', Rel), ("succcurlyeq", '≽', Rel), ("curlyeqprec", '⋞', Rel), ("curlyeqsucc", '⋟', Rel),
+    ("subseteqq", '⫅', Rel), ("supseteqq", '⫆', Rel), ("Subset", '⋐', Rel), ("Supset", '⋑', Rel), ("sqsubset", '⊏', Rel), ("sqsupset", '⊐', Rel), ("subsetneqq", '⫋', Rel), ("supsetneqq", '⫌', Rel), ("owns", '∋', Rel),
+    ("triangleq", '≜', Rel), ("circeq", '≗', Rel), ("eqcirc", '≖', Rel), ("bumpeq", '≏', Rel), ("Bumpeq", '≎', Rel), ("doteqdot", '≑', Rel), ("Doteq", '≑', Rel), ("fallingdotseq", '≒', Rel), ("risingdotseq", '≓', Rel), ("questeq", '≟', Rel),
+    ("trianglelefteq", '⊴', Rel), ("trianglerighteq", '⊵', Rel), ("vartriangleleft", '⊲', Rel), ("vartriangleright", '⊳', Rel), ("blacktriangleleft", '◀', Rel), ("blacktriangleright", '▶', Rel), ("vartriangle", '△', Rel),
+    ("Vdash", '⊩', Rel), ("Vvdash", '⊪', Rel), ("shortmid", '∣', Rel), ("shortparallel", '∥', Rel), ("between", '≬', Rel), ("pitchfork", '⋔', Rel), ("varpropto", '∝', Rel), ("backepsilon", '϶', Rel), ("smile", '⌣', Rel), ("frown", '⌢', Rel), ("Join", '⋈', Rel),
+    ("eqqcolon", '≕', Rel), ("coloneq", '≔', Rel), ("eqcolon", '≕', Rel), ("Coloneqq", '⩴', Rel), ("vcentcolon", ':', Rel), ("dblcolon", '∷', Rel),
+    ("nless", '≮', Rel), ("ngtr", '≯', Rel), ("nleq", '≰', Rel), ("ngeq", '≱', Rel), ("lneq", '⪇', Rel), ("gneq", '⪈', Rel), ("lneqq", '≨', Rel), ("gneqq", '≩', Rel), ("lnsim", '⋦', Rel), ("gnsim", '⋧', Rel), ("lnapprox", '⪉', Rel), ("gnapprox", '⪊', Rel),
+    ("nprec", '⊀', Rel), ("nsucc", '⊁', Rel), ("npreceq", '⋠', Rel), ("nsucceq", '⋡', Rel), ("precnsim", '⋨', Rel), ("succnsim", '⋩', Rel), ("precneqq", '⪵', Rel), ("succneqq", '⪶', Rel), ("nsim", '≁', Rel), ("ncong", '≇', Rel),
+    ("nsubseteq", '⊈', Rel), ("nsupseteq", '⊉', Rel), ("nparallel", '∦', Rel), ("nvdash", '⊬', Rel), ("nvDash", '⊭', Rel), ("nVdash", '⊮', Rel), ("nVDash", '⊯', Rel),
+    ("ntriangleleft", '⋪', Rel), ("ntriangleright", '⋫', Rel), ("ntrianglelefteq", '⋬', Rel), ("ntrianglerighteq", '⋭', Rel),
+    ("nrightarrow", '↛', Rel), ("nleftarrow", '↚', Rel), ("nRightarrow", '⇏', Rel), ("nLeftarrow", '⇍', Rel), ("nleftrightarrow", '↮', Rel), ("nLeftrightarrow", '⇎', Rel),
+    ("Updownarrow", '⇕', Rel), ("twoheadrightarrow", '↠', Rel), ("twoheadleftarrow", '↞', Rel), ("rightarrowtail", '↣', Rel), ("leftarrowtail", '↢', Rel), ("rightsquigarrow", '⇝', Rel), ("leftrightsquigarrow", '↭', Rel),
+    ("rightharpoondown", '⇁', Rel), ("leftharpoondown", '↽', Rel), ("leftrightharpoons", '⇋', Rel), ("upharpoonright", '↾', Rel), ("upharpoonleft", '↿', Rel), ("downharpoonright", '⇂', Rel), ("downharpoonleft", '⇃', Rel), ("restriction", '↾', Rel),
+    ("rightrightarrows", '⇉', Rel), ("leftleftarrows", '⇇', Rel), ("leftrightarrows", '⇆', Rel), ("rightleftarrows", '⇄', Rel), ("upuparrows", '⇈', Rel), ("downdownarrows", '⇊', Rel), ("Rrightarrow", '⇛', Rel), ("Lleftarrow", '⇚', Rel),
+    ("curvearrowright", '↷', Rel), ("curvearrowleft", '↶', Rel), ("circlearrowright", '↻', Rel), ("circlearrowleft", '↺', Rel), ("looparrowright", '↬', Rel), ("looparrowleft", '↫', Rel), ("dashrightarrow", '⇢', Rel), ("dashleftarrow", '⇠', Rel),
+    ("multimap", '⊸', Rel), ("Lsh", '↰', Rel), ("Rsh", '↱', Rel), ("longmapsfrom", '⟻', Rel), ("mapsfrom", '↤', Rel),
+    ("ulcorner", '⌜', Open), ("urcorner", '⌝', Close), ("llcorner", '⌞', Open), ("lrcorner", '⌟', Close), ("lgroup", '⟮', Open), ("rgroup", '⟯', Close), ("lmoustache", '⎰', Open), ("rmoustache", '⎱', Close), ("llbracket", '⟦', Open), ("rrbracket", '⟧', Close),
     ("{", '{', Open), ("}", '}', Close), ("%", '%', Ord), ("$", '$', Ord), ("#", '#', Ord), ("&", '&', Ord), ("_", '_', Ord),
     ]
 };
@@ -129,19 +262,22 @@ const BIG: &[(&str, char, bool)] = &[
     ("sum", '∑', true), ("prod", '∏', true), ("coprod", '∐', true), ("bigcup", '⋃', true), ("bigcap", '⋂', true), ("bigvee", '⋁', true), ("bigwedge", '⋀', true),
     ("bigoplus", '⨁', true), ("bigotimes", '⨂', true), ("bigodot", '⨀', true), ("biguplus", '⨄', true), ("bigsqcup", '⨆', true),
     ("int", '∫', false), ("iint", '∬', false), ("iiint", '∭', false), ("oint", '∮', false),
+    ("iiiint", '⨌', false), ("oiint", '∯', false), ("oiiint", '∰', false), ("bigsqcap", '⨅', true),
 ];
 
 const NAMES: &[&str] = &[
     "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth", "exp", "log", "ln", "lg", "deg", "dim", "hom", "ker", "arg",
 ];
-const LIMIT_NAMES: &[&str] = &["lim", "max", "min", "sup", "inf", "det", "gcd", "Pr", "limsup", "liminf", "argmax", "argmin"];
+const LIMIT_NAMES: &[&str] = &["lim", "max", "min", "sup", "inf", "det", "gcd", "Pr", "limsup", "liminf", "argmax", "argmin", "injlim", "projlim"];
 
 /// accents: the sign, whether it grows, whether it is below
 const ACCENTS: &[(&str, char, bool, bool)] = &[
     ("hat", '\u{302}', false, false), ("check", '\u{30c}', false, false), ("tilde", '\u{303}', false, false), ("acute", '\u{301}', false, false), ("grave", '\u{300}', false, false),
     ("dot", '\u{307}', false, false), ("ddot", '\u{308}', false, false), ("breve", '\u{306}', false, false), ("bar", '\u{304}', false, false), ("vec", '\u{20d7}', false, false), ("mathring", '\u{30a}', false, false),
     ("widehat", '\u{302}', true, false), ("widetilde", '\u{303}', true, false), ("overrightarrow", '\u{20d7}', true, false), ("overleftarrow", '\u{20d6}', true, false),
-    ("overbrace", '⏞', true, false), ("underbrace", '⏟', true, true),
+    ("overbrace", '⏞', true, false), ("underbrace", '⏟', true, true), ("overbracket", '⎴', true, false), ("underbracket", '⎵', true, true), ("overparen", '⏜', true, false), ("underparen", '⏝', true, true),
+    ("dddot", '\u{20db}', false, false), ("ddddot", '\u{20dc}', false, false),
+    ("overleftrightarrow", '↔', true, false), ("underrightarrow", '→', true, true), ("underleftarrow", '←', true, true), ("underleftrightarrow", '↔', true, true),
 ];
 
 const ALPHABETS: &[(&str, Alphabet)] = &[
@@ -149,15 +285,73 @@ const ALPHABETS: &[(&str, Alphabet)] = &[
     ("mathfrak", Alphabet::Fraktur), ("mathsf", Alphabet::Sans), ("mathtt", Alphabet::Mono), ("boldsymbol", Alphabet::BoldItalic), ("bm", Alphabet::BoldItalic), ("mathnormal", Alphabet::Normal),
 ];
 
+/// arrows that grow with what stands on them
+const ARROWS: &[(&str, char)] = &[
+    ("xrightarrow", '→'), ("xleftarrow", '←'), ("xleftrightarrow", '↔'), ("xRightarrow", '⇒'), ("xLeftarrow", '⇐'), ("xLeftrightarrow", '⇔'), ("xmapsto", '↦'),
+    ("xhookrightarrow", '↪'), ("xhookleftarrow", '↩'), ("xrightharpoonup", '⇀'), ("xleftharpoonup", '↼'), ("xrightleftharpoons", '⇌'), ("xlongequal", '='),
+];
+
+/// the old ones, which hold up to the end of the group
+const SWITCHES: &[(&str, Alphabet)] = &[("rm", Alphabet::Upright), ("bf", Alphabet::Bold), ("it", Alphabet::Italic), ("cal", Alphabet::Script), ("sf", Alphabet::Sans), ("tt", Alphabet::Mono)];
+
+/// what a command is, looked up in one step however many there are
+#[derive(Clone, Copy)]
+enum Known {
+    Sign(char, Kind),
+    Big(char, bool),
+    Name { limits: bool },
+    Accent(char, bool, bool),
+    Alphabet(Alphabet),
+    Switch(Alphabet),
+    Arrow(char),
+}
+
+static KNOWN: LazyLock<HashMap<&'static str, Known>> = LazyLock::new(|| {
+    let mut m = HashMap::with_capacity(700);
+    m.extend(SIGNS.iter().map(|(n, c, k)| (*n, Known::Sign(*c, *k))));
+    m.extend(BIG.iter().map(|(n, c, l)| (*n, Known::Big(*c, *l))));
+    m.extend(NAMES.iter().map(|n| (*n, Known::Name { limits: false })));
+    m.extend(LIMIT_NAMES.iter().map(|n| (*n, Known::Name { limits: true })));
+    m.extend(ACCENTS.iter().map(|(n, c, w, b)| (*n, Known::Accent(*c, *w, *b))));
+    m.extend(ALPHABETS.iter().map(|(n, a)| (*n, Known::Alphabet(*a))));
+    m.extend(SWITCHES.iter().map(|(n, a)| (*n, Known::Switch(*a))));
+    m.extend(ARROWS.iter().map(|(n, c)| (*n, Known::Arrow(*c))));
+    m
+});
+
+/// a sign typed as it is: ≤, α, ∑. (The first of a sign's names says what it is.)
+static TYPED: LazyLock<HashMap<char, Known>> = LazyLock::new(|| {
+    let mut m = HashMap::with_capacity(600);
+    for (_, c, k) in SIGNS {
+        m.entry(*c).or_insert(Known::Sign(*c, *k));
+    }
+    m.extend(BIG.iter().map(|(_, c, l)| (*c, Known::Big(*c, *l))));
+    m
+});
+
+/// so many commands of its own a formula may use, and so long it may get
+const MOST_USES: usize = 2000;
+const LONGEST: usize = 100_000;
+
 /// how deep a formula may be nested
 const DEEPEST: usize = 60;
 
-struct Parser {
+struct Parser<'m> {
     c: Vec<char>,
     at: usize,
     alphabet: Alphabet,
     depth: usize,
     warnings: Vec<String>,
+    macros: &'m mut Macros,
+    /// how often one was used
+    uses: usize,
+    defined: bool,
+    /// there is a `\limits`
+    limits: bool,
+    /// the tables around this place, and the row of the first
+    tables: usize,
+    line: usize,
+    labels: Vec<Label>,
 }
 
 /// where a row ends
@@ -173,22 +367,45 @@ enum Until {
     Square,
 }
 
-/// reads a formula; it always gives one
+/// reads a formula with the commands that the document has defined before,
+/// and adds those that are defined in it; it always gives one
 #[must_use]
-pub fn parse(tex: &str) -> Formula {
-    let mut p = Parser { c: tex.chars().collect(), at: 0, alphabet: Alphabet::Normal, depth: 0, warnings: Vec::new() };
-    let mut rows = vec![p.row(Until::End)];
-    // (what is left over after a brace too many)
-    while p.at < p.c.len() {
-        p.warn("a closing brace too many");
-        p.at += 1;
-        rows.push(p.row(Until::End));
+pub fn parse(tex: &str, macros: &mut Macros) -> Formula {
+    let mut p = Parser {
+        c: tex.chars().collect(), at: 0, alphabet: Alphabet::Normal, depth: 0, warnings: Vec::new(), macros, uses: 0, defined: false, limits: false, tables: 0, line: 0, labels: Vec::new(),
+    };
+    let node = p.all();
+    let lines = matches!(&node, Node::Table(t) if t.shape.display());
+    if !lines {
+        // (one number is enough for what is one formula)
+        p.labels.iter_mut().for_each(|l| l.row = None);
     }
-    let node = if rows.len() == 1 { rows.remove(0) } else { Node::Row(rows) };
-    Formula { node, warnings: p.warnings }
+    let mut labels: Vec<Label> = Vec::new();
+    for l in std::mem::take(&mut p.labels) {
+        match labels.iter_mut().find(|o| o.row == l.row) {
+            // `\tag` and `\label` for the same line
+            Some(o) if o.name.is_empty() && l.number.is_empty() => o.name = l.name,
+            Some(o) if o.number.is_empty() && l.name.is_empty() => (o.number, o.bare) = (l.number, l.bare),
+            Some(_) => p.warn("a line has one `\\label` and one `\\tag`"),
+            None => labels.push(l),
+        }
+    }
+    let unseen = p.defined && node == Node::Row(Vec::new());
+    Formula { node, warnings: p.warnings, labels, unseen }
 }
 
-impl Parser {
+impl Parser<'_> {
+    fn all(&mut self) -> Node {
+        let mut rows = vec![self.row(Until::End)];
+        // (what is left over after a brace too many)
+        while self.at < self.c.len() {
+            self.warn("a closing brace too many");
+            self.at += 1;
+            rows.push(self.row(Until::End));
+        }
+        if rows.len() == 1 { rows.remove(0) } else { Node::Row(rows) }
+    }
+
     fn warn(&mut self, w: &str) {
         if !self.warnings.iter().any(|x| x == w) {
             self.warnings.push(w.to_string());
@@ -239,6 +456,23 @@ impl Parser {
                         out.push(Node::Styled(level, Box::new(rest)));
                         break;
                     }
+                    ("color", _) => {
+                        self.at += 6;
+                        let color = self.color();
+                        let rest = self.nested(|p| p.row(until));
+                        out.push(match color { Some(c) => Node::Color(c, Box::new(rest)), None => rest });
+                        break;
+                    }
+                    // {n \choose k}: what is before it is above
+                    (name @ ("over" | "choose" | "atop" | "brack" | "brace"), _) => {
+                        self.at += name.len() + 1;
+                        let brackets = match name { "choose" => Some(('(', ')')), "brack" => Some(('[', ']')), "brace" => Some(('{', '}')), _ => None };
+                        let bar = name == "over";
+                        let over = Box::new(self.done(std::mem::take(&mut out)));
+                        let under = Box::new(self.nested(|p| p.row(until)));
+                        out.push(stacked(over, under, bar, None, brackets));
+                        break;
+                    }
                     _ => false,
                 },
                 _ => false,
@@ -262,7 +496,208 @@ impl Parser {
             }
         }
         self.alphabet = outer;
+        self.done(out)
+    }
+
+    fn done(&self, mut out: Vec<Node>) -> Node {
+        if self.limits {
+            out = with_limits(out);
+        }
         if out.len() == 1 { out.remove(0) } else { Node::Row(out) }
+    }
+
+    /// puts what a command of the document stands for in its place; as a
+    /// group where it is an argument
+    fn expand(&mut self, group: bool) -> bool {
+        if self.macros.0.is_empty() {
+            return false;
+        }
+        let name = self.command();
+        let Some(m) = self.macros.0.get(&name).cloned() else { return false };
+        if self.uses >= MOST_USES {
+            self.warn(&format!("`\\{name}` is defined by itself, or used too often"));
+            return false;
+        }
+        self.uses += 1;
+        let from = self.at;
+        self.at += name.chars().count() + 1;
+        let mut given: Vec<Vec<char>> = Vec::with_capacity(m.arguments);
+        if let Some(d) = &m.default {
+            given.push(self.option().unwrap_or_else(|| d.clone()));
+        }
+        while given.len() < m.arguments {
+            given.push(self.raw_argument());
+        }
+        // (a command's name ends where the next letter is no part of it)
+        let push = |out: &mut Vec<char>, more: &[char]| {
+            if more.first().is_some_and(char::is_ascii_alphabetic) {
+                let word = out.iter().rev().take_while(|c| c.is_ascii_alphabetic()).count();
+                if word > 0 && out.len() > word && out[out.len() - word - 1] == '\\' {
+                    out.push(' ');
+                }
+            }
+            out.extend_from_slice(more);
+        };
+        let mut out = Vec::with_capacity(m.body.len() + 2);
+        if group {
+            out.push('{');
+        }
+        let mut i = 0;
+        while i < m.body.len() && out.len() < LONGEST {
+            let place = if m.body[i] == '#' { m.body.get(i + 1).and_then(|c| c.to_digit(10)) } else { None };
+            if let Some(n) = place {
+                push(&mut out, given.get((n as usize).wrapping_sub(1)).map_or(&[], Vec::as_slice));
+                i += 2;
+                if m.body.get(i).is_some_and(char::is_ascii_alphabetic) {
+                    let next = m.body[i];
+                    push(&mut out, &[next]);
+                    i += 1;
+                }
+            } else {
+                out.push(m.body[i]);
+                i += 1;
+            }
+        }
+        if group {
+            out.push('}');
+        } else if let Some(&next) = self.c.get(self.at).filter(|c| c.is_ascii_alphabetic()) {
+            push(&mut out, &[next]);
+            out.pop();
+        }
+        if self.c.len() + out.len() > LONGEST {
+            self.warn(&format!("`\\{name}` makes the formula too long"));
+            self.uses = MOST_USES;
+            return true;
+        }
+        self.c.splice(from..self.at, out);
+        self.at = from;
+        true
+    }
+
+    /// `{…}`, a command or a sign, as it is written
+    fn raw_argument(&mut self) -> Vec<char> {
+        match self.peek() {
+            Some('{') => self.raw(),
+            Some('\\') => {
+                let from = self.at;
+                self.at += self.command().chars().count() + 1;
+                self.at = self.at.min(self.c.len());
+                self.c[from..self.at].to_vec()
+            }
+            Some(c) => {
+                self.at += 1;
+                vec![c]
+            }
+            None => {
+                self.warn("something is missing after a command, `^` or `_`");
+                Vec::new()
+            }
+        }
+    }
+
+    /// `[…]`, as it is written
+    fn option(&mut self) -> Option<Vec<char>> {
+        if self.peek() != Some('[') {
+            return None;
+        }
+        let from = self.at + 1;
+        let mut depth = 0;
+        for i in from..self.c.len() {
+            match self.c[i] {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                ']' if depth <= 0 => {
+                    self.at = i + 1;
+                    return Some(self.c[from..i].to_vec());
+                }
+                _ => {}
+            }
+        }
+        self.warn("a `[` is not closed");
+        self.at = self.c.len();
+        Some(self.c[from..].to_vec())
+    }
+
+    /// `\newcommand{\R}[1][x]{…}`, `\def\R#1{…}`, `\DeclareMathOperator{\rk}{rk}`
+    fn define(&mut self, how: &str) {
+        let star = self.star();
+        let name = self.raw_argument();
+        let name: String = name.into_iter().collect::<String>().trim().strip_prefix('\\').unwrap_or_default().into();
+        let (mut arguments, mut default) = (0, None);
+        if how == "def" {
+            while self.peek().is_some_and(|c| c != '{') {
+                arguments += usize::from(self.c[self.at] == '#');
+                self.at += 1;
+            }
+        } else if how != "DeclareMathOperator" {
+            if let Some(n) = self.option() {
+                arguments = n.into_iter().collect::<String>().trim().parse().unwrap_or(0);
+                default = self.option();
+            }
+        }
+        let mut body = self.raw_argument();
+        if how == "DeclareMathOperator" {
+            let word = if star { "\\operatorname*{" } else { "\\operatorname{" };
+            body = word.chars().chain(body).chain(['}']).collect();
+        }
+        self.defined = true;
+        if name.is_empty() || arguments > 9 {
+            self.warn(&format!("`\\{how}` needs the command it defines: `\\{how}{{\\name}}{{…}}`"));
+        } else if how != "providecommand" || !self.macros.0.contains_key(&name) && !KNOWN.contains_key(name.as_str()) {
+            self.macros.0.insert(name, Rc::new(Macro { arguments, default, body }));
+        }
+    }
+
+    /// `{red}`, `[HTML]{FF8800}`, `[rgb]{1,.5,0}`
+    fn color(&mut self) -> Option<Rgb> {
+        let model: String = self.option().unwrap_or_default().into_iter().collect();
+        let name = self.words();
+        let parts: Vec<f64> = name.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        let part = |v: f64| (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
+        let found = match (model.as_str(), parts.as_slice()) {
+            ("HTML", _) => crate::css::color(&format!("#{}", name.trim())),
+            ("rgb", [r, g, b]) => Some((part(*r), part(*g), part(*b))),
+            ("RGB", [r, g, b]) => Some((part(r / 255.0), part(g / 255.0), part(b / 255.0))),
+            ("gray", [v]) => Some((part(*v), part(*v), part(*v))),
+            ("", _) => crate::css::color(&name),
+            _ => None,
+        };
+        if found.is_none() {
+            self.warn(&format!("the color `{name}` is not known"));
+        }
+        found
+    }
+
+    /// `2em`, `-3pt`, `4mu` in eighteenths of an em
+    fn length(&mut self) -> Option<i32> {
+        self.spaces();
+        let from = self.at;
+        while self.c.get(self.at).is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | ' ')) {
+            self.at += 1;
+        }
+        let number: String = self.c[from..self.at].iter().filter(|c| **c != ' ').collect();
+        let unit: String = self.c[self.at..].iter().take(2).collect();
+        let one = match unit.as_str() { "em" => 18.0, "ex" => 8.0, "mu" => 1.0, "pt" => 1.8, "bp" | "dd" => 1.81, "px" => 1.35, "pc" => 21.6, "mm" => 5.12, "cm" => 51.2, "in" => 130.0, _ => 0.0 };
+        let v: Option<f64> = number.parse().ok().filter(|_| one > 0.0);
+        let Some(v) = v else {
+            self.warn("a length is a number with a unit: `2em`, `3mu`, `5pt`");
+            return None;
+        };
+        self.at += 2;
+        Some((v * one).clamp(-2000.0, 2000.0).round() as i32)
+    }
+
+    /// `length`, the argument of a command
+    fn length_in(&mut self, text: Vec<char>) -> Option<i32> {
+        self.within(text, Parser::length)
+    }
+
+    /// reads another text for a moment
+    fn within<T>(&mut self, text: Vec<char>, f: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = (std::mem::replace(&mut self.c, text), std::mem::replace(&mut self.at, 0));
+        let out = f(self);
+        (self.c, self.at) = outer;
+        out
     }
 
     fn nested(&mut self, f: impl FnOnce(&mut Parser) -> Node) -> Node {
@@ -289,7 +724,16 @@ impl Parser {
         let before = out.pop().unwrap_or(Node::Row(Vec::new()));
         let (base, mut sub, mut sup, limits) = match before {
             Node::Scripts { base, sub, sup, limits } if if above { sup.as_ref().is_none_or(|s| is_primes(s)) } else { sub.is_none() } => (base, sub, sup, limits),
-            other => (Box::new(other), None, None, None),
+            other => {
+                // (x^a^b hangs on x^a; a long chain of them does not get deeper and deeper)
+                let mut under = &other;
+                let mut deep = 0;
+                while let Node::Scripts { base, .. } = under {
+                    (under, deep) = (base, deep + 1);
+                }
+                let base = if deep < 8 { other } else { out.push(other); Node::Row(Vec::new()) };
+                (Box::new(base), None, None, None)
+            }
         };
         let place = if above { &mut sup } else { &mut sub };
         *place = Some(Box::new(match place.take() {
@@ -303,6 +747,7 @@ impl Parser {
     /// what a command is given: a group, or the next sign
     fn argument(&mut self) -> Node {
         self.nested(|p| match p.peek() {
+            Some('\\') if p.expand(true) => p.argument(),
             Some('{') => p.group(),
             Some('^' | '_' | '}' | '&') | None => {
                 p.warn("something is missing after a command, `^` or `_`");
@@ -324,10 +769,10 @@ impl Parser {
         n
     }
 
-    /// the text in `{…}` as it is
-    fn words(&mut self) -> String {
+    /// what is in `{…}`, as it is written
+    fn raw(&mut self) -> Vec<char> {
         if self.peek() != Some('{') {
-            return self.c.get(self.at).map(|c| { self.at += 1; c.to_string() }).unwrap_or_default();
+            return self.c.get(self.at).map(|c| { self.at += 1; vec![*c] }).unwrap_or_default();
         }
         let from = self.at + 1;
         let mut depth = 0;
@@ -340,21 +785,97 @@ impl Parser {
             }
             self.at += 1;
             if depth == 0 {
-                return self.c[from..self.at - 1].iter().collect::<String>().replace("\\", "");
+                return self.c[from..self.at - 1].to_vec();
             }
         }
         self.warn("a `{` is not closed");
         self.at = self.c.len();
-        self.c[from.min(self.at)..].iter().collect()
+        self.c[from.min(self.at)..].to_vec()
+    }
+
+    /// the text in `{…}`
+    fn words(&mut self) -> String {
+        let raw = self.raw();
+        self.plain(&raw)
+    }
+
+    /// words as they are printed: `\&` is a sign, `\,` a space
+    fn plain(&mut self, raw: &[char]) -> String {
+        let mut out = String::with_capacity(raw.len());
+        let mut i = 0;
+        while let Some(&c) = raw.get(i) {
+            i += 1;
+            match (c, raw.get(i)) {
+                ('\\', Some(' ' | ',' | ';' | ':')) => out.push('\u{a0}'),
+                ('\\', Some('!' | '/')) => {}
+                ('\\', Some(n)) if n.is_ascii_alphabetic() => {
+                    let name: String = raw[i..].iter().take_while(|c| c.is_ascii_alphabetic()).collect();
+                    self.warn(&format!("`\\{name}` is not known among words"));
+                    continue;
+                }
+                ('\\', Some(n)) => out.push(*n),
+                ('\\', None) | ('{' | '}', _) => continue,
+                ('~', _) => {
+                    out.push('\u{a0}');
+                    continue;
+                }
+                _ => {
+                    out.push(c);
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// `\text{…}`, which may have formulas between `$`
+    fn text(&mut self, look: Look) -> Node {
+        let raw = self.raw();
+        if !raw.contains(&'$') {
+            return Node::Text(self.plain(&raw), look);
+        }
+        let mut parts = vec![Vec::new()];
+        let mut i = 0;
+        while let Some(&c) = raw.get(i) {
+            match c {
+                '$' => parts.push(Vec::new()),
+                _ => {
+                    let last = parts.last_mut().expect("there is a first one");
+                    last.push(c);
+                    if c == '\\' && i + 1 < raw.len() {
+                        i += 1;
+                        last.push(raw[i]);
+                    }
+                }
+            }
+            i += 1;
+        }
+        if parts.len() % 2 == 0 {
+            self.warn("a `$` among words is not closed");
+        }
+        let nodes = parts.into_iter().enumerate().filter(|(_, p)| !p.is_empty()).map(|(i, p)| {
+            if i % 2 == 0 {
+                return Node::Text(self.plain(&p), look);
+            }
+            let outer = std::mem::replace(&mut self.alphabet, Alphabet::Normal);
+            let n = self.nested(|s| s.within(p, Parser::all));
+            self.alphabet = outer;
+            n
+        });
+        Node::Row(nodes.collect())
     }
 
     /// a bracket after `\left` and the like; None for `.`
     fn bracket(&mut self) -> Option<char> {
-        let c = self.peek()?;
+        let mut c = self.peek()?;
+        while c == '\\' && self.expand(false) {
+            c = self.peek()?;
+        }
         if c == '\\' {
             let name = self.command();
             self.at += name.chars().count() + 1;
-            let found = SIGNS.iter().find(|(n, ..)| *n == name).map(|(_, c, _)| *c).filter(|c| is_bracket(*c));
+            let found = KNOWN.get(name.as_str()).and_then(|k| if let Known::Sign(c, _) = k { Some(*c) } else { None }).filter(|c| is_bracket(*c));
             if found.is_none() {
                 self.warn(&format!("`\\{name}` is no bracket"));
             }
@@ -384,7 +905,7 @@ impl Parser {
             });
         }
         if c == '\\' && self.at + 1 < self.c.len() {
-            return self.named();
+            return if self.expand(false) { None } else { self.named() };
         }
         self.at += 1;
         let a = self.alphabet;
@@ -410,14 +931,12 @@ impl Parser {
                 sign(c, if number { Kind::Ord } else { Kind::Punct })
             }
             '|' | '‖' => sign(c, Kind::Ord),
-            c => {
-                // typed as it is: ≤, α
-                let kind = SIGNS.iter().find(|(_, s, _)| *s == c).map_or(Kind::Ord, |(.., k)| *k);
-                match BIG.iter().find(|(_, s, _)| *s == c) {
-                    Some((_, c, limits)) => Some(Node::Big(*c, *limits)),
-                    None => sign(c, kind),
-                }
-            }
+            c if c.is_ascii() => sign(c, Kind::Ord),
+            c => match TYPED.get(&c) {
+                Some(Known::Big(c, limits)) => Some(Node::Big(*c, *limits)),
+                Some(Known::Sign(_, kind)) => sign(c, *kind),
+                _ => sign(c, Kind::Ord),
+            },
         }
     }
 
@@ -425,25 +944,29 @@ impl Parser {
         let name = self.command();
         self.at += name.chars().count() + 1;
         let n = name.as_str();
-        if let Some((_, c, k)) = SIGNS.iter().find(|(s, ..)| *s == n) {
-            return Some(Node::Sign(*c, *k, self.alphabet));
-        }
-        if let Some((_, c, limits)) = BIG.iter().find(|(s, ..)| *s == n) {
-            return Some(Node::Big(*c, *limits));
-        }
-        if NAMES.contains(&n) || LIMIT_NAMES.contains(&n) {
-            let word = match n { "limsup" => "lim sup", "liminf" => "lim inf", "argmax" => "arg max", "argmin" => "arg min", n => n };
-            return Some(Node::Name(word.into(), LIMIT_NAMES.contains(&n)));
-        }
-        if let Some((_, sign, wide, below)) = ACCENTS.iter().find(|(s, ..)| *s == n) {
-            let of = Box::new(self.argument());
-            return Some(Node::Accent { sign: *sign, of, wide: *wide, below: *below });
-        }
-        if let Some((_, a)) = ALPHABETS.iter().find(|(s, _)| *s == n) {
-            let outer = std::mem::replace(&mut self.alphabet, *a);
-            let of = self.argument();
-            self.alphabet = outer;
-            return Some(of);
+        match KNOWN.get(n).copied() {
+            Some(Known::Sign(c, k)) => return Some(Node::Sign(c, k, self.alphabet)),
+            Some(Known::Big(c, limits)) => return Some(Node::Big(c, limits)),
+            Some(Known::Name { limits }) => {
+                let word = match n { "limsup" => "lim sup", "liminf" => "lim inf", "argmax" => "arg max", "argmin" => "arg min", "injlim" => "inj lim", "projlim" => "proj lim", n => n };
+                return Some(Node::Name(word.into(), limits));
+            }
+            Some(Known::Accent(sign, wide, below)) => return Some(Node::Accent { sign, of: Box::new(self.argument()), wide, below }),
+            Some(Known::Alphabet(a)) => {
+                let outer = std::mem::replace(&mut self.alphabet, a);
+                let of = self.argument();
+                self.alphabet = outer;
+                return Some(of);
+            }
+            Some(Known::Switch(a)) => {
+                self.alphabet = a;
+                return None;
+            }
+            Some(Known::Arrow(sign)) => {
+                let below = self.option().map(|o| Box::new(self.nested(|p| p.within(o, Parser::all))));
+                return Some(Node::Arrow { sign, above: Box::new(self.argument()), below });
+            }
+            None => {}
         }
         Some(match n {
             "frac" | "dfrac" | "tfrac" | "cfrac" => {
@@ -451,10 +974,22 @@ impl Parser {
                 let under = Box::new(self.argument());
                 Node::Fraction { over, under, bar: true, display: match n { "dfrac" | "cfrac" => Some(true), "tfrac" => Some(false), _ => None } }
             }
-            "binom" => {
+            "binom" | "dbinom" | "tbinom" => {
                 let over = Box::new(self.argument());
                 let under = Box::new(self.argument());
-                Node::Fenced { open: Some('('), close: Some(')'), parts: vec![Node::Fraction { over, under, bar: false, display: None }], middle: Vec::new() }
+                stacked(over, under, false, match n { "dbinom" => Some(true), "tbinom" => Some(false), _ => None }, Some(('(', ')')))
+            }
+            "genfrac" => {
+                // {(}{)}{0pt}{0}{n}{k}
+                let mut bracket = || { let c = self.raw(); if c.is_empty() { None } else { self.within(c, Parser::bracket) } };
+                let (open, close) = (bracket(), bracket());
+                let line = self.raw();
+                let bar = line.is_empty() || self.length_in(line) != Some(0);
+                let level = self.words();
+                let over = Box::new(self.argument());
+                let under = Box::new(self.argument());
+                let f = Node::Fraction { over, under, bar, display: match level.trim() { "0" => Some(true), "1" => Some(false), _ => None } };
+                if open.is_none() && close.is_none() { f } else { Node::Fenced { open, close, parts: vec![f], middle: Vec::new() } }
             }
             "sqrt" => {
                 let index = (self.peek() == Some('[')).then(|| {
@@ -487,7 +1022,59 @@ impl Parser {
                 self.warn(&format!("a `\\{n}` has no `\\left`"));
                 return self.bracket().map(|b| Node::Sign(b, Kind::Close, Alphabet::Normal));
             }
-            "text" | "textrm" | "mbox" | "textit" | "textbf" => Node::Text(self.words()),
+            "text" | "textrm" | "textnormal" | "textup" | "mbox" | "hbox" | "textsf" => self.text(Look::Plain),
+            "textit" | "emph" | "textsl" => self.text(Look::Italic),
+            "textbf" => self.text(Look::Bold),
+            "texttt" => self.text(Look::Code),
+            "newcommand" | "renewcommand" | "providecommand" | "def" | "DeclareMathOperator" => {
+                self.define(n);
+                return None;
+            }
+            "boxed" | "fbox" => Node::Boxed(Box::new(if n == "fbox" { self.text(Look::Plain) } else { self.argument() })),
+            "cancel" | "bcancel" | "xcancel" => Node::Cancel { of: Box::new(self.argument()), up: n != "bcancel", down: n != "cancel" },
+            "cancelto" => {
+                let sup = Some(Box::new(self.argument()));
+                let of = Box::new(self.argument());
+                Node::Scripts { base: Box::new(Node::Cancel { of, up: true, down: false }), sub: None, sup, limits: None }
+            }
+            "phantom" | "hphantom" | "vphantom" | "smash" => {
+                if n == "smash" {
+                    // (only the top or the bottom: both, here)
+                    self.option();
+                }
+                Node::Phantom { of: Box::new(self.argument()), seen: n == "smash", wide: n != "vphantom", high: matches!(n, "phantom" | "vphantom") }
+            }
+            "mathstrut" | "strut" => Node::Phantom { of: Box::new(Node::Sign('(', Kind::Ord, Alphabet::Upright)), seen: false, wide: false, high: true },
+            "textcolor" => {
+                let color = self.color();
+                let of = self.argument();
+                match color { Some(c) => Node::Color(c, Box::new(of)), None => of }
+            }
+            "mathop" | "mathbin" | "mathrel" | "mathord" | "mathopen" | "mathclose" | "mathpunct" | "mathinner" => {
+                let kind = match n { "mathop" => Kind::Op, "mathbin" => Kind::Bin, "mathrel" => Kind::Rel, "mathopen" => Kind::Open, "mathclose" => Kind::Close, "mathpunct" => Kind::Punct, "mathinner" => Kind::Inner, _ => Kind::Ord };
+                Node::As(kind, Box::new(self.argument()))
+            }
+            "varlimsup" | "varliminf" | "varinjlim" | "varprojlim" => {
+                let of = Box::new(Node::Name("lim".into(), false));
+                let of = match n { "varlimsup" | "varliminf" => Node::Lined { of, below: n == "varliminf" }, _ => Node::Accent { sign: if n == "varinjlim" { '→' } else { '←' }, of, wide: true, below: true } };
+                Node::As(Kind::Op, Box::new(of))
+            }
+            "substack" => {
+                let raw = self.raw();
+                return Some(self.nested(|p| p.within(raw, |p| p.rows("", Table { shape: Shape::Small, ..table(Vec::new()) }))));
+            }
+            "prescript" => {
+                let sup = Some(Box::new(self.argument()));
+                let sub = Some(Box::new(self.argument()));
+                let of = self.argument();
+                Node::Row(vec![Node::Scripts { base: Box::new(Node::Row(Vec::new())), sub, sup, limits: None }, of])
+            }
+            "hspace" | "mspace" => {
+                self.star();
+                let raw = self.raw();
+                return self.length_in(raw).map(Node::Space);
+            }
+            "hskip" | "mskip" | "kern" | "mkern" => return self.length().map(Node::Space),
             "operatorname" => {
                 let limits = self.star();
                 Node::Name(self.words(), limits)
@@ -505,10 +1092,10 @@ impl Parser {
             }
             "not" => Node::Not(Box::new(self.argument())),
             "mod" | "pmod" | "bmod" => match n {
-                "bmod" => Node::Row(vec![Node::Space(4), Node::Text("mod".into()), Node::Space(4)]),
+                "bmod" => Node::Row(vec![Node::Space(4), Node::Text("mod".into(), Look::Plain), Node::Space(4)]),
                 _ => {
                     let of = self.argument();
-                    let mut row = vec![Node::Space(8), Node::Text("mod".into()), Node::Space(6), of];
+                    let mut row = vec![Node::Space(8), Node::Text("mod".into(), Look::Plain), Node::Space(6), of];
                     if n == "pmod" {
                         row.insert(1, Node::Sign('(', Kind::Open, Alphabet::Normal));
                         row.push(Node::Sign(')', Kind::Close, Alphabet::Normal));
@@ -519,11 +1106,14 @@ impl Parser {
             "," | "thinspace" => Node::Space(3),
             ":" | ">" | "medspace" => Node::Space(4),
             ";" | "thickspace" => Node::Space(5),
-            "!" => Node::Space(-3),
+            "!" | "negthinspace" => Node::Space(-3),
+            "negmedspace" => Node::Space(-4),
+            "negthickspace" => Node::Space(-5),
             " " | "\n" | "enspace" => Node::Space(if n == "enspace" { 9 } else { 6 }),
             "quad" => Node::Space(18),
             "qquad" => Node::Space(36),
             "limits" | "nolimits" => {
+                self.limits = true;
                 // (what comes before is in the row: `attach` finds it)
                 return Some(Node::Styled(if n == "limits" { 10 } else { 11 }, Box::new(Node::Row(Vec::new()))));
             }
@@ -537,11 +1127,24 @@ impl Parser {
                 self.warn("a line ends outside of a table: `\\begin{aligned}` … `\\end{aligned}` sets several");
                 return None;
             }
-            "nonumber" | "notag" | "displaylines" => return None,
+            "nonumber" | "notag" | "displaylines" | "/" | "relax" | "displaylimits" | "allowbreak" | "nobreak" | "hfill" | "hfil" | "allowdisplaybreaks" => return None,
             "label" | "tag" => {
-                self.words();
-                self.warn(&format!("`\\{n}` does nothing here: a formula has its name after it, `$$ … $$/name/`"));
+                let bare = n == "tag" && self.star();
+                let raw = self.raw();
+                let text: String = if n == "tag" { self.plain(&raw).replace('$', "") } else { raw.into_iter().collect() };
+                let text = text.trim().to_string();
+                if text.is_empty() || n == "label" && text.contains(char::is_whitespace) {
+                    self.warn(&format!("`\\{n}{{…}}` needs {}", if n == "tag" { "what stands in the brackets" } else { "a name without spaces" }));
+                    return None;
+                }
+                let (name, number) = if n == "label" { (text, String::new()) } else { (String::new(), text) };
+                self.labels.push(Label { row: Some(self.line), name, number, bare });
                 return None;
+            }
+            "ref" | "eqref" => {
+                let name = self.words();
+                self.warn(&format!("a reference stands in the text, not in a formula: `[(#)](#{name})`"));
+                Node::Text(name, Look::Plain)
             }
             _ => {
                 let sizes = [("big", 1), ("Big", 2), ("bigg", 3), ("Bigg", 4)];
@@ -550,7 +1153,7 @@ impl Parser {
                     return self.bracket().map(|b| Node::Bracket(b, kind, *size));
                 }
                 self.warn(&format!("`\\{name}` is not known"));
-                Node::Text(format!("\\{name}"))
+                Node::Text(format!("\\{name}"), Look::Plain)
             }
         })
     }
@@ -559,28 +1162,158 @@ impl Parser {
     fn table(&mut self) -> Node {
         let name = self.words();
         let base = name.trim_end_matches('*');
-        let (open, close) = match base {
-            "pmatrix" => (Some('('), Some(')')),
-            "bmatrix" => (Some('['), Some(']')),
-            "Bmatrix" => (Some('{'), Some('}')),
-            "vmatrix" => (Some('|'), Some('|')),
-            "Vmatrix" => (Some('‖'), Some('‖')),
-            "cases" => (Some('{'), None),
+        let small = base.strip_suffix("smallmatrix");
+        let (open, close) = match small.unwrap_or(base.strip_suffix("matrix").unwrap_or(base)) {
+            "p" => (Some('('), Some(')')),
+            "b" => (Some('['), Some(']')),
+            "B" => (Some('{'), Some('}')),
+            "v" => (Some('|'), Some('|')),
+            "V" => (Some('‖'), Some('‖')),
+            "cases" | "dcases" => (Some('{'), None),
+            "rcases" | "drcases" => (None, Some('}')),
             _ => (None, None),
         };
-        let mut align = Vec::new();
+        let mut t = Table { open, close, ..table(Vec::new()) };
         match base {
-            "array" => align = self.words().chars().filter_map(|c| match c { 'l' => Some(Align::Left), 'c' => Some(Align::Center), 'r' => Some(Align::Right), _ => None }).collect(),
-            "cases" => align = vec![Align::Left; 2],
-            "aligned" | "align" | "split" | "eqnarray" | "alignat" => align = [Align::Right, Align::Left].repeat(8),
-            "matrix" | "pmatrix" | "bmatrix" | "Bmatrix" | "vmatrix" | "Vmatrix" | "smallmatrix" | "gathered" | "gather" | "equation" => {}
+            "array" | "subarray" => {
+                let columns = self.raw();
+                self.columns(&columns, &mut t);
+                if base == "subarray" {
+                    t.shape = Shape::Small;
+                }
+            }
+            "cases" | "rcases" => t.align = vec![Align::Left; 2],
+            "dcases" | "drcases" => (t.align, t.shape) = (vec![Align::Left; 2], Shape::Shown),
+            "aligned" | "align" | "split" | "flalign" | "alignat" | "alignedat" | "xalignat" => {
+                t.shape = if base.ends_with("at") { Shape::Close } else { Shape::Lines };
+                if base.ends_with("at") {
+                    // (how many pairs: that can be seen)
+                    self.raw();
+                } else if base == "aligned" {
+                    self.place();
+                }
+            }
+            "eqnarray" => (t.align, t.shape) = (vec![Align::Right, Align::Center, Align::Left], Shape::Equations),
+            "multline" | "multlined" => t.shape = Shape::Stairs,
+            "gathered" | "gather" | "equation" => {
+                t.shape = Shape::Lines;
+                if base == "gathered" {
+                    self.place();
+                }
+            }
+            _ if small.is_some_and(|s| matches!(s, "" | "p" | "b" | "B" | "v" | "V")) => t.shape = Shape::Small,
+            "matrix" | "pmatrix" | "bmatrix" | "Bmatrix" | "vmatrix" | "Vmatrix" => {}
             _ => self.warn(&format!("`\\begin{{{name}}}` is not known: set as a table")),
         }
-        let display = matches!(base, "aligned" | "align" | "split" | "gathered" | "gather" | "equation" | "eqnarray" | "alignat");
-        let mut rows = vec![Vec::new()];
+        if matches!(t.shape, Shape::Lines | Shape::Close) && !base.starts_with("gather") && base != "equation" {
+            t.align = [Align::Right, Align::Left].repeat(8);
+        }
+        // [c|c], as many add it to a matrix
+        if base.ends_with("matrix") && self.c.get(self.at) == Some(&'[') {
+            let end = self.c[self.at..].iter().take(40).position(|c| *c == ']').map(|n| self.at + n);
+            if let Some(end) = end.filter(|&e| e > self.at + 1 && self.c[self.at + 1..e].iter().all(|c| matches!(c, 'l' | 'c' | 'r' | '|' | ' '))) {
+                let columns = self.c[self.at + 1..end].to_vec();
+                self.at = end + 1;
+                self.columns(&columns, &mut t);
+                if t.align.len() == 1 && t.bars.is_empty() {
+                    t.align = [t.align[0]].repeat(40);
+                }
+            }
+        }
+        self.rows(&name, t)
+    }
+
+    /// `[t]` after `\begin{aligned}`: where it stands in its line
+    fn place(&mut self) {
+        if self.c.get(self.at) == Some(&'[') && self.c.get(self.at + 2) == Some(&']') && matches!(self.c[self.at + 1], 't' | 'b' | 'c') {
+            self.at += 3;
+        }
+    }
+
+    /// the columns of an `array`: `{l|cr}`, `*{3}{c}`, `@{}`, `p{3cm}`
+    fn columns(&mut self, spec: &[char], t: &mut Table) {
+        let mut spec = spec.to_vec();
+        self.within(std::mem::take(&mut spec), |p| {
+            let mut times = 0;
+            while let Some(c) = p.peek() {
+                p.at += 1;
+                match c {
+                    'l' => t.align.push(Align::Left),
+                    'c' => t.align.push(Align::Center),
+                    'r' => t.align.push(Align::Right),
+                    '|' | ':' => {
+                        let at = t.align.len();
+                        match t.bars.last_mut() {
+                            Some((i, n)) if *i == at => *n = 2,
+                            _ => t.bars.push((at, 1)),
+                        }
+                    }
+                    'p' | 'm' | 'b' => {
+                        p.raw();
+                        t.align.push(Align::Left);
+                    }
+                    '@' | '!' | '>' | '<' => {
+                        p.raw();
+                    }
+                    '*' if times < 20 => {
+                        times += 1;
+                        let n: usize = p.raw().into_iter().collect::<String>().trim().parse().unwrap_or(1);
+                        let more = p.raw();
+                        let all: Vec<char> = more.iter().copied().cycle().take(more.len() * n.min(40)).collect();
+                        if p.c.len() + all.len() < 2000 {
+                            let at = p.at;
+                            p.c.splice(at..at, all);
+                        }
+                    }
+                    c => p.warn(&format!("`{c}` is no column: `l`, `c` and `r` are, and `|` is a line between them")),
+                }
+            }
+        });
+    }
+
+    /// what stands between two rows: lines, and words
+    fn between_rows(&mut self, t: &mut Table) {
+        while self.peek() == Some('\\') {
+            let name = self.command();
+            let row = t.rows.len() - 1;
+            match name.as_str() {
+                "hline" | "hdashline" | "toprule" | "midrule" | "bottomrule" => {
+                    self.at += name.len() + 1;
+                    t.rules.push((row, 0, usize::MAX));
+                }
+                "cline" | "cmidrule" => {
+                    self.at += name.len() + 1;
+                    let which = self.words();
+                    let ends: Vec<usize> = which.split('-').filter_map(|n| n.trim().parse().ok()).collect();
+                    match ends[..] {
+                        [a, b] if a > 0 && b >= a => t.rules.push((row, a - 1, b)),
+                        _ => self.warn("`\\cline{2-3}` names the first and the last column"),
+                    }
+                }
+                "intertext" | "shortintertext" => {
+                    self.at += name.len() + 1;
+                    let words = self.text(Look::Plain);
+                    t.words.push(row);
+                    *t.rows.last_mut().expect("there is a first row") = vec![words];
+                    t.rows.push(Vec::new());
+                }
+                _ => break,
+            }
+        }
+    }
+
+    /// the rows up to `\end{name}`; "": up to the end
+    fn rows(&mut self, name: &str, mut t: Table) -> Node {
+        self.tables += 1;
+        let whole = name.is_empty();
+        t.rows.push(Vec::new());
+        self.between_rows(&mut t);
         loop {
+            if self.tables == 1 {
+                self.line = t.rows.len() - 1;
+            }
             let cell = self.nested(|p| p.row(Until::Cell));
-            rows.last_mut().expect("there is a first row").push(cell);
+            t.rows.last_mut().expect("there is a first row").push(cell);
             match self.peek() {
                 Some('&') => self.at += 1,
                 Some('\\') => {
@@ -593,28 +1326,48 @@ impl Parser {
                         }
                         break;
                     }
-                    // (the space after a row, `\\[4pt]`, is the reader's to imagine)
+                    self.star();
+                    // the space after a row, `\\[4pt]`
                     if self.c.get(self.at) == Some(&'[') {
-                        while self.c.get(self.at).is_some_and(|c| *c != ']') {
-                            self.at += 1;
+                        let gap = self.option().unwrap_or_default();
+                        if let Some(gap) = self.length_in(gap) {
+                            t.gaps.push((t.rows.len() - 1, gap));
                         }
-                        self.at += 1;
-                        self.at = self.at.min(self.c.len());
                     }
-                    rows.push(Vec::new());
+                    t.rows.push(Vec::new());
+                    self.between_rows(&mut t);
                 }
+                None if whole => break,
                 _ => {
-                    self.warn(&format!("`\\begin{{{name}}}` has no `\\end{{{name}}}`"));
+                    if whole {
+                        self.warn("a closing brace too many");
+                    } else {
+                        self.warn(&format!("`\\begin{{{name}}}` has no `\\end{{{name}}}`"));
+                    }
                     break;
                 }
             }
         }
         // (a `\\` after the last row)
-        if rows.len() > 1 && rows.last().is_some_and(|r| r.iter().all(|c| *c == Node::Row(Vec::new()))) {
-            rows.pop();
+        if t.rows.len() > 1 && t.rows.last().is_some_and(|r| r.iter().all(|c| *c == Node::Row(Vec::new()))) {
+            t.rows.pop();
         }
-        Node::Table { rows, align, open, close, display }
+        self.tables -= 1;
+        Node::Table(Box::new(t))
     }
+}
+
+/// one above the other, between brackets or not
+fn stacked(over: Box<Node>, under: Box<Node>, bar: bool, display: Option<bool>, brackets: Option<(char, char)>) -> Node {
+    let f = Node::Fraction { over, under, bar, display };
+    match brackets {
+        Some((open, close)) => Node::Fenced { open: Some(open), close: Some(close), parts: vec![f], middle: Vec::new() },
+        None => f,
+    }
+}
+
+fn table(rows: Vec<Vec<Node>>) -> Table {
+    Table { rows, align: Vec::new(), open: None, close: None, shape: Shape::Matrix, bars: Vec::new(), rules: Vec::new(), gaps: Vec::new(), words: Vec::new() }
 }
 
 fn is_primes(n: &Node) -> bool {
@@ -623,12 +1376,11 @@ fn is_primes(n: &Node) -> bool {
 
 /// what `\left` takes
 fn is_bracket(c: char) -> bool {
-    matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | '|' | '‖' | '/' | '\\' | '⟨' | '⟩' | '⌊' | '⌋' | '⌈' | '⌉' | '↑' | '↓' | '↕' | '⇑' | '⇓')
+    matches!(c, '(' | ')' | '[' | ']' | '{' | '}' | '|' | '‖' | '/' | '\\' | '⟨' | '⟩' | '⌊' | '⌋' | '⌈' | '⌉' | '↑' | '↓' | '↕' | '⇑' | '⇓' | '⇕' | '⌜' | '⌝' | '⌞' | '⌟' | '⟮' | '⟯' | '⎰' | '⎱' | '⟦' | '⟧')
 }
 
 /// `\limits` after an operator belongs to it
-#[must_use]
-pub fn with_limits(mut nodes: Vec<Node>) -> Vec<Node> {
+fn with_limits(mut nodes: Vec<Node>) -> Vec<Node> {
     let mut i = 1;
     while i < nodes.len() {
         let on = match &nodes[i] {
@@ -690,11 +1442,14 @@ fn escaped(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// the formula for a web page
+/// the formula for a web page; `labels` are the numbers of its lines
 #[must_use]
-pub fn mathml(tex: &str, display: bool) -> String {
+pub fn mathml(node: &Node, tex: &str, display: bool, labels: &[Label]) -> String {
     let mut out = format!("<math{} alttext=\"{}\">", if display { " display=\"block\"" } else { "" }, escaped(&tex.split_whitespace().collect::<Vec<_>>().join(" ")));
-    write(&parse(tex).node, &mut out);
+    match node {
+        Node::Table(t) => write_table(t, labels, &mut out),
+        n => write(n, &mut out),
+    }
     out + "</math>"
 }
 
@@ -717,12 +1472,12 @@ fn sign(c: char, attributes: &str, out: &mut String) {
 fn write(n: &Node, out: &mut String) {
     match n {
         Node::Row(all) => {
-            let all = with_limits(all.clone());
             let mut i = 0;
             while i < all.len() {
                 // a number is one element
-                let digits = all[i..].iter().take_while(|n| matches!(n, Node::Sign('0'..='9' | '.' | ',', Kind::Ord, Alphabet::Normal | Alphabet::Upright))).count();
-                if digits > 0 && matches!(all[i], Node::Sign('0'..='9', ..)) {
+                let starts = matches!(all[i], Node::Sign('0'..='9', ..));
+                let digits = if starts { all[i..].iter().take_while(|n| matches!(n, Node::Sign('0'..='9' | '.' | ',', Kind::Ord, Alphabet::Normal | Alphabet::Upright))).count() } else { 0 };
+                if digits > 0 {
                     let text: String = all[i..i + digits].iter().filter_map(|n| if let Node::Sign(c, ..) = n { Some(*c) } else { None }).collect();
                     let _ = write!(out, "<mn>{text}</mn>");
                     i += digits;
@@ -755,11 +1510,12 @@ fn write(n: &Node, out: &mut String) {
             // (with the space after it that a function has)
             let _ = write!(out, "<mi{}>{}</mi><mo>\u{2061}</mo>", if s.chars().count() == 1 { " mathvariant=\"normal\"" } else { "" }, escaped(s));
         }
-        Node::Text(s) => {
-            let _ = write!(out, "<mtext>{}</mtext>", escaped(&s.replace(' ', "\u{a0}")));
+        Node::Text(s, look) => {
+            let style = match look { Look::Plain => "", Look::Italic => " style=\"font-style:italic\"", Look::Bold => " style=\"font-weight:bold\"", Look::Code => " style=\"font-family:monospace\"" };
+            let _ = write!(out, "<mtext{style}>{}</mtext>", escaped(&s.replace(' ', "\u{a0}")));
         }
         Node::Scripts { base, sub, sup, limits } => {
-            let own = matches!(**base, Node::Big(_, true) | Node::Name(_, true)) || matches!(**base, Node::Accent { sign: '⏞' | '⏟', .. });
+            let own = has_limits(base);
             let (tag, forced) = match (sub.is_some(), sup.is_some(), limits.unwrap_or(own)) {
                 (true, true, false) => ("msubsup", false),
                 (true, false, false) => ("msub", false),
@@ -822,7 +1578,7 @@ fn write(n: &Node, out: &mut String) {
         }
         Node::Accent { sign: s, of, wide, below } => {
             // (MathML takes the sign itself, not the one that combines)
-            let shown = match s { _ if *wide => *s, '\u{302}' => '^', '\u{30c}' => 'ˇ', '\u{303}' => '~', '\u{301}' => '´', '\u{300}' => '`', '\u{307}' => '˙', '\u{308}' => '¨', '\u{306}' => '˘', '\u{304}' => '¯', '\u{20d7}' => '→', '\u{20d6}' => '←', '\u{30a}' => '˚', c => *c };
+            let shown = match s { _ if *wide => *s, '\u{302}' => '^', '\u{30c}' => 'ˇ', '\u{303}' => '~', '\u{301}' => '´', '\u{300}' => '`', '\u{307}' => '˙', '\u{308}' => '¨', '\u{306}' => '˘', '\u{304}' => '¯', '\u{20d7}' => '→', '\u{20d6}' => '←', '\u{30a}' => '˚', '\u{20db}' | '\u{20dc}' => '…', c => *c };
             let tag = if *below { "munder" } else { "mover" };
             let _ = write!(out, "<{tag} accent{}=\"true\">", if *below { "under" } else { "" });
             one(of, out);
@@ -836,27 +1592,53 @@ fn write(n: &Node, out: &mut String) {
             sign(if *below { '_' } else { '‾' }, " stretchy=\"true\"", out);
             let _ = write!(out, "</{tag}>");
         }
-        Node::Table { rows, align, open, close, display } => {
-            out.push_str("<mrow>");
-            if let Some(c) = open {
-                sign(*c, " fence=\"true\" form=\"prefix\" stretchy=\"true\"", out);
+        Node::Table(t) => write_table(t, &[], out),
+        Node::As(kind, of) => {
+            // (what is one sign is an operator with that sign's room)
+            let em = match kind { Kind::Rel => "0.278em", Kind::Bin => "0.222em", _ => "0" };
+            if em != "0" {
+                let _ = write!(out, "<mrow><mspace width=\"{em}\"/>");
+                write(of, out);
+                let _ = write!(out, "<mspace width=\"{em}\"/></mrow>");
+            } else {
+                one(of, out);
             }
-            let _ = write!(out, "<mtable{}>", if *display { " displaystyle=\"true\"" } else { "" });
-            for r in rows {
-                out.push_str("<mtr>");
-                for (i, c) in r.iter().enumerate() {
-                    let side = match align.get(i) { Some(Align::Left) => " style=\"text-align:left\"", Some(Align::Right) => " style=\"text-align:right\"", _ => "" };
-                    let _ = write!(out, "<mtd{side}>");
-                    write(c, out);
-                    out.push_str("</mtd>");
-                }
-                out.push_str("</mtr>");
+        }
+        Node::Phantom { of, seen, wide, high } => {
+            let _ = write!(out, "<mpadded{}{}>", if *wide { "" } else { " width=\"0\"" }, if *high { "" } else { " height=\"0\" depth=\"0\"" });
+            if !seen {
+                out.push_str("<mphantom>");
             }
-            out.push_str("</mtable>");
-            if let Some(c) = close {
-                sign(*c, " fence=\"true\" form=\"postfix\" stretchy=\"true\"", out);
-            }
+            write(of, out);
+            out.push_str(if *seen { "</mpadded>" } else { "</mphantom></mpadded>" });
+        }
+        Node::Boxed(of) => {
+            out.push_str("<mrow style=\"border:1px solid;padding:0.3em\">");
+            write(of, out);
             out.push_str("</mrow>");
+        }
+        Node::Cancel { of, up, down } => {
+            let line = |to: &str| format!("linear-gradient(to {to},transparent calc(50% - 0.06em),currentColor calc(50% - 0.04em),currentColor calc(50% + 0.04em),transparent calc(50% + 0.06em))");
+            let lines: Vec<String> = [(*up, "bottom right"), (*down, "bottom left")].into_iter().filter(|(on, _)| *on).map(|(_, to)| line(to)).collect();
+            let _ = write!(out, "<mrow style=\"background:{}\">", lines.join(","));
+            write(of, out);
+            out.push_str("</mrow>");
+        }
+        Node::Arrow { sign: s, above, below } => {
+            let tag = if below.is_some() { "munderover" } else { "mover" };
+            let _ = write!(out, "<mspace width=\"0.278em\"/><{tag}>");
+            sign(*s, " stretchy=\"true\" lspace=\"0\" rspace=\"0\"", out);
+            for n in below.iter().chain([above]) {
+                out.push_str("<mrow><mspace width=\"0.5em\"/>");
+                write(n, out);
+                out.push_str("<mspace width=\"0.6em\"/></mrow>");
+            }
+            let _ = write!(out, "</{tag}><mspace width=\"0.278em\"/>");
+        }
+        Node::Color((r, g, b), of) => {
+            let _ = write!(out, "<mstyle mathcolor=\"#{:02x}{:02x}{:02x}\">", r >> 8, g >> 8, b >> 8);
+            write(of, out);
+            out.push_str("</mstyle>");
         }
         Node::Space(mu) => {
             let _ = write!(out, "<mspace width=\"{:.3}em\"/>", f64::from(*mu) / 18.0);
@@ -877,6 +1659,111 @@ fn write(n: &Node, out: &mut String) {
     }
 }
 
+fn write_table(t: &Table, labels: &[Label], out: &mut String) {
+    let fenced = t.open.is_some() || t.close.is_some();
+    if fenced {
+        out.push_str("<mrow>");
+    }
+    if let Some(c) = t.open {
+        sign(c, " fence=\"true\" form=\"prefix\" stretchy=\"true\"", out);
+    }
+    if t.shape == Shape::Small {
+        out.push_str("<mstyle scriptlevel=\"1\">");
+    }
+    let columns = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+    let _ = write!(out, "<mtable{}>", if t.shape.display() { " displaystyle=\"true\"" } else { "" });
+    if t.shape == Shape::Stairs {
+        out.truncate(out.len() - 1);
+        out.push_str(" style=\"width:100%\">");
+    }
+    let last = t.rows.len().saturating_sub(1);
+    let line = |n: u8| if n > 1 { "3px double" } else { "1px solid" };
+    for (y, r) in t.rows.iter().enumerate() {
+        let label = labels.iter().find(|l| l.row == Some(y));
+        match label.filter(|l| !l.name.is_empty()) {
+            Some(l) => { let _ = write!(out, "<mtr id=\"{}\">", escaped(&l.name)); }
+            None => out.push_str("<mtr>"),
+        }
+        let words = t.words.contains(&y);
+        let gap = t.gaps.iter().find(|(row, _)| *row == y).map(|(_, g)| *g);
+        // (a line goes on where a row has fewer cells)
+        let cells = if words || t.bars.is_empty() && t.rules.is_empty() { r.len() } else { columns };
+        for i in 0..cells {
+            let mut style = String::new();
+            let side = match t.shape {
+                _ if words => Some("left"),
+                Shape::Stairs if last > 0 => match y { 0 => Some("left"), _ if y == last => Some("right"), _ => None },
+                _ => match t.align.get(i) { Some(Align::Left) => Some("left"), Some(Align::Right) => Some("right"), _ => None },
+            };
+            if let Some(side) = side {
+                // (a formula in a cell is a block to Chrome, which only its own word moves)
+                let _ = write!(style, "text-align:{side};text-align:-webkit-{side};");
+            }
+            if matches!(t.shape, Shape::Lines | Shape::Close) && !t.align.is_empty() && !words {
+                style.push_str(if i % 2 == 0 { "padding-right:0;" } else { "padding-left:0;" });
+            }
+            for (at, n) in &t.bars {
+                if *at == i {
+                    let _ = write!(style, "border-left:{};", line(*n));
+                } else if *at == columns && i + 1 == columns {
+                    let _ = write!(style, "border-right:{};", line(*n));
+                }
+            }
+            for (side, row) in [("top", y), ("bottom", y + 1)] {
+                let n = t.rules.iter().filter(|(r, a, b)| *r == row && (*a..*b).contains(&i)).count();
+                if n > 0 && (side == "top" || y == last) {
+                    let _ = write!(style, "border-{side}:{};", line(n.min(2) as u8));
+                }
+            }
+            if let Some(g) = gap {
+                let _ = write!(style, "padding-bottom:{:.2}em;", (0.5 + f64::from(g) / 18.0).max(0.0));
+            }
+            let span = if words { format!(" columnspan=\"{columns}\"") } else { String::new() };
+            let _ = write!(out, "<mtd{span}{}>", if style.is_empty() { String::new() } else { format!(" style=\"{}\"", style.trim_end_matches(';')) });
+            if let Some(c) = r.get(i) {
+                let first = if let Node::Row(all) = c { all.first() } else { None };
+                if t.shape.display() && matches!(first, Some(Node::Sign(_, Kind::Bin, _))) && (i % 2 == 1 || t.shape == Shape::Stairs) {
+                    // (the plus joins what is in the cell before)
+                    out.push_str("<mrow></mrow>");
+                }
+                write(c, out);
+            }
+            out.push_str("</mtd>");
+        }
+        if let Some(l) = label {
+            (cells..columns).for_each(|_| out.push_str("<mtd></mtd>"));
+            let _ = write!(out, "<mtd style=\"padding-left:2em\"><mtext>{}</mtext></mtd>", escaped(&l.shown()));
+        }
+        out.push_str("</mtr>");
+    }
+    out.push_str("</mtable>");
+    if t.shape == Shape::Small {
+        out.push_str("</mstyle>");
+    }
+    if let Some(c) = t.close {
+        sign(c, " fence=\"true\" form=\"postfix\" stretchy=\"true\"", out);
+    }
+    if fenced {
+        out.push_str("</mrow>");
+    }
+}
+
+/// what is written below and above it when displayed, not beside it
+#[must_use]
+pub fn has_limits(base: &Node) -> bool {
+    match base {
+        Node::Big(_, limits) | Node::Name(_, limits) => *limits,
+        Node::As(Kind::Op, _) => true,
+        Node::Accent { sign, .. } => is_brace(*sign),
+        _ => false,
+    }
+}
+
+#[must_use]
+pub fn is_brace(sign: char) -> bool {
+    matches!(sign, '⏞' | '⏟' | '⎴' | '⎵' | '⏜' | '⏝')
+}
+
 /// a relation struck through that has a sign of its own
 #[must_use]
 pub fn negated(c: char) -> Option<char> {
@@ -890,6 +1777,15 @@ pub fn negated(c: char) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(tex: &str) -> Formula {
+        super::parse(tex, &mut Macros::default())
+    }
+
+    fn mathml(tex: &str, display: bool) -> String {
+        let f = parse(tex);
+        super::mathml(&f.node, tex, display, &f.labels)
+    }
 
     fn ml(tex: &str) -> String {
         let m = mathml(tex, false);
@@ -923,9 +1819,76 @@ mod tests {
             let _ = mathml(bad, true);
         }
         // deep, and long
-        for deep in ["{", "\\sqrt", "x^{", "\\left(", "\\begin{matrix}", "\\displaystyle "] {
+        for deep in ["{", "\\sqrt", "x^{", "\\left(", "\\begin{matrix}", "\\displaystyle ", "'_", "_", "x^a^", "a \\over ", "\\color{red}", "\\text{$", "\\substack{", "\\xrightarrow["] {
             let _ = mathml(&deep.repeat(5000), false);
         }
+    }
+
+    #[test]
+    fn commands_of_the_document() {
+        let mut macros = Macros::default();
+        let f = super::parse(r"\newcommand{\R}{\mathbb{R}} \newcommand\norm[2][2]{\lVert#2\rVert_{#1}} \def\sq#1{#1^2} \DeclareMathOperator*{\best}{best}", &mut macros);
+        assert!(f.unseen && f.warnings.is_empty(), "{f:?}");
+        let mut same = |a: &str, b: &str| {
+            let f = super::parse(a, &mut macros);
+            assert_eq!((&f.node, &f.warnings[..], f.unseen), (&parse(b).node, &[][..], false), "{a}");
+        };
+        same(r"x \in \R", r"x \in \mathbb{R}");
+        same(r"x^\R_\R", r"x^{\mathbb{R}}_{\mathbb{R}}");
+        same(r"\norm{v} + \norm[p]\alpha", r"\lVert v\rVert_{2} + \lVert\alpha\rVert_{p}");
+        same(r"\sq xy", "x^2y");
+        same(r"\frac\R\R", r"\frac{\mathbb{R}}{\mathbb{R}}");
+        same(r"\best_x", r"\operatorname*{best}_x");
+        same(r"\newcommand{\a}[1]{#1b}\a\alpha", r"\alpha b");
+        same(r"\providecommand{\sin}{x}\sin", r"\sin");
+        // one that never ends, and one that grows without end
+        for bad in [r"\def\x{\x}\x", r"\def\x{\x\x}\x", r"\def\x#1{\x{#1#1}}\x{abc}", r"\def\x{x^\x}\x", r"\def\x{{\x}}\x", r"\newcommand", r"\newcommand{\x}[1", r"\def", r"\def\x", r"\newcommand{x}{y}", r"\newcommand{\x}[2]{#1#2}\x"] {
+            let f = super::parse(bad, &mut Macros::default());
+            assert!(!f.warnings.is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn tables_keep_what_they_say() {
+        let table = |tex: &str| match parse(tex) {
+            Formula { node: Node::Table(t), warnings, .. } if warnings.is_empty() => *t,
+            f => panic!("{tex}: {f:?}"),
+        };
+        let t = table(r"\begin{array}{|l*{2}{c}||r@{x}} \hline a & b & c & d \\[5pt] \cline{2-3} e \\ \hline \end{array}");
+        assert_eq!((t.bars, t.rules, t.gaps), (vec![(0, 1), (3, 2)], vec![(0, 0, usize::MAX), (1, 1, 3), (2, 0, usize::MAX)], vec![(0, 9)]));
+        assert_eq!((t.align.len(), t.rows.len()), (4, 2));
+        let t = table(r"\begin{pmatrix}[c|c] a & b \end{pmatrix}");
+        assert_eq!((t.bars, t.rows[0].len()), (vec![(1, 1)], 2));
+        // (no columns, but a cell)
+        assert_eq!(table(r"\begin{pmatrix}[x] & b \end{pmatrix}").rows[0].len(), 2);
+        assert_eq!(table(r"\begin{alignedat}{2} a &= b \end{alignedat}").rows[0].len(), 2);
+        assert_eq!(table(r"\begin{align} a &= b \\ \intertext{and $x$} c &= d \end{align}").words, [1]);
+    }
+
+    #[test]
+    fn lines_have_numbers() {
+        let f = parse(r"\begin{align} a &= b \label{one} \\ c &= d \nonumber \\ e &= f \tag*{A} \label{three} \end{align}");
+        assert_eq!(f.warnings, Vec::<String>::new());
+        assert_eq!(f.labels.iter().map(|l| (l.row, l.name.as_str(), l.number.as_str(), l.bare)).collect::<Vec<_>>(), [(Some(0), "one", "", false), (Some(2), "three", "A", true)]);
+        let f = parse(r"a = b \label{x} \tag{1}");
+        assert_eq!(f.labels, [Label { row: None, name: "x".into(), number: "1".into(), bare: false }]);
+    }
+
+    #[test]
+    fn words_may_have_formulas() {
+        assert_eq!(ml(r"\text{if $x$ is}"), "<mtext>if\u{a0}</mtext><mi>x</mi><mtext>\u{a0}is</mtext>");
+        assert_eq!(ml(r"\operatorname{arg\,max}"), "<mi>arg\u{a0}max</mi><mo>\u{2061}</mo>");
+        assert_eq!(ml(r"\textbf{a\$b}"), "<mtext style=\"font-weight:bold\">a$b</mtext>");
+        assert_eq!(warnings(r"\text{a $b}"), 1);
+    }
+
+    #[test]
+    fn all_commands_are_known_once() {
+        let mut all: Vec<&str> = SIGNS.iter().map(|s| s.0).chain(BIG.iter().map(|s| s.0)).chain(NAMES.iter().chain(LIMIT_NAMES).copied()).chain(ACCENTS.iter().map(|s| s.0)).chain(ALPHABETS.iter().chain(SWITCHES).map(|s| s.0)).chain(ARROWS.iter().map(|s| s.0)).collect();
+        let n = all.len();
+        all.sort_unstable();
+        all.windows(2).for_each(|w| assert_ne!(w[0], w[1]));
+        assert_eq!(KNOWN.len(), n);
     }
 
     #[test]

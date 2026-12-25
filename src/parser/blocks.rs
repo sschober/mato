@@ -18,6 +18,8 @@ pub(super) struct Defs {
     links: HashMap<String, Target>,
     /// the text and its line
     notes: HashMap<String, (String, usize)>,
+    /// `\newcommand`, in the order of the text
+    macros: std::cell::RefCell<crate::math::Macros>,
 }
 
 struct Def {
@@ -1126,8 +1128,19 @@ impl<'a> Parser<'a> {
             return None;
         }
         let tex = self.slice(m.tex.start, m.tex.end).trim().to_string();
-        for w in crate::math::parse(&tex).warnings {
+        let read = crate::math::parse(&tex, &mut self.defs.macros.borrow_mut());
+        for w in read.warnings {
             self.warn(format!("formula: {w}"));
+        }
+        if read.unseen {
+            // definitions leave nothing where they stand
+            let alone = self.line_at(m.end).trim().is_empty() && self.slice(0, start).bytes().next_back().is_none_or(|c| c == b'\n');
+            return Some(if alone {
+                self.parse_unseen(m.end)
+            } else {
+                self.go_to(m.end);
+                self.written(empty(), start)
+            });
         }
         let mut name = String::new();
         let mut end = m.end;
@@ -1140,8 +1153,22 @@ impl<'a> Parser<'a> {
                 end += n.len() + 2;
             }
         }
+        let mut labels = read.labels;
+        if !m.display && !labels.is_empty() {
+            labels.clear();
+            self.warn("formula: only one on a line of its own, `$$ … $$`, has a number");
+        }
+        if !name.is_empty() {
+            let none = labels.is_empty();
+            match labels.iter_mut().find(|l| l.row.is_none()) {
+                Some(l) if l.name.is_empty() => l.name.clone_from(&name),
+                Some(_) => self.warn("formula: it has a `\\label` and a name behind it: one is enough"),
+                None if none => labels.push(crate::math::Label { name: name.clone(), ..Default::default() }),
+                None => self.warn("formula: its lines have numbers, so it has none itself"),
+            }
+        }
         self.go_to(end);
-        Some(self.written(Tree::Math(Box::new(crate::syntax::Math { tex, display: m.display, name, number: String::new() })), start))
+        Some(self.written(Tree::Math(Box::new(crate::syntax::Math { tex, display: m.display, name, labels, node: std::rc::Rc::new(read.node) })), start))
     }
 
     /// where a comment that starts here ends (asked for each of a hundred
@@ -1515,6 +1542,15 @@ mod tests {
         }
         let (_, d) = Parser::parse_with_diagnostics("A $\\foo$.");
         assert_eq!(d.len(), 1, "{d:?}");
+        // a formula among its words
+        has(r"$\text{if $x$} y$ z", &[r#"tex: "\\text{if $x$} y""#]);
+        assert!(format!("{:?}", Parser::parse(r"$\text{a$ b")).contains(r#"tex: "\\text{a""#));
+        // a command holds from where it is defined on, in lists too
+        let (_, d) = Parser::parse_with_diagnostics("$\\R$\n\n$$\\newcommand{\\R}{x}$$\n\n$\\R$\n\n- $\\R$\n\n> $\\R$\n");
+        assert_eq!(d.iter().map(|d| d.line).collect::<Vec<_>>(), [1], "{d:?}");
+        hasnt("a\n\n$$\\def\\R{x}$$\n\nb", "Math");
+        let (_, d) = Parser::parse_with_diagnostics("$a \\label{x}$ $$a \\label{x}$$/y/ $$\\begin{align} a \\label{x} \\end{align}$$/y/");
+        assert_eq!(d.len(), 3, "{d:?}");
     }
 
     #[test]

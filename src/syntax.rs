@@ -168,10 +168,12 @@ pub struct Math {
     pub tex: String,
     /// on a line of its own
     pub display: bool,
-    /// what links lead to; "": it has no number either
+    /// what stands behind it as `/name/`
     pub name: String,
-    /// "1", or "2.1" in a chapter
-    pub number: String,
+    /// its names and numbers, that one's too, and those of its lines
+    pub labels: Vec<crate::math::Label>,
+    /// what was read from `tex`, once for all who need it
+    pub node: std::rc::Rc<crate::math::Node>,
 }
 
 /// see `process::figures`

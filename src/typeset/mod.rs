@@ -424,8 +424,10 @@ enum Block {
     Bars(Vec<Bar>),
     /// `caption`: above it, like an image's; `name`: a place links lead to
     Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, spans: Vec<[usize; 4]>, caption: Vec<Line>, name: Option<String>, inset: i32 },
-    /// a formula on a line of its own; `number`: "(1)", at the right edge
-    Formula { line: Line, set: Rc<math::Setting>, number: Option<Line>, name: String, inset: i32 },
+    /// a formula on a line of its own; `numbers`: "(1)", at the right edge,
+    /// and `names` that links lead to, each so far below its baseline
+    /// (i32::MIN: at the top)
+    Formula { line: Line, set: Rc<math::Setting>, numbers: Vec<(i32, Line)>, names: Vec<(i32, String)>, inset: i32 },
     /// a horizontal rule
     Rule,
     /// `//.SP n`: n lines of space (negative: up)
@@ -1415,10 +1417,10 @@ impl<'a> Collector<'a> {
     #[inline(never)]
     fn formula(&mut self, m: &crate::syntax::Math, face: Face, size: i32) {
         let st = self.style(face, size);
-        let node = crate::math::parse(&m.tex).node;
+        let node = &m.node;
         let tex = m.tex.split_whitespace().collect::<Vec<_>>().join(" ");
         let font = crate::fallback::math(self.r.style.math_font.as_deref());
-        let Some(mut set) = font.and_then(|f| math::Setter::new(&self.r.fonts, &f, st)) else {
+        let Some(mut set) = font.and_then(|f| math::Setter::new(&self.r.fonts, &f, st, [Face::I, Face::B, Face::Code].map(|f| self.style(f, size)))) else {
             let none = "no font for formulas found, so they stand as they are written: `mato fonts install` gets one".to_string();
             if !self.warnings.contains(&none) {
                 self.warnings.push(none);
@@ -1433,23 +1435,34 @@ impl<'a> Collector<'a> {
             return;
         };
         if !m.display || self.run {
-            let pieces = set.pieces(&node);
+            let pieces = set.pieces(node);
             self.warnings.append(&mut set.warnings);
             self.builder().push_formula(pieces, st, &tex);
             return;
         }
         self.end_para();
-        let number = if m.number.is_empty() { None } else { self.r.plain_line(&format!("({})", m.number).chars().map(InChar::Char).collect::<Vec<_>>(), self.style(Face::R, size)) };
+        let st_number = self.style(Face::R, size);
+        let mut numbers: Vec<(Option<usize>, Line)> = Vec::new();
+        for l in &m.labels {
+            numbers.extend(self.r.plain_line(&l.shown().chars().map(InChar::Char).collect::<Vec<_>>(), st_number).map(|n| (l.row, n)));
+        }
         let inset = self.in_item.as_ref().map_or(0, |i| i.text_x) + self.quote_inset();
         // no wider than the line
-        let room = self.measure - inset - number.as_ref().map_or(0, |n| n.width + size);
-        let mut whole = set.whole(&node, true);
+        let room = self.measure - inset - numbers.iter().map(|(_, n)| n.width + size).max().unwrap_or(0);
+        set.room = room;
+        let mut whole = set.whole(node, true);
         let wide = whole.w;
         if wide > room {
-            set.shrink((i64::from(room.max(1)) * 100 / i64::from(whole.w)).clamp(50, 100) as i32);
-            whole = set.whole(&node, true);
-            if room * 4 < wide * 3 {
-                self.warnings.push(format!("a formula is wider than the text and becomes small: {}…", tex.chars().take(40).collect::<String>()));
+            // a little smaller, or on several lines
+            let lines = if room * 100 < wide * 92 { set.lines(node, room) } else { None };
+            if let Some(lines) = lines {
+                whole = lines;
+            } else {
+                set.shrink((i64::from(room.max(1)) * 100 / i64::from(whole.w)).clamp(50, 100) as i32);
+                whole = set.whole(node, true);
+                if room * 4 < wide * 3 {
+                    self.warnings.push(format!("a formula is wider than the text and becomes small: {}…", tex.chars().take(40).collect::<String>()));
+                }
             }
         }
         self.warnings.append(&mut set.warnings);
@@ -1459,8 +1472,11 @@ impl<'a> Collector<'a> {
         let whole = Rc::new(whole);
         (g.w, g.text, g.math) = (whole.w, Some(tex.into()), Some(whole.clone()));
         let line = Line { x0: 0, width: g.w, glyphs: vec![(0, g)], marks: Vec::new(), actual: None, spaces: Vec::new(), tag, dbg: None, expand: 0 };
-        let number = number.map(|n| Line { tag, ..n });
-        self.blocks.push(Block::Formula { line, set: whole, number, name: m.name.clone(), inset });
+        // (a row's number stands on its baseline)
+        let down = |row: Option<usize>| row.and_then(|r| whole.rows.get(r)).copied().unwrap_or(0);
+        let numbers = numbers.into_iter().map(|(row, n)| (down(row), Line { tag, ..n })).collect();
+        let names = m.labels.iter().filter(|l| !l.name.is_empty()).map(|l| (l.row.filter(|r| *r > 0).map_or(i32::MIN, |r| down(Some(r))), l.name.clone())).collect();
+        self.blocks.push(Block::Formula { line, set: whole, numbers, names, inset });
         self.after_heading = false;
         self.after_block = false;
         self.eat_linebreak = true;
@@ -3429,7 +3445,7 @@ impl Renderer {
                         }
                     }
                 }
-                Block::Formula { line, set, number, name, inset } => {
+                Block::Formula { line, set, numbers, names, inset } => {
                     // between the lines around it, which stay on the grid
                     let (up, down, gap) = (s.size * 3 / 4, s.size / 4, s.leading * 2 / 5);
                     let place = |p: &Pages| {
@@ -3447,15 +3463,16 @@ impl Renderer {
                     let y = top + set.h;
                     let (left, ll) = (s.left + inset, ll - inset);
                     let mut x = (ll - set.w) / 2;
-                    if let Some(n) = number {
-                        x = x.min(ll - n.width - s.size - set.w).max(0);
+                    if let Some(w) = numbers.iter().map(|(_, n)| n.width).max() {
+                        x = x.min(ll - w - s.size - set.w).max(0);
                     }
-                    if !name.is_empty() {
-                        p.page().push(Mark::Bookmark { y: top - s.leading / 2, name: name.clone(), title: String::new(), level: 0 });
+                    for (down, name) in names {
+                        let y = if *down == i32::MIN { top } else { y + down - s.size };
+                        p.page().push(Mark::Bookmark { y: y - s.leading / 2, name: name.clone(), title: String::new(), level: 0 });
                     }
                     p.page().push(Mark::Line { y, x: left + x, line: line.clone(), color: None });
-                    if let Some(n) = number {
-                        p.page().push(Mark::Line { y, x: left + ll - n.width, line: n.clone(), color: None });
+                    for (down, n) in numbers {
+                        p.page().push(Mark::Line { y: y + down, x: left + ll - n.width, line: n.clone(), color: None });
                     }
                     p.n += k;
                 }
@@ -5618,6 +5635,28 @@ mod tests {
     }
 
     #[test]
+    fn long_formulas_go_on_in_the_next_line() {
+        let Some(mut r) = diary() else { return };
+        if crate::fallback::math(None).is_none() {
+            return;
+        }
+        let long = format!("y = {}", vec!["\\alpha\\beta\\gamma\\delta\\epsilon\\zeta"; 14].join(" + "));
+        let d = prepared(&mut r, &format!("$${long}$$\n\nand\n\n$$\\begin{{align}} a &= b \\label{{p}} \\\\ c &= d \\label{{q}} \\end{{align}}$$\n\n$\\color{{red}} z$\n"));
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        let m = formula(&d, &long);
+        let rises: std::collections::BTreeSet<i32> = m.glyphs.iter().map(|(_, g)| g.rise).collect();
+        assert!(rises.len() > 1 && m.glyphs.iter().all(|(_, g)| g.size == m.glyphs[0].1.size), "{rises:?}");
+        // the lines after the first start behind the sign, all alike
+        let start = |rise: i32| m.glyphs.iter().filter(|(_, g)| g.rise == rise).map(|g| g.0).min().unwrap();
+        let starts: std::collections::BTreeSet<i32> = rises.iter().skip(1).map(|r| start(*r)).collect();
+        assert!(starts.len() == 1 && *starts.first().unwrap() > start(*rises.first().unwrap()), "{starts:?}");
+        // a number for each line, on its baseline
+        let set = find(&d, "\\begin{align} a &= b \\label{p} \\\\ c &= d \\label{q} \\end{align}").3[0].math.clone().unwrap();
+        assert_eq!(at(&d, "(2)").0 - at(&d, "(1)").0, set.rows[1] - set.rows[0]);
+        assert_eq!(formula(&d, "\\color{red} z").glyphs[0].1.color, Some((65535, 0, 0)));
+    }
+
+    #[test]
     fn colors() {
         let s = PageStyle::diary();
         assert_eq!(s.color("mdr"), Some((42662, 11822, 17476)));
@@ -5642,12 +5681,12 @@ mod tests {
         assert!(m.glyphs[1].1.rise < 0 && m.glyphs[1].1.size < m.glyphs[0].1.size && m.glyphs[1].0 > 0, "{m:?}");
         // one above the other, with a line between them, in the middle of the page
         let m = formula(&d, "\\frac{a}{b}");
-        let [rx, ry, rw, rh] = m.rules[0];
+        let [rx, ry, rw, rh] = m.rules[0].0;
         assert!(m.glyphs[0].1.rise < ry && m.glyphs[1].1.rise > ry + rh && rx >= 0 && rx + rw <= m.w, "{m:?}");
         assert!(at(&d, "(1)").0 > at(&d, "\\frac{a}{b}").0 || at(&d, "(1)").0 == at(&d, "\\frac{a}{b}").0);
         // a root covers what is under it
         let m = formula(&d, "\\sqrt{y}");
-        assert!(m.rules.len() == 1 && -m.rules[0][1] > 0 && m.h >= -m.rules[0][1], "{m:?}");
+        assert!(m.rules.len() == 1 && -m.rules[0].0[1] > 0 && m.h >= -m.rules[0].0[1], "{m:?}");
         // brackets grow; a minus before a number has no space after it
         let m = formula(&d, "\\left(\\frac{\\frac12}{3}\\right)");
         assert!(m.h + m.d > 12_000, "{m:?}");

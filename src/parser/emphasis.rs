@@ -193,6 +193,8 @@ pub(super) fn math(input: &[u8], from: usize) -> Result<Formula, bool> {
     let mut i = start;
     while let Some(&c) = input.get(i) {
         match c {
+            // `\text{if $x$}`: what is in there closes nothing
+            b'\\' if matches!(input.get(i + 1), Some(b't' | b'm')) => i = words_end(input, i).unwrap_or(i + 2),
             b'\\' => i += 2,
             // (an empty line ends the paragraph)
             b'\n' if input.get(i + 1) == Some(&b'\n') => break,
@@ -207,6 +209,30 @@ pub(super) fn math(input: &[u8], from: usize) -> Result<Formula, bool> {
         }
     }
     Err(true)
+}
+
+/// the end of a `\text{…}` that starts at `from`
+fn words_end(input: &[u8], from: usize) -> Option<usize> {
+    let rest = &input[from + 1..];
+    let word = rest.iter().take_while(|c| c.is_ascii_alphabetic()).count();
+    if !matches!(&rest[..word], b"text" | b"textrm" | b"textbf" | b"textit" | b"mbox") || rest.get(word) != Some(&b'{') {
+        return None;
+    }
+    let (mut depth, mut i) = (0, from + 1 + word);
+    // (words are short: what is not closed is not looked for up to the end)
+    let last = input.len().min(i + 1000);
+    while i < last {
+        match input[i] {
+            b'\\' => i += 1,
+            b'{' => depth += 1,
+            b'}' if depth == 1 => return Some(i + 1),
+            b'}' => depth -= 1,
+            b'\n' if input.get(i + 1) == Some(&b'\n') => return None,
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 /// the end of the code that `n` backticks before `from` have opened, if it

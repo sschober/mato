@@ -543,27 +543,65 @@ last one neither, and no digit after it. Where that is not enough, write `\$`.
 A `/name/` right after the closing `$$` gives the formula a number at the right edge, and a `#` in a
 link to it becomes that number, as for [figures and tables](#numbered-figures-and-tables).
 
-mato knows the part of LaTeX's mathematics that most texts need:
+mato knows the mathematics of LaTeX itself and of its package amsmath, and nearly all signs of amssymb:
 
 | Source | What it is |
 |---|---|
 | `x_i^2`, `f'(x)` | index, exponent, prime |
-| `\frac{a}{b}`, `\dfrac`, `\tfrac`, `\binom{n}{k}` | fractions, binomial coefficients |
+| `\frac{a}{b}`, `\dfrac`, `\tfrac`, `\cfrac`, `\binom{n}{k}`, `{n \choose k}` | fractions, binomial coefficients |
 | `\sqrt{x}`, `\sqrt[3]{x}` | roots |
-| `\sum`, `\prod`, `\int`, `\oint`, `\bigcup`, `\limits` | large signs with their limits |
+| `\sum`, `\prod`, `\int`, `\oint`, `\bigcup`, `\limits`, `\substack{…}` | large signs with their limits |
 | `\alpha`, `\Omega`, `\varepsilon` | Greek letters |
 | `\le`, `\ne`, `\in`, `\subset`, `\to`, `\infty`, `\partial` | signs; `\not` strikes one through |
 | `\sin`, `\log`, `\lim`, `\operatorname{rank}` | functions, upright |
 | `\left( … \right)`, `\big(`, `\langle` | brackets that grow |
-| `\begin{pmatrix} a & b \\ c & d \end{pmatrix}` | matrices: `matrix`, `bmatrix`, `vmatrix` … |
-| `\begin{cases}`, `\begin{aligned}` | cases, and lines aligned at `&` |
+| `\begin{pmatrix} … \end{pmatrix}` | matrices: `matrix`, `bmatrix`, `vmatrix`, `smallmatrix` … |
+| `\begin{array}{l\|r}`, `\hline`, `\cline{2-3}` | tables with lines; `[5pt]` right after the end of a row adds space below it |
+| `\begin{cases}`, `rcases`, `dcases` | cases |
+| `\begin{align}`, `aligned`, `alignedat`, `gather`, `multline` | several lines, aligned at `&` or not; `\intertext{and}` puts words between them |
 | `\hat x`, `\vec v`, `\overline{AB}`, `\underbrace{…}_{…}` | accents, lines and braces |
+| `\xrightarrow[below]{above}`, `\overset{a}{=}` | arrows as long as their words, something above a sign |
+| `\boxed{…}`, `\cancel{…}`, `\color{red}`, `\textcolor{#0F6A8F}{…}` | a frame, struck out, colors |
 | `\mathbb{R}`, `\mathcal{L}`, `\mathbf{v}`, `\mathrm{d}` | other alphabets |
-| `\text{if } x > 0` | words in the font of the text |
-| `\,`, `\quad`, `\displaystyle` | spaces and sizes |
+| `\text{if $x > 0$}`, `\textbf{…}` | words in the font of the text, and formulas in them |
+| `\,`, `\quad`, `\hspace{2em}`, `\phantom{…}`, `\displaystyle` | spaces and sizes |
 
-Packages and definitions of your own (`\newcommand`) are not among them. A command that mato does
-not know is set as it is written, and mato names it. In a table, write `\mid` or `\vert` for a `|`.
+In matrices, cases and the like, `&` separates the cells and two backslashes end a row:
+
+```markdown
+$$\begin{pmatrix} a & b \\ c & d \end{pmatrix}$$
+```
+
+Commands of your own hold from where they stand to the end of the document. A formula that only defines
+some leaves nothing on the page:
+
+```markdown
+$$\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[2][2]{\lVert #2 \rVert_{#1}}
+\DeclareMathOperator{\rank}{rank}$$
+
+For $x \in \R$ the norm is $\norm{x}$, or $\norm[1]{x}$.
+```
+
+`\def` and `\renewcommand` do the same.
+
+In `align` and its like, `\label{name}` gives a line a number that links can name, and `\tag{A}` a number of your choice.
+Lines without either have none:
+
+```markdown
+$$\begin{align}
+(a + b)^2 &= (a + b)(a + b) \\
+          &= a^2 + 2ab + b^2 \label{square}
+\end{align}$$
+
+By [(#)](#square), …
+```
+
+A formula that is wider than the text goes on in the next line of the PDF, before a relation or a plus. Where there is no such
+place it becomes smaller, and mato says so if it is much. `multline`, `split` and `aligned` break it where you want.
+
+Other packages are not among them, such as those for chemistry (`\ce`), units (`\SI`) and commutative diagrams (`tikzcd`). A command that mato does
+not know is set as it is written, and mato names it. In a Markdown table, write `\mid` or `\vert` for a `|`.
 
 The font is STIX Two Math, which `mato fonts install` puts there with the others. A style sheet can name another
 one that is installed on the computer, such as Libertinus Math or Latin Modern Math, with `--math-font`. Without any font for mathematics

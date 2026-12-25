@@ -38,9 +38,7 @@ pub fn names(tree: Tree) -> Vec<String> {
             }
         }
         if let Tree::Math(m) = t {
-            if !m.name.is_empty() {
-                out.push(m.name.clone());
-            }
+            out.extend(m.labels.iter().filter(|l| !l.name.is_empty()).map(|l| l.name.clone()));
         }
     });
     tree.dispose();
@@ -65,9 +63,11 @@ impl Figures {
             Tree::OrderedList(b, l, n) => Tree::OrderedList(Box::new(self.walk(*b)), l, n),
             Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
             Tree::BlockQuote(k, b) => Tree::BlockQuote(k, Box::new(self.walk(*b))),
-            Tree::Math(mut m) if !m.name.is_empty() => {
-                self.equations += 1;
-                m.number = format!("{}{}", self.chapter, self.equations);
+            Tree::Math(mut m) if !m.labels.is_empty() => {
+                for l in m.labels.iter_mut().filter(|l| l.number.is_empty()) {
+                    self.equations += 1;
+                    l.number = format!("{}{}", self.chapter, self.equations);
+                }
                 Tree::Math(m)
             }
             Tree::Image(caption, path, size) => self.image(*caption, path, size),
