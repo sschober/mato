@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.21.1
+
+- The text of an alert may begin behind its name, `> [!NOTE] Like this.` GitHub still wants it on the next line.
+- mato reports an alert without the `>` before it or before its text, which came out as plain text in silence.
+
 ## 0.21.0
 
 - Alerts as on GitHub: a quotation that begins with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` gets a title

@@ -22,11 +22,17 @@ impl Alert {
         ["note", "tip", "important", "warning", "caution"][self as usize]
     }
 
-    /// the kind that a line names, `[!NOTE]`; capitals do not matter
+    /// the kind that a line begins with, `[!NOTE]`, and what stands behind
+    /// it; capitals do not matter
     #[must_use]
-    pub fn of(line: &str) -> Option<Alert> {
-        let name = line.trim().strip_prefix("[!")?.strip_suffix(']')?;
-        Alert::ALL.into_iter().find(|a| a.name().eq_ignore_ascii_case(name))
+    pub fn of(line: &str) -> Option<(Alert, &str)> {
+        let (name, rest) = line.trim().strip_prefix("[!")?.split_once(']')?;
+        // (`[!NOTE](url)` is a link)
+        if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+            return None;
+        }
+        let alert = Alert::ALL.into_iter().find(|a| a.name().eq_ignore_ascii_case(name))?;
+        Some((alert, rest.trim_start()))
     }
 
     /// what stands above its text

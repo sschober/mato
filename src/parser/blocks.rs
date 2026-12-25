@@ -6,7 +6,7 @@
 //! [`Tree::Source`]: `mato fmt` prints it as it was written.
 use super::emphasis;
 use std::borrow::Cow;
-use super::{Parser, MAX_DEPTH};
+use super::{Diagnostic, Parser, MAX_DEPTH};
 use crate::escapes;
 use crate::process::bibliography;
 use crate::syntax::{empty, footnote, heading, hyperref, lit, prelit, Alert, Align, Table, Tree};
@@ -674,6 +674,9 @@ impl<'a> Parser<'a> {
             }
             _ => {}
         }
+        if let Some((a, _)) = Alert::of(line).filter(|_| self.after_blank()) {
+            self.warn(format!("an alert is a quotation: '> [!{}]', and a '>' before every line of its text", a.name().to_uppercase()));
+        }
         if let Some(m) = marker(line) {
             if self.opens_list(&m) {
                 return Some(self.parse_list());
@@ -731,11 +734,23 @@ impl<'a> Parser<'a> {
             text.push('\n');
             self.go_to(self.current_position + line.len() + 1);
         }
-        // (an alert with nothing in it is a quotation, as on GitHub)
         let (first, below) = text.split_once('\n').unwrap_or((&text, ""));
-        let alert = Alert::of(first).filter(|_| !below.trim().is_empty());
-        let (text, line_no) = if alert.is_some() { (below, line_no + 1) } else { (text.as_str(), line_no) };
-        let body = self.sub(text.trim_end_matches('\n'), Part::Blocks, line_no, 0, 2);
+        let (alert, body) = match Alert::of(first) {
+            // (an alert with nothing in it is a quotation, as on GitHub)
+            Some((a, "")) if below.trim().is_empty() => {
+                let message = format!("nothing in the alert '[!{}]': every line of its text begins with '>', too", a.name().to_uppercase());
+                self.diagnostics.push(Diagnostic { line: line_no, col: 1, message });
+                (None, lit(first.trim()))
+            }
+            Some((a, "")) => (Some(a), self.sub(below.trim_end_matches('\n'), Part::Blocks, line_no + 1, 0, 2)),
+            // its text may begin behind the name; GitHub wants it below
+            Some((a, rest)) => {
+                let col = first.trim_end().len() - rest.len();
+                let text = &text[col..];
+                (Some(a), self.sub(text.trim_end_matches('\n'), Part::Blocks, line_no, col, 2))
+            }
+            None => (None, self.sub(text.trim_end_matches('\n'), Part::Blocks, line_no, 0, 2)),
+        };
         self.written(Tree::BlockQuote(alert, Box::new(body)), start)
     }
 
@@ -1665,11 +1680,29 @@ mod tests {
         has("> a\n> b\n>\n> - c\n\nd", &["BlockQuote(", "Paragraph", "List("]);
         has("> a\n> > b", &["BlockQuote(None, Cat(Cat(L(\"a\"), LineBreak), BlockQuote(None, L(\"b\"))))"]);
         has("> [!note] \n> b", &["BlockQuote(Some(Note), L(\"b\"))"]);
-        for s in ["> [!NOTE]", "> [!NOTE]\n>\n", "> [!NOTE] a\n> b", "> [!NEWS]\n> b", "> a\n> [!NOTE]"] {
+        for s in ["> [!NOTE](a) b", "> [!NOTE]a", "> [!NEWS] a", "> [!NEWS]\n> b", "> a\n> [!NOTE]"] {
             has(s, &["BlockQuote(None, "]);
         }
+        // (the text may begin on the first line)
+        has("> [!NOTE] a", &["BlockQuote(Some(Note), L(\"a\"))"]);
+        has("> [!tip]  a\n> b\n>\n> - c", &["BlockQuote(Some(Tip), ", "L(\"a\")", "L(\"b\")", "List("]);
         hasnt("x\n>(a note) y", "BlockQuote");
         hasnt(">>(m)\nx", "BlockQuote");
+    }
+
+    #[test]
+    fn an_alert_without_its_marks_is_reported() {
+        let said = |s: &str| Parser::parse_with_diagnostics(s).1.iter().map(|d| (d.line, d.col, d.message.clone())).collect::<Vec<_>>();
+        for (s, line) in [("[!NOTE] a", 1), ("x\n\n[!note]\na\n", 3), ("# x\n\n[!TIP] a\n\ny", 3), ("> [!NOTE]\na", 1), ("x\n\n> [!NOTE]\n", 3)] {
+            let d = said(s);
+            assert!(!format!("{:?}", Parser::parse(s)).contains("Some("), "{s:?}");
+            assert!(d.len() == 1 && (d[0].0, d[0].1) == (line, 1) && d[0].2.contains("'>'"), "{s:?}: {d:?}");
+        }
+        for s in ["> [!NOTE]\n> a", "> [!NOTE] a", "\\[!NOTE] a", "[!NOTE](a) b", "x\n[!NOTE] a", "`[!NOTE]` a", "```\n[!NOTE] a\n```", "[!NEWS] a", "[!NOTE]: a"] {
+            assert!(said(s).is_empty(), "{s:?}: {:?}", said(s));
+        }
+        // what is wrong in the text has its place
+        assert_eq!(said("> [!NOTE] a _b\n")[0].1, said("> 1234567 a _b\n")[0].1);
     }
 
     #[test]

@@ -164,8 +164,9 @@ as on GitHub:
 ```
 
 It gets a title and a bar in a color of its own. In a German document the titles are Hinweis, Tipp, Wichtig, Warnung and
-Vorsicht. The name stands alone on its line, in capitals or not; with another name, or with nothing below it, the text stays a
-quotation. The [style sheet](style.md#colors-of-alerts) can change the colors.
+Vorsicht. The name may be in capitals or not, and the text may begin behind it, `> [!WARNING] Do not open …`; GitHub shows an
+alert only if the name stands alone on its line. With another name, or without text, it stays a quotation. If the `>` is
+missing, mato says so. The [style sheet](style.md#colors-of-alerts) can change the colors.
 
 ### Tables
 
