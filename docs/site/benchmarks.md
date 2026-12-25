@@ -21,8 +21,8 @@ Each bar is the median of ten runs for the chapters and of three for the book, f
 finished PDF, after one run that does not count.
 
 mato's lead is largest on short texts. Much of LuaLaTeX's time goes by before the first
-page: it loads its format, its packages and the fonts. pdfLaTeX starts much faster, and takes
-little longer than mato for each further page. It cannot read these OpenType fonts, though, so it sets
+page: it loads its format, its packages and the fonts. pdfLaTeX starts much faster, but takes
+twice as long as mato for each further page. It cannot read these OpenType fonts, though, so it sets
 the text in its own Computer Modern and is here for its time only. LaTeX runs once here,
 since nothing in the text refers to another page.
 
@@ -105,3 +105,6 @@ docs/benchmarks/pandoc.sh spec.json
 They say at their top what they need. The numbers above come from these versions and this computer:
 
 [[versions]]
+
+For the novel and the thesis, the times of groff and LaTeX were taken two days before mato's. Measured again together with mato,
+LaTeX took the same time to within three percent, and groff over a quarter longer, for a reason not found. The earlier times, which are better for groff, are the ones shown.

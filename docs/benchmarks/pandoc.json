@@ -1,6 +1,6 @@
 {
  "versions": [
-  "mato 0.21.2",
+  "mato 0.23.0",
   "pandoc 3.15",
   "typst 0.15.1",
   "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)"
@@ -8,143 +8,143 @@
  "seconds": {
   "line": {
    "mato": {
-    "median": 0.0092,
-    "min": 0.0077,
-    "max": 0.0112
+    "median": 0.0087,
+    "min": 0.0078,
+    "max": 0.0101
    },
    "typst-fonts": {
-    "median": 0.0657,
-    "min": 0.0619,
-    "max": 0.0703
+    "median": 0.0709,
+    "min": 0.062,
+    "max": 0.0885
    },
    "typst": {
-    "median": 0.5573,
-    "min": 0.5471,
-    "max": 0.5681
+    "median": 0.5542,
+    "min": 0.5504,
+    "max": 0.561
    },
    "pdflatex": {
-    "median": 0.5097,
-    "min": 0.502,
-    "max": 0.5415
+    "median": 0.4958,
+    "min": 0.4927,
+    "max": 0.5019
    },
    "html-mato": {
     "median": 0.0035,
     "min": 0.0034,
-    "max": 0.0036
+    "max": 0.0037
    },
    "html-pandoc": {
-    "median": 0.0478,
-    "min": 0.0428,
-    "max": 0.0485
+    "median": 0.0473,
+    "min": 0.0417,
+    "max": 0.0481
    },
    "epub-mato": {
     "median": 0.0043,
-    "min": 0.0042,
-    "max": 0.0048
+    "min": 0.0041,
+    "max": 0.0046
    },
    "epub-pandoc": {
-    "median": 0.0202,
-    "min": 0.018,
-    "max": 0.0216
+    "median": 0.0214,
+    "min": 0.0177,
+    "max": 0.0227
    },
    "latex": {
-    "median": 3.6101,
-    "min": 3.6049,
-    "max": 3.6153
+    "median": 3.6158,
+    "min": 3.5996,
+    "max": 3.632
    }
   },
   "chapters": {
    "mato": {
-    "median": 0.0747,
-    "min": 0.0692,
-    "max": 0.0804
+    "median": 0.0577,
+    "min": 0.0508,
+    "max": 0.058
    },
    "typst-fonts": {
-    "median": 0.2886,
-    "min": 0.2842,
-    "max": 0.2938
+    "median": 0.2852,
+    "min": 0.2768,
+    "max": 0.2929
    },
    "typst": {
-    "median": 0.7641,
-    "min": 0.7571,
-    "max": 0.7712
+    "median": 0.7609,
+    "min": 0.7513,
+    "max": 0.7796
    },
    "pdflatex": {
-    "median": 1.2065,
-    "min": 1.193,
-    "max": 1.2389
+    "median": 1.178,
+    "min": 1.1479,
+    "max": 1.1961
    },
    "html-mato": {
-    "median": 0.0071,
-    "min": 0.0063,
-    "max": 0.009
+    "median": 0.0078,
+    "min": 0.0068,
+    "max": 0.0085
    },
    "html-pandoc": {
-    "median": 0.0735,
-    "min": 0.0713,
-    "max": 0.0783
+    "median": 0.0757,
+    "min": 0.0719,
+    "max": 0.0777
    },
    "epub-mato": {
-    "median": 0.012,
-    "min": 0.0105,
-    "max": 0.0127
+    "median": 0.0119,
+    "min": 0.0111,
+    "max": 0.0134
    },
    "epub-pandoc": {
-    "median": 0.1268,
-    "min": 0.1246,
-    "max": 0.131
+    "median": 0.1314,
+    "min": 0.1236,
+    "max": 0.1338
    },
    "latex": {
-    "median": 8.5919,
-    "min": 8.5664,
-    "max": 8.6173
+    "median": 8.5123,
+    "min": 8.5001,
+    "max": 8.5244
    }
   },
   "book": {
    "mato": {
-    "median": 0.2834,
-    "min": 0.2763,
-    "max": 0.2867
+    "median": 0.175,
+    "min": 0.173,
+    "max": 0.1776
    },
    "typst-fonts": {
-    "median": 0.9565,
-    "min": 0.9436,
-    "max": 0.9842
+    "median": 0.9477,
+    "min": 0.9429,
+    "max": 0.9926
    },
    "typst": {
-    "median": 1.4344,
-    "min": 1.4247,
-    "max": 1.4544
+    "median": 1.4319,
+    "min": 1.4113,
+    "max": 1.4445
    },
    "pdflatex": {
-    "median": 2.0818,
-    "min": 2.0609,
-    "max": 2.1014
+    "median": 2.0507,
+    "min": 2.0482,
+    "max": 2.0681
    },
    "html-mato": {
-    "median": 0.0175,
-    "min": 0.0151,
-    "max": 0.0187
+    "median": 0.019,
+    "min": 0.0185,
+    "max": 0.0211
    },
    "html-pandoc": {
-    "median": 0.182,
-    "min": 0.1774,
-    "max": 0.183
+    "median": 0.1762,
+    "min": 0.175,
+    "max": 0.1798
    },
    "epub-mato": {
-    "median": 0.0297,
-    "min": 0.0246,
-    "max": 0.0312
+    "median": 0.0284,
+    "min": 0.0263,
+    "max": 0.034
    },
    "epub-pandoc": {
-    "median": 0.4718,
-    "min": 0.468,
-    "max": 0.4853
+    "median": 0.4697,
+    "min": 0.4663,
+    "max": 0.4823
    },
    "latex": {
-    "median": 14.204,
-    "min": 14.1004,
-    "max": 14.3075
+    "median": 14.0364,
+    "min": 14.0076,
+    "max": 14.0653
    }
   }
  },
