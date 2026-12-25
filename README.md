@@ -85,7 +85,7 @@ GitHub. For the page there is more:
 
 - All of this is on the [documentation pages](https://sschober.github.io/mato/), too, with
   [typography](https://sschober.github.io/mato/typography.html) and
-  [speed](https://sschober.github.io/mato/benchmarks.html) compared with groff and LaTeX,
+  [speed](https://sschober.github.io/mato/benchmarks.html) compared with groff, LaTeX and Pandoc,
   and what screen readers find in the PDFs ([accessibility](https://sschober.github.io/mato/accessibility.html)).
 - The [tutorial](docs/tutorial/tutorial.md) leads from a first document to a full
   page; here it is [as mato sets it](docs/tutorial/tutorial.pdf).

@@ -1210,9 +1210,6 @@ impl<'a> Collector<'a> {
         self.cont_text = true;
     }
 
-    /// an image node: the size in points (the parser's default is
-    /// 100x100), the file as the image converter left it (SVG is PDF by
-    /// now), the caption as a label line
     /// a Pikchr drawing in mato's units at scale `k`: its shapes as
     /// they are, its labels set in the document's fonts, at Pikchr's
     /// label size (half a point per SVG unit), their middle (between
@@ -1277,6 +1274,9 @@ impl<'a> Collector<'a> {
         Drawn { shapes, labels }
     }
 
+    /// an image node: the size in points (without one the picture's own),
+    /// the file as the image converter left it (SVG is PDF by now), the
+    /// caption as a label line
     fn image(&mut self, caption: &Tree, path: &Tree, size_spec: &Tree) -> Image {
         let text = |t: &Tree| {
             let mut v = Vec::new();
@@ -1289,27 +1289,42 @@ impl<'a> Collector<'a> {
         };
         let pts = |v: &str| v.parse::<f64>().ok().filter(|v| *v > 0.0).map(|v| (v * PT as f64).round() as i32);
         let file = text(path);
+        // in points, a photo at 144 dpi; the SVG a PDF was made of knows
+        // better than the PDF, which another program may have made
+        let size = || {
+            if file.ends_with(crate::raster::SUFFIX) {
+                return crate::pdf::picture_size(&file).map(|(w, h)| (w / 2.0, h / 2.0));
+            }
+            let svg = std::path::Path::new(&file).with_extension("svg");
+            crate::diagram::svg_size(&svg).or_else(|| crate::pdf::picture_size(&file))
+        };
         // without a size of its own as the style wants it, in the picture's
         // proportions
         let fit = || {
             let st = &self.r.style;
             let width = f64::from(st.image_width?.min(self.measure));
-            let (pw, ph) = crate::pdf::picture_size(&file)?;
+            let (pw, ph) = size()?;
             let k = (width / pw).min(st.image_height.map_or(f64::MAX, |m| f64::from(m) / ph));
             Some(((pw * k).round() as i32, (ph * k).round() as i32))
         };
-        // a photo as wide as it is at 144 dpi, or as the line
-        let photo = || {
+        // as large as it is, or as wide as the line
+        let own = || {
             let st = &self.r.style;
-            let (pw, ph) = crate::pdf::picture_size(&file).filter(|_| file.ends_with(crate::raster::SUFFIX))?;
-            let width = f64::from(self.measure).min(pw * f64::from(PT) / 2.0);
+            let (pw, ph) = size()?;
+            let width = f64::from(self.measure).min(pw * f64::from(PT));
             let high = f64::from(st.leading * st.lines_per_page()) * 0.6;
             let k = (width / pw).min(high / ph);
             Some(((pw * k).round() as i32, (ph * k).round() as i32))
         };
-        let fitted = if pts(&w).is_none() && pts(&h).is_none() { fit().or_else(photo) } else { None };
-        let shrinks = fitted.is_some();
-        let (w, h) = fitted.unwrap_or((pts(&w).unwrap_or(100 * PT), pts(&h).unwrap_or(100 * PT)));
+        // height by width
+        let ratio = || size().map_or(1.0, |(pw, ph)| ph / pw);
+        let scaled = |v: i32, k: f64| (f64::from(v) * k).round() as i32;
+        let (shrinks, (w, h)) = match (pts(&w), pts(&h)) {
+            (Some(w), Some(h)) => (false, (w, h)),
+            (Some(w), None) => (false, (w, scaled(w, ratio()))),
+            (None, Some(h)) => (false, (scaled(h, 1.0 / ratio()), h)),
+            (None, None) => fit().or_else(own).map_or((false, (100 * PT, 100 * PT)), |size| (true, size)),
+        };
         let path = if !std::path::Path::new(&file).exists() {
             self.warnings.push(format!("image {file}: no such file, space left empty"));
             None
@@ -4966,6 +4981,36 @@ mod tests {
         // without a label one line less
         let tree = cat(cat(cat(cat(*lit("Text."), para_break()), img("")), para_break()), *lit("Later."));
         assert_eq!(at(&r.typeset(&tree), "Later."), (s.grid(4 + 11), s.left + s.para_indent));
+    }
+
+    #[test]
+    fn a_drawing_keeps_its_proportions() {
+        let Some(mut r) = diary() else { return };
+        let dir = std::env::temp_dir().join(format!("mato-drawing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut size = |name: &str, svg: Option<(u32, u32)>, spec: Tree| {
+            let (w, h) = svg.unwrap_or((200, 60));
+            let text = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\"><rect width=\"9\" height=\"9\"/></svg>");
+            let pdf = dir.join(format!("{name}.pdf"));
+            std::fs::write(&pdf, crate::diagram::svg_to_pdf(&text, None).unwrap()).unwrap();
+            if svg.is_some() {
+                std::fs::write(dir.join(format!("{name}.svg")), text).unwrap();
+            }
+            let out = r.typeset(&Tree::Image(Box::new(Tree::Empty()), lit(pdf.to_str().unwrap()), Box::new(spec)));
+            let found = out.pages[0].marks.iter().find_map(|m| if let Mark::Image { w, h, .. } = m { Some((*w, *h)) } else { None });
+            found.unwrap()
+        };
+        let spec = |w: &str, h: &str| Tree::ImageSizeSpec(lit(w), lit(h));
+        // a pixel is 3/4 of a point, a PDF's point a point
+        assert_eq!(size("a", Some((200, 60)), Tree::Empty()), (150 * PT, 45 * PT));
+        assert_eq!(size("b", None, Tree::Empty()), (200 * PT, 60 * PT));
+        assert_eq!(size("c", Some((200, 60)), spec("100", "")), (100 * PT, 30 * PT));
+        assert_eq!(size("d", Some((200, 60)), spec("", "30")), (100 * PT, 30 * PT));
+        assert_eq!(size("e", Some((200, 60)), spec("50", "50")), (50 * PT, 50 * PT));
+        // no wider than the line
+        let (w, h) = size("f", Some((4000, 1000)), Tree::Empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!((w - 4 * h).abs() < 4 && w == r.style.line_length(), "{w} {h}");
     }
 
     #[test]

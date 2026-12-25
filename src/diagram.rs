@@ -106,6 +106,14 @@ pub fn svg_to_pdf(svg: &str, dir: Option<&Path>) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("SVG to PDF: {e}"))
 }
 
+/// the size of the SVG file `path` in points: its pixels are those of CSS,
+/// 96 to the inch
+pub(crate) fn svg_size(path: &Path) -> Option<(f64, f64)> {
+    let svg = std::fs::read_to_string(path).ok()?;
+    let size = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?.size();
+    Some((f64::from(size.width()) * 0.75, f64::from(size.height()) * 0.75))
+}
+
 /// one segment of a shape's outline, in the SVG's units (y down)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Seg {

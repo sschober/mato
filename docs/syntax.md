@@ -328,9 +328,9 @@ An image is written like a link with a `!` in front. The text in the brackets be
 [harbour]: pictures/harbour.jpg
 ```
 
-The optional `|WIDTHxHEIGHT` gives the size in points (the default is
-100x100 for drawings, and for photos their size at 144 dpi, at most the line's
-width, unless the [style sheet](style.md) says otherwise). The image is centered, with the caption below it in small grey
+The optional `|WIDTHxHEIGHT` gives the size in points; with one of the two, `|200x` or `|x120`, the picture keeps its
+proportions. Without a size a drawing is as large as in a browser, and a photo has its size at 144 dpi, both at most as wide
+as the line, unless the [style sheet](style.md) says otherwise. The image is centered, with the caption below it in small grey
 italics. When it does not fit on the page, it goes to the top of the next one
 and the text after it fills the page. mato embeds PNG, JPEG (upright,
 as the camera noted it), SVG and PDF (the first page); other formats leave the space empty, with a warning. HTML

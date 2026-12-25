@@ -53,6 +53,38 @@ version made by hand would compare something else.
 
 The times are the median of five runs, and of two for LuaLaTeX.
 
+## Pandoc
+
+[Pandoc](https://pandoc.org) starts from Markdown, too. It does not set pages itself: for a PDF it hands the
+text to another program, here LaTeX or [Typst](https://typst.app). The novel once more, on the same page, from the Markdown to the finished file:
+
+[[pandoc line]]
+
+[[pandoc chapters]]
+
+[[pandoc book]]
+
+Typst looks through all fonts of the system first, and this computer has 2,600 of them; the shorter bar is Typst with nothing but
+the folder it needs. Pandoc loads more packages than the LaTeX files above and runs LaTeX more than once, so it takes longer than LaTeX alone. The bars are
+the median of eight runs, of five for the book, and of two for LuaLaTeX.
+
+Web pages and e-books Pandoc writes itself:
+
+[[pandoc web]]
+
+The pages of the four chapters, measured as on the page [Typography](typography.html):
+
+[[pandoc quality]]
+
+What else sets them apart:
+
+- Pandoc reads and writes dozens of formats, Word among them. mato reads Markdown, and writes PDF, web pages, e-books and man pages.
+- Pandoc keeps closer to the CommonMark standard: with its reader for it, it gets [[pandoc commonmark]] examples right, mato
+  [[mato commonmark]]. Pandoc's own Markdown, which it reads unless told otherwise, goes its own way as well, with [[pandoc markdown]].
+- With LaTeX behind it, Pandoc has all of LaTeX's mathematics and packages.
+- mato has margin notes, diagrams, an index and references to figures built in. Pandoc needs filters or raw LaTeX for them.
+- An alert, `> [!NOTE]`, is a box in mato's PDF. In Pandoc's it is plain text, unless a template sees to it.
+
 ## What this does not show
 
 - How good the pages are: that is on the page [Typography](typography.html).
@@ -67,8 +99,9 @@ The times are the median of five runs, and of two for LuaLaTeX.
 
 ```sh
 docs/benchmarks/run.sh
+docs/benchmarks/pandoc.sh spec.json
 ```
 
-It says at its top what it needs. The numbers above come from these versions and this computer:
+They say at their top what they need. The numbers above come from these versions and this computer:
 
 [[versions]]

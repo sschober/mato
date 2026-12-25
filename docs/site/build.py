@@ -449,11 +449,27 @@ def benchmarks(out):
         f'<figure class="spread"><a href="benchmarks/thesis-{p}.pdf"><img src="benchmarks/thesis-{p}.webp" alt="Contents, a page with a picture and the index, set by {name}"></a><figcaption><a href="benchmarks/thesis-{p}.pdf">{name}</a>, {t[q]["pages"]} pages, {t[q]["bytes"] / 1e6:.1f} MB</figcaption></figure>'
         for p, q, name in (("mato", "mato", "mato"), ("latex", "pdflatex", "pdfLaTeX")))
     v = r["versions"]
+    d = json.loads((src / "pandoc.json").read_text())
+    own = json.loads((src / "commonmark.json").read_text())["sections"].values()
+    engines = {"mato": "mato", "typst-fonts": "Typst, one folder", "typst": "Typst, all fonts", "pdflatex": "pdfLaTeX, other font", "latex": "LuaLaTeX"}
+    kinds = {"mato": "mato, web page", "html-pandoc": "Pandoc, web page", "epub-mato": "mato, e-book", "epub-pandoc": "Pandoc, e-book"}
+    web = d["seconds"]["book"]
+    set_by = {"mato": "mato", "latex": "Pandoc, LuaLaTeX", "typst-fonts": "Pandoc, Typst"}
+    compared = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{n}</th>' for n in set_by.values()) + "</tr></thead><tbody>"
+    compared += "".join(f'<tr><th scope="row">{name}</th>' + "".join(f'<td>{f(d["pages"][p])}</td>' for p in set_by) + "</tr>" for name, f in rows) + "</tbody></table></div>"
     filled(out, "benchmarks", "Benchmarks", {
+        "pandoc line": bars(d["seconds"]["line"], "A single line; all but mato through Pandoc", engines),
+        "pandoc chapters": bars(d["seconds"]["chapters"], "Four chapters; all but mato through Pandoc", engines),
+        "pandoc book": bars(d["seconds"]["book"], "The whole book; all but mato through Pandoc", engines),
+        "pandoc web": bars({p: web["html-mato" if p == "mato" else p] for p in kinds}, "The whole book as a web page and as an e-book", kinds),
+        "pandoc quality": compared,
+        "pandoc commonmark": f'{d["commonmark"]["commonmark"]} of {d["commonmark"]["of"]}',
+        "pandoc markdown": f'{d["commonmark"]["markdown"]}',
+        "mato commonmark": f'{sum(good for good, _ in own)}',
         "chapters": bars(r["seconds"]["chapters"], f'Four chapters, {r["words"]["chapters"]:,} words'),
         "book": bars(r["seconds"]["book"], f'The whole book, {r["words"]["book"]:,} words'),
         "thesis": bars(r["seconds"]["thesis"], "The thesis, from nothing to the finished PDF", names), "thesis pages": looks,
-        "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}.</p>',
+        "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}. For the part on Pandoc {html.escape(", ".join(d["versions"][:3]))}.</p>',
     })
     hard = json.loads((src / "hard.json").read_text())
     names = {"mato": "mato", "latex": "LuaLaTeX with microtype", "latex-sloppy": "LuaLaTeX, <code>\\sloppy</code>", "groff": "groff"}
@@ -476,6 +492,8 @@ def filled(out, name, title, fill):
     text = markdown((DOCS / "site" / f"{name}.md").read_text())
     for what, block in fill.items():
         mark = f"<p>[[{what}]]</p>"
+        # (a number stands within its sentence)
+        mark = mark if mark in text else f"[[{what}]]"
         assert mark in text, what
         text = text.replace(mark, block)
     (out / f"{name}.html").write_text(page(f"{title}, mato", f"{name}.html", f'<main class="bench">\n{text}\n</main>'))
@@ -535,7 +553,7 @@ h2    {{ color: #D3321D; }}</code></pre>
 <dt><a href="syntax.html">Markup</a></dt><dd>Each mark with its exact rules, and the few differences from GitHub's Markdown.</dd>
 <dt><a href="style.html">Style sheets</a></dt><dd>What a style sheet can set.</dd>
 <dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, groff and LaTeX, from close by and in numbers.</dd>
-<dt><a href="benchmarks.html">Benchmarks</a></dt><dd>How long mato, groff and LaTeX take for the same text.</dd>
+<dt><a href="benchmarks.html">Benchmarks</a></dt><dd>How long mato, groff, LaTeX and Pandoc take for the same text.</dd>
 <dt><a href="accessibility.html">Accessibility</a></dt><dd>What screen readers find in the PDFs and web pages.</dd>
 </dl>
 </section>

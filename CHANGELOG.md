@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.21.2
+
+- SVG and PDF pictures without a size are as large as they say themselves, at most as wide as the line. They were squeezed into
+  100x100 points. `![…|200x](…)` and `|x120` give one side and keep the proportions.
+- The [benchmarks](https://sschober.github.io/mato/benchmarks.html) compare mato with Pandoc, too.
+
 ## 0.21.1
 
 - The text of an alert may begin behind its name, `> [!NOTE] Like this.` GitHub still wants it on the next line.

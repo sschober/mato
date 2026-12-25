@@ -1,0 +1,308 @@
+{
+ "versions": [
+  "mato 0.21.2",
+  "pandoc 3.15",
+  "typst 0.15.1",
+  "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)"
+ ],
+ "seconds": {
+  "line": {
+   "mato": {
+    "median": 0.0092,
+    "min": 0.0077,
+    "max": 0.0112
+   },
+   "typst-fonts": {
+    "median": 0.0657,
+    "min": 0.0619,
+    "max": 0.0703
+   },
+   "typst": {
+    "median": 0.5573,
+    "min": 0.5471,
+    "max": 0.5681
+   },
+   "pdflatex": {
+    "median": 0.5097,
+    "min": 0.502,
+    "max": 0.5415
+   },
+   "html-mato": {
+    "median": 0.0035,
+    "min": 0.0034,
+    "max": 0.0036
+   },
+   "html-pandoc": {
+    "median": 0.0478,
+    "min": 0.0428,
+    "max": 0.0485
+   },
+   "epub-mato": {
+    "median": 0.0043,
+    "min": 0.0042,
+    "max": 0.0048
+   },
+   "epub-pandoc": {
+    "median": 0.0202,
+    "min": 0.018,
+    "max": 0.0216
+   },
+   "latex": {
+    "median": 3.6101,
+    "min": 3.6049,
+    "max": 3.6153
+   }
+  },
+  "chapters": {
+   "mato": {
+    "median": 0.0747,
+    "min": 0.0692,
+    "max": 0.0804
+   },
+   "typst-fonts": {
+    "median": 0.2886,
+    "min": 0.2842,
+    "max": 0.2938
+   },
+   "typst": {
+    "median": 0.7641,
+    "min": 0.7571,
+    "max": 0.7712
+   },
+   "pdflatex": {
+    "median": 1.2065,
+    "min": 1.193,
+    "max": 1.2389
+   },
+   "html-mato": {
+    "median": 0.0071,
+    "min": 0.0063,
+    "max": 0.009
+   },
+   "html-pandoc": {
+    "median": 0.0735,
+    "min": 0.0713,
+    "max": 0.0783
+   },
+   "epub-mato": {
+    "median": 0.012,
+    "min": 0.0105,
+    "max": 0.0127
+   },
+   "epub-pandoc": {
+    "median": 0.1268,
+    "min": 0.1246,
+    "max": 0.131
+   },
+   "latex": {
+    "median": 8.5919,
+    "min": 8.5664,
+    "max": 8.6173
+   }
+  },
+  "book": {
+   "mato": {
+    "median": 0.2834,
+    "min": 0.2763,
+    "max": 0.2867
+   },
+   "typst-fonts": {
+    "median": 0.9565,
+    "min": 0.9436,
+    "max": 0.9842
+   },
+   "typst": {
+    "median": 1.4344,
+    "min": 1.4247,
+    "max": 1.4544
+   },
+   "pdflatex": {
+    "median": 2.0818,
+    "min": 2.0609,
+    "max": 2.1014
+   },
+   "html-mato": {
+    "median": 0.0175,
+    "min": 0.0151,
+    "max": 0.0187
+   },
+   "html-pandoc": {
+    "median": 0.182,
+    "min": 0.1774,
+    "max": 0.183
+   },
+   "epub-mato": {
+    "median": 0.0297,
+    "min": 0.0246,
+    "max": 0.0312
+   },
+   "epub-pandoc": {
+    "median": 0.4718,
+    "min": 0.468,
+    "max": 0.4853
+   },
+   "latex": {
+    "median": 14.204,
+    "min": 14.1004,
+    "max": 14.3075
+   }
+  }
+ },
+ "pages": {
+  "mato": {
+   "pages": 19,
+   "lines": 623,
+   "justified": 508,
+   "mean": 1.03,
+   "spread": 0.14,
+   "over150": 0.6,
+   "over200": 0.0,
+   "under75": 1.4,
+   "hyphens": 3.9,
+   "hyphen_runs": 0,
+   "short_last": 3,
+   "sticking_out": 0,
+   "alone": 0,
+   "badness": [
+    5.7,
+    1.6,
+    0.5,
+    7.8
+   ],
+   "widest": [
+    [
+     1.51,
+     2,
+     "planes, each at right angles to the others. But some philosophical"
+    ],
+    [
+     1.55,
+     3,
+     "“I think so,” murmured the Provincial Mayor; and, knitting his"
+    ],
+    [
+     1.57,
+     3,
+     "“Well, I do not mind telling you I have been at work upon this"
+    ]
+   ],
+   "narrowest": [
+    [
+     0.69,
+     17,
+     "ness of everything, the sickly jarring and swaying of the machine, above"
+    ],
+    [
+     0.73,
+     13,
+     "eat. I won’t say a word until I get some peptone into my arteries. Thanks."
+    ]
+   ]
+  },
+  "latex": {
+   "pages": 19,
+   "lines": 625,
+   "justified": 510,
+   "mean": 1.01,
+   "spread": 0.14,
+   "over150": 0.6,
+   "over200": 0.0,
+   "under75": 2.0,
+   "hyphens": 5.5,
+   "hyphen_runs": 0,
+   "short_last": 9,
+   "sticking_out": 0,
+   "alone": 0,
+   "badness": [
+    5.6,
+    2.2,
+    1.4,
+    9.3
+   ],
+   "widest": [
+    [
+     1.55,
+     2,
+     "“I think so,” murmured the Provincial Mayor; and, knitting his"
+    ],
+    [
+     1.55,
+     12,
+     "eat. I won’t say a word until I get some peptone into my arteries."
+    ],
+    [
+     1.56,
+     19,
+     "a leather belt. Sandals or buskins—I could not clearly distinguish"
+    ]
+   ],
+   "narrowest": [
+    [
+     0.67,
+     5,
+     "framework, scarcely larger than a small clock, and very delicately made."
+    ],
+    [
+     0.67,
+     9,
+     "my own part, I was particularly preoccupied with the trick of the model."
+    ]
+   ]
+  },
+  "typst-fonts": {
+   "pages": 20,
+   "lines": 631,
+   "justified": 516,
+   "mean": 1.2,
+   "spread": 0.33,
+   "over150": 15.9,
+   "over200": 1.7,
+   "under75": 4.8,
+   "hyphens": 4.7,
+   "hyphen_runs": 0,
+   "short_last": 9,
+   "sticking_out": 0,
+   "alone": 0,
+   "badness": [
+    70.1,
+    1.9,
+    1.4,
+    73.4
+   ],
+   "widest": [
+    [
+     2.24,
+     12,
+     "waiting at dinner—for a hot plate. At that the Editor turned to"
+    ],
+    [
+     2.28,
+     14,
+     "“I told some of you last Thursday of the principles of the Time"
+    ],
+    [
+     2.64,
+     17,
+     "“The peculiar risk lay in the possibility of my finding some"
+    ]
+   ],
+   "narrowest": [
+    [
+     0.65,
+     3,
+     "who repeats mystic words. “Yes, I think I see it now,” he said after some"
+    ],
+    [
+     0.65,
+     12,
+     "The Journalist too, would not believe at any price, and joined the Editor"
+    ]
+   ]
+  }
+ },
+ "commonmark": {
+  "of": 652,
+  "commonmark": 645,
+  "markdown": 452
+ }
+}
