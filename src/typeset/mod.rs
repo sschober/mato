@@ -619,6 +619,8 @@ pub struct Renderer {
     /// the words of the document and of the word list (`MATO_WORDS`, or
     /// ~/.local/share/mato/words.txt), lower case: a compound's joints
     lexicon: std::collections::HashSet<String>,
+    /// the hyphenation points found with them
+    points: para::KnownPoints,
     /// the page of every named place, as the last pass set them, where
     /// the document prints page numbers (`Tree::PageNumber`, `Tree::Toc`,
     /// `Tree::Index`)
@@ -650,7 +652,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), page_of: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), points: Default::default(), page_of: Default::default(), warnings: Vec::new() })
 }
 
 /// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
@@ -1468,9 +1470,10 @@ impl<'a> Collector<'a> {
         self.warnings.append(&mut set.warnings);
         let tag = self.structure.add("Formula");
         self.structure.elements[tag].alt = Some(tex.clone());
-        let mut g = self.r.fonts.indexed(st, 0);
         let whole = Rc::new(whole);
-        (g.w, g.text, g.math) = (whole.w, Some(tex.into()), Some(whole.clone()));
+        let mut g = self.r.fonts.indexed(st, 0).with_text(&tex);
+        g.w = whole.w;
+        g.rare_mut().math = Some(whole.clone());
         let line = Line { x0: 0, width: g.w, glyphs: vec![(0, g)], marks: Vec::new(), actual: None, spaces: Vec::new(), tag, dbg: None, expand: 0 };
         // (a row's number stands on its baseline)
         let down = |row: Option<usize>| row.and_then(|r| whole.rows.get(r)).copied().unwrap_or(0);
@@ -3775,7 +3778,7 @@ impl Renderer {
     /// in it and in the line before, and below the last one
     fn more_room(&self, lines: &[Line]) -> Vec<i32> {
         let mut out = vec![0; lines.len() + 1];
-        let has = |l: &Line| l.glyphs.iter().any(|(_, g)| g.math.is_some());
+        let has = |l: &Line| l.glyphs.iter().any(|(_, g)| g.math().is_some());
         if !lines.iter().any(has) {
             return out;
         }
@@ -3789,7 +3792,7 @@ impl Renderer {
                 out.push([l.x0 + x, l.x0 + x + g.w, v(m.height) - g.rise, v(m.depth) + g.rise]);
             };
             for (x, g) in &l.glyphs {
-                match &g.math {
+                match g.math() {
                     Some(m) => m.glyphs.iter().for_each(|(gx, g)| add(x + gx, g)),
                     None => add(*x, g),
                 }
@@ -3946,7 +3949,7 @@ impl Renderer {
         let put = |p: &mut Pages, row: &[Vec<Line>], wide: &[i32], again: bool| {
             for i in 0..height(row) as usize {
                 // (what is high in a formula)
-                let (up, down) = row.iter().filter_map(|c| c.get(i)).flat_map(|l| &l.glyphs).filter_map(|(_, g)| g.math.as_ref()).fold((0, 0), |(h, d), m| (h.max(m.h), d.max(m.d)));
+                let (up, down) = row.iter().filter_map(|c| c.get(i)).flat_map(|l| &l.glyphs).filter_map(|(_, g)| g.math()).fold((0, 0), |(h, d), m| (h.max(m.h), d.max(m.d)));
                 let lines = |size: i32| (size - 1).div_euclid(s.leading).max(0);
                 p.n += lines(up + s.size / 5);
                 if !p.fits(p.n, 0) {
@@ -4008,7 +4011,7 @@ impl Renderer {
         let mut out = Vec::new();
         for m in marks.iter() {
             let Mark::Line { y, line, .. } = m else { continue };
-            let names = line.glyphs.iter().filter_map(|(_, g)| g.places.as_ref()).flat_map(|p| p.iter());
+            let names = line.glyphs.iter().flat_map(|(_, g)| g.places());
             out.extend(names.map(|n| Mark::Bookmark { y: y - self.style.leading, name: n.clone(), title: String::new(), level: 0 }));
         }
         marks.append(&mut out);
@@ -4339,6 +4342,7 @@ impl Renderer {
         }
         self.lexicon = word_list().clone();
         vocabulary(tree, &mut self.lexicon);
+        self.points.clear();
         self.page_of.clear();
         if !prints_page_numbers(tree) {
             return self.pass(tree).0;
@@ -4407,6 +4411,7 @@ impl Renderer {
     fn para_builder(&self) -> ParaBuilder<'_> {
         let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
         pb.lexicon = Some(&self.lexicon);
+        pb.known = Some(&self.points);
         pb
     }
 }
@@ -5651,7 +5656,7 @@ mod tests {
         let starts: std::collections::BTreeSet<i32> = rises.iter().skip(1).map(|r| start(*r)).collect();
         assert!(starts.len() == 1 && *starts.first().unwrap() > start(*rises.first().unwrap()), "{starts:?}");
         // a number for each line, on its baseline
-        let set = find(&d, "\\begin{align} a &= b \\label{p} \\\\ c &= d \\label{q} \\end{align}").3[0].math.clone().unwrap();
+        let set = find(&d, "\\begin{align} a &= b \\label{p} \\\\ c &= d \\label{q} \\end{align}").3[0].math().cloned().unwrap();
         assert_eq!(at(&d, "(2)").0 - at(&d, "(1)").0, set.rows[1] - set.rows[0]);
         assert_eq!(formula(&d, "\\color{red} z").glyphs[0].1.color, Some((65535, 0, 0)));
     }
@@ -5665,7 +5670,7 @@ mod tests {
 
     /// the formula that is set for `tex`, and the size of its letters
     fn formula(d: &Document, tex: &str) -> Rc<math::Setting> {
-        find(d, tex).3[0].math.clone().unwrap()
+        find(d, tex).3[0].math().cloned().unwrap()
     }
 
     #[test]

@@ -10,7 +10,11 @@ use super::hyph::Hyphenator;
 pub enum Class {
     None,
     Ascii(char),
-    Named(&'static str),
+    EmDash,
+    EnDash,
+    /// quotation marks
+    Single,
+    Double,
 }
 
 #[derive(Debug, Clone)]
@@ -42,14 +46,44 @@ pub struct PGlyph {
     /// a typed ASCII character: such glyphs next to each other go into
     /// the PDF as one string, the others each at its own place
     pub simple: bool,
+    /// what few glyphs have
+    pub rare: Option<Rc<Rare>>,
+}
+
+/// what few glyphs have, kept apart: there is a `PGlyph` for every letter of
+/// a document, twice
+#[derive(Debug, Clone, Default)]
+pub struct Rare {
     /// the text it stands for, where the font does not say: a glyph from
     /// another font than the document's
     pub text: Option<Rc<str>>,
     /// the places with a name that are here
-    pub places: Option<Rc<[String]>>,
+    pub places: Vec<String>,
     /// it stands for a formula, or a piece of one (its own glyph is not
     /// drawn): `text` is its LaTeX
     pub math: Option<Rc<super::math::Setting>>,
+}
+
+impl PGlyph {
+    /// what few glyphs have, to be changed
+    pub fn rare_mut(&mut self) -> &mut Rare {
+        Rc::make_mut(self.rare.get_or_insert_with(Rc::default))
+    }
+
+    /// standing for `text`
+    #[must_use]
+    pub fn with_text(mut self, text: &str) -> PGlyph {
+        self.rare_mut().text = Some(text.into());
+        self
+    }
+
+    pub fn math(&self) -> Option<&Rc<super::math::Setting>> {
+        self.rare.as_ref()?.math.as_ref()
+    }
+
+    pub fn places(&self) -> &[String] {
+        self.rare.as_ref().map_or(&[], |r| &r.places)
+    }
 }
 
 /// where a link leads
@@ -146,12 +180,12 @@ impl Fonts {
             InChar::Char(ch) => (f.text_glyph(*ch)?, if ch.is_ascii() { Class::Ascii(*ch) } else { Class::None }),
             InChar::Exact(ch) => {
                 let class = match ch {
-                    '\u{2014}' => Class::Named("em"),
-                    '\u{2013}' => Class::Named("en"),
-                    '\u{2018}' => Class::Named("oq"),
-                    '\u{2019}' => Class::Named("cq"),
-                    '\u{201C}' => Class::Named("lq"),
-                    '\u{201D}' => Class::Named("rq"),
+                    '\u{2014}' => Class::EmDash,
+                    '\u{2013}' => Class::EnDash,
+                    '\u{2018}' => Class::Single,
+                    '\u{2019}' => Class::Single,
+                    '\u{201C}' => Class::Double,
+                    '\u{201D}' => Class::Double,
                     _ => Class::None,
                 };
                 (f.glyph(*ch)?, class)
@@ -190,9 +224,7 @@ impl Fonts {
             weak: false,
             strike: false,
             simple: false,
-            text: None,
-            places: None,
-            math: None,
+            rare: None,
         }
     }
 
@@ -205,7 +237,7 @@ impl Fonts {
     pub fn fallback(&self, st: Style, text: &str) -> Option<PGlyph> {
         let (font, glyph) = crate::fallback::find(self.get(st.font), text)?;
         let at = self.adopt(&font)?;
-        Some(PGlyph { text: Some(text.into()), ..self.indexed(Style { font: at, size: st.size }, glyph) })
+        Some(self.indexed(Style { font: at, size: st.size }, glyph).with_text(text))
     }
 
     /// the kern between two glyphs next to each other
@@ -214,16 +246,17 @@ impl Fonts {
             return 0;
         }
         let f = self.get(a.font);
+        let kern = f.kern(a.glyph, b.glyph);
         // (small caps are not kerned yet)
-        if [a, b].iter().any(|g| f.names.get(g.glyph).ends_with(".sc")) {
+        if kern == 0 || [a, b].iter().any(|g| f.names.get(g.glyph).ends_with(".sc")) {
             return 0;
         }
-        scale(f.kern(a.glyph, b.glyph), b.size)
+        scale(kern, b.size)
     }
 
     /// the text a glyph stands for
     pub fn text_of<'a>(&'a self, g: &'a PGlyph) -> &'a str {
-        g.text.as_deref().unwrap_or_else(|| self.get(g.font).texts.get(g.glyph))
+        g.rare.as_ref().and_then(|r| r.text.as_deref()).unwrap_or_else(|| self.get(g.font).texts.get(g.glyph))
     }
 
     fn hyphen(&self, st: Style) -> Option<PGlyph> {
@@ -269,11 +302,38 @@ pub struct ParaBuilder<'a> {
     /// minimum letters before the first / after the last hyphenation
     /// point
     pub hyph_min: (usize, usize),
+    /// the points of the words so far, if they are to be kept
+    pub known: Option<&'a KnownPoints>,
+}
+
+/// the hyphenation points of the words of a document, and which are weak, by
+/// `ParaBuilder::hyph_min`: most words come more than once
+#[derive(Default)]
+pub struct KnownPoints(std::cell::RefCell<crate::font::FnvMap<(usize, usize), PointsOf>>);
+
+type PointsOf = crate::font::FnvMap<String, Rc<[(usize, bool)]>>;
+
+impl KnownPoints {
+    /// for another text: its words decide which points are weak
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    fn get(&self, min: (usize, usize), word: &str, find: impl FnOnce() -> Vec<(usize, bool)>) -> Rc<[(usize, bool)]> {
+        let mut known = self.0.borrow_mut();
+        let known = known.entry(min).or_default();
+        if let Some(points) = known.get(word) {
+            return points.clone();
+        }
+        let points: Rc<[(usize, bool)]> = find().into();
+        known.insert(word.to_string(), points.clone());
+        points
+    }
 }
 
 fn add_places(g: &mut PGlyph, more: Vec<String>) {
     if !more.is_empty() {
-        g.places = Some(g.places.iter().flat_map(|p| p.iter().cloned()).chain(more).collect());
+        g.rare_mut().places.extend(more);
     }
 }
 
@@ -299,7 +359,7 @@ fn breaks_after(c: &InChar) -> bool {
 
 impl<'a> ParaBuilder<'a> {
     pub fn new(fonts: &'a Fonts, hyph: Option<&'a Hyphenator>) -> Self {
-        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, strike: false, places: Vec::new(), next_places: Vec::new(), explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2) }
+        ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, strike: false, places: Vec::new(), next_places: Vec::new(), explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2), known: None }
     }
 
     pub fn push_char(&mut self, c: InChar, st: Style) {
@@ -352,9 +412,9 @@ impl<'a> ParaBuilder<'a> {
             let mut g = self.fonts.indexed(st, 0);
             g.w = p.set.w;
             // (the first piece has the text of all)
-            g.text = Some(if i == 0 { tex.into() } else { "".into() });
+            let mut g = g.with_text(if i == 0 { tex } else { "" });
             (g.color, g.link, g.strike) = (self.color, self.link.clone(), self.strike);
-            g.math = Some(Rc::new(p.set));
+            g.rare_mut().math = Some(Rc::new(p.set));
             add_places(&mut g, std::mem::take(&mut places));
             self.items.push(Item::G(g));
             if i + 1 < n {
@@ -416,8 +476,17 @@ impl<'a> ParaBuilder<'a> {
         if core.chars().skip(1).any(char::is_uppercase) {
             return Vec::new();
         }
+        let at = |points: &[(usize, bool)]| points.iter().map(|&(k, weak)| (from + a + k, weak)).collect();
+        match self.known {
+            Some(known) => at(&known.get(self.hyph_min, &core, || self.word_points(h, &core))),
+            None => at(&self.word_points(h, &core)),
+        }
+    }
+
+    /// a word's hyphenation points, and which of them are weak
+    fn word_points(&self, h: &Hyphenator, core: &str) -> Vec<(usize, bool)> {
         let (l, r) = self.hyph_min;
-        let points = h.hyphenate_min(&core, l, r);
+        let points = h.hyphenate_min(core, l, r);
         // a compound's joints: a point with a known word on either side;
         // where there is one, the others are weak
         let joints: Vec<bool> = match self.lexicon {
@@ -428,7 +497,7 @@ impl<'a> ParaBuilder<'a> {
             None => vec![false; points.len()],
         };
         let any = joints.iter().any(|&j| j);
-        points.into_iter().zip(joints).map(|(k, j)| (from + a + k, any && !j)).collect()
+        points.into_iter().zip(joints).map(|(k, j)| (k, any && !j)).collect()
     }
 
     /// hyphenation points that fall inside a common ligature are lost:
@@ -644,10 +713,10 @@ fn right_protrusion_permille(c: Class) -> i32 {
             'Q' => 70,
             _ => 0,
         },
-        Class::Named("em") => 150,
-        Class::Named("en") => 200,
-        Class::Named("oq") | Class::Named("cq") => 400,
-        Class::Named("lq") | Class::Named("rq") => 300,
+        Class::EmDash => 150,
+        Class::EnDash => 200,
+        Class::Single => 400,
+        Class::Double => 300,
         _ => 0,
     }
 }
@@ -665,7 +734,7 @@ fn left_protrusion_permille(c: Class) -> i32 {
             'A' | 'J' | 'T' | 'V' | 'W' | 'X' | 'Y' | 'v' | 'w' | 'x' | 'O' | 'C' | 'G' | 'Q' => 50,
             _ => 0,
         },
-        Class::Named("oq") | Class::Named("cq") | Class::Named("lq") | Class::Named("rq") => 300,
+        Class::Single | Class::Double => 300,
         _ => 0,
     }
 }
@@ -766,7 +835,7 @@ fn is_letter_glyph(g: &PGlyph) -> bool {
     match g.class {
         Class::None => true,
         Class::Ascii(c) => c.is_alphabetic(),
-        Class::Named(_) => false,
+        Class::EmDash | Class::EnDash | Class::Single | Class::Double => false,
     }
 }
 
@@ -1065,16 +1134,6 @@ impl Breaker {
                 (w[b.p] + bsw + k, s[b.p] + usize::from(b.space), sp[b.p] + bsw)
             }
         };
-        const INF: i64 = i64::MAX / 4;
-        // per breakpoint and fitness class of the line ending there (0
-        // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
-        // and where the line starts with which class before it
-        // ... and also per number of lines set so far, up to `m.narrow`
-        // (the narrow lines' count matters, beyond it all lines are alike)
-        let mut best = vec![vec![[INF; 4]; kn]; n + 2];
-        let mut prev = vec![vec![[(usize::MAX, 0usize, 0u8); 4]; kn]; n + 2];
-        best[0][0][2] = 0;
-        let hyphen_at = |j: usize| j >= 1 && j <= n && !bps[j - 1].space;
         // a line twice as long as the measure: no line starting further
         // back can fit either (they only get longer; the margin covers
         // negative kerns and protrusion), so the search for j's best start
@@ -1085,65 +1144,6 @@ impl Breaker {
         // in between; the nearest start, j - 1, is always tried, so every
         // breakpoint can still be reached.
         let too_long = if tlen > 0 { tlen.saturating_mul(2) } else { i32::MAX };
-        for j in 1..=n + 1 {
-            // from the nearest start back; on a tie the earliest start
-            // wins, as it did when the loop ran forward (hence `<=`)
-            for i in (0..j).rev() {
-                let (w0, s0, sp0) = start_of(i);
-                let (nat, nsp, stw) = if j == n + 1 {
-                    (total_w - w0, total_s as i64 - s0 as i64, sp[it.len()] - sp0)
-                } else {
-                    let b = &bps[j - 1];
-                    let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
-                    (w[b.p] + hw - w0 - b.rp, s[b.p] as i64 - s0 as i64, sp[b.p] - sp0)
-                };
-                if nat > too_long && i + 1 < j {
-                    break;
-                }
-                if best[i].iter().all(|r| r.iter().all(|&b| b >= INF)) || nsp < 0 || nat <= 0 {
-                    continue;
-                }
-                // TeX's penalties: a hyphen, two in a row, one ending the
-                // last line but one
-                let mut extra = 0;
-                if hyphen_at(j) {
-                    let hp = if self.rag { RAG_HYPHEN_PENALTY } else { HYPHEN_PENALTY };
-                    extra += hp * hp;
-                    if bps[j - 1].edge {
-                        extra += EDGE_HYPHEN_DEMERITS;
-                    }
-                    if bps[j - 1].weak {
-                        extra += WEAK_HYPHEN_DEMERITS;
-                    }
-                    if hyphen_at(i) {
-                        extra += DOUBLE_HYPHEN_DEMERITS;
-                    }
-                }
-                if j == n + 1 && hyphen_at(i) {
-                    extra += FINAL_HYPHEN_DEMERITS;
-                }
-                for k0 in 0..kn {
-                    if best[i][k0].iter().all(|&b| b >= INF) {
-                        continue;
-                    }
-                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
-                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
-                    let k1 = (k0 + 1).min(m.narrow);
-                    for c0 in 0..4 {
-                        if best[i][k0][c0] >= INF {
-                            continue;
-                        }
-                        // a very loose line next to a tight one, or the like
-                        let adj = if (c0 as i32 - class as i32).abs() > 1 { ADJ_DEMERITS } else { 0 };
-                        let d = best[i][k0][c0] + cost + extra + adj + short_last;
-                        if d <= best[j][k1][class] {
-                            best[j][k1][class] = d;
-                            prev[j][k1][class] = (i, k0, c0 as u8);
-                        }
-                    }
-                }
-            }
-        }
         let nat_of = |i: usize, j: usize| -> i32 {
             let (w0, _, _) = start_of(i);
             if j == n + 1 {
@@ -1178,12 +1178,117 @@ impl Breaker {
             chosen.push(n + 1);
             return self.emit(it, &bps, &chosen, m);
         }
+        const INF: i64 = i64::MAX / 4;
+        // per breakpoint and fitness class of the line ending there (0
+        // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
+        // and where the line starts with which class before it
+        // ... and also per number of lines set so far, up to `m.narrow`
+        // (the narrow lines' count matters, beyond it all lines are alike)
+        // (`kn` of them in a row for each breakpoint)
+        let mut best = vec![[INF; 4]; kn * (n + 2)];
+        let mut prev = vec![[(usize::MAX, 0usize, 0u8); 4]; kn * (n + 2)];
+        best[0][2] = 0;
+        // where the line after a breakpoint starts, None unless a line can
+        // end there: looked up for every pair of breakpoints
+        let mut starts: Vec<Option<(i32, i64, i32)>> = Vec::with_capacity(n + 2);
+        let mut widths: Vec<i32> = Vec::with_capacity(n + 2);
+        let begin = |i: usize| {
+            let (w, s, sp) = start_of(i);
+            (w, s as i64, sp)
+        };
+        starts.push(Some(begin(0)));
+        widths.push(0);
+        let hyphen_at = |j: usize| j >= 1 && j <= n && !bps[j - 1].space;
+        for j in 1..=n + 1 {
+            // from the nearest start back; on a tie the earliest start
+            // wins, as it did when the loop ran forward (hence `<=`)
+            let (end_w, end_s, end_sp) = if j == n + 1 {
+                (total_w, total_s as i64, sp[it.len()])
+            } else {
+                let b = &bps[j - 1];
+                let hw = b.hy.as_ref().map_or(0, |g| g.w + g.pre_kern);
+                (w[b.p] + hw - b.rp, s[b.p] as i64, sp[b.p])
+            };
+            // TeX's penalties: a hyphen, two in a row, one ending the last
+            // line but one
+            let hyphen = hyphen_at(j);
+            let mut penalty = 0;
+            if hyphen {
+                let hp = if self.rag { RAG_HYPHEN_PENALTY } else { HYPHEN_PENALTY };
+                penalty += hp * hp;
+                if bps[j - 1].edge {
+                    penalty += EDGE_HYPHEN_DEMERITS;
+                }
+                if bps[j - 1].weak {
+                    penalty += WEAK_HYPHEN_DEMERITS;
+                }
+            }
+            let after_hyphen = if hyphen {
+                DOUBLE_HYPHEN_DEMERITS
+            } else if j == n + 1 {
+                FINAL_HYPHEN_DEMERITS
+            } else {
+                0
+            };
+            for i in (0..j).rev() {
+                let nat = end_w - widths[i];
+                if nat > too_long && i + 1 < j {
+                    break;
+                }
+                let Some((_, s0, sp0)) = starts[i] else { continue };
+                let (nsp, stw) = (end_s - s0, end_sp - sp0);
+                if nsp < 0 || nat <= 0 {
+                    continue;
+                }
+                // with spaces in it a line has to fit, squeezed as far as
+                // it may be; one that is an eighth of the measure from that
+                // ends the search as well (the margin as above)
+                if nsp > 0 && stw > 0 && nat > tlen {
+                    let least = if self.rag { nat } else { nat - stw / SHRINK_DIV - expand_room(nat - stw) };
+                    if least > tlen {
+                        if least - tlen > tlen / 8 {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                let extra = if after_hyphen > 0 && hyphen_at(i) { penalty + after_hyphen } else { penalty };
+                for k0 in 0..kn {
+                    let from = best[i * kn + k0];
+                    if from.iter().all(|&b| b >= INF) {
+                        continue;
+                    }
+                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
+                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
+                    let k1 = (k0 + 1).min(m.narrow);
+                    let to = j * kn + k1;
+                    for (c0, &before) in from.iter().enumerate() {
+                        if before >= INF {
+                            continue;
+                        }
+                        // a very loose line next to a tight one, or the like
+                        let adj = if (c0 as i32 - class as i32).abs() > 1 { ADJ_DEMERITS } else { 0 };
+                        let d = before + cost + extra + adj + short_last;
+                        if d <= best[to][class] {
+                            best[to][class] = d;
+                            prev[to][class] = (i, k0, c0 as u8);
+                        }
+                    }
+                }
+            }
+            if j <= n {
+                let start = begin(j);
+                let reached = best[j * kn..(j + 1) * kn].iter().any(|r| r.iter().any(|&b| b < INF));
+                widths.push(start.0);
+                starts.push(reached.then_some(start));
+            }
+        }
         // traceback, from the cheapest class of the last line
         let mut chosen = Vec::new();
-        let (mut k, mut c) = (0..kn).flat_map(|k| (0..4).map(move |c| (k, c))).min_by_key(|&(k, c)| best[n + 1][k][c]).unwrap_or((0, 2));
+        let (mut k, mut c) = (0..kn).flat_map(|k| (0..4).map(move |c| (k, c))).min_by_key(|&(k, c)| best[(n + 1) * kn + k][c]).unwrap_or((0, 2));
         let mut cur = n + 1;
         while cur > 0 && cur != usize::MAX {
-            let (i, k0, c0) = prev[cur][k][c];
+            let (i, k0, c0) = prev[cur * kn + k][c];
             cur = i;
             k = k0;
             c = usize::from(c0);
@@ -1383,7 +1488,7 @@ mod tests {
     #[test]
     fn a_very_long_word() {
         use super::*;
-        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, text: None, places: None, math: None };
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, rare: None };
         let mut items = Vec::new();
         for letters in [2, 5_000, 2, 2, 2, 2, 2, 2, 2, 2] {
             items.extend((0..letters).map(|_| Item::G(g.clone())));

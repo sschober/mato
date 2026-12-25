@@ -189,8 +189,7 @@ impl<'a> Setter<'a> {
 
     /// a glyph of the font for mathematics, standing for `text`
     fn glyph(&self, id: GlyphId, text: char, size: i32) -> Setting {
-        let mut g = self.fonts.indexed(Style { font: self.font, size }, usize::from(id.0));
-        g.text = Some(text.to_string().into());
+        let g = self.fonts.indexed(Style { font: self.font, size }, usize::from(id.0)).with_text(text.encode_utf8(&mut [0; 4]));
         let b = self.face.glyph_bounding_box(id);
         let v = |f: fn(&ttf_parser::Rect) -> i16| b.as_ref().map_or(0, |b| self.units(f(b).into(), size));
         Setting { w: g.w, h: v(|b| b.y_max), d: -v(|b| b.y_min), glyphs: vec![(0, g)], ..Setting::default() }

@@ -95,7 +95,7 @@ impl Graphics {
 }
 
 /// a glyph: its bytes in the string, its width (thousandths of an em)
-pub type Code = (Vec<u8>, u64);
+pub type Code = ([u8; 2], u64);
 
 /// what a page's text consists of
 enum Op {
@@ -114,7 +114,8 @@ enum Op {
 /// a page's text, keeping the text position itself
 #[derive(Default)]
 pub struct Text {
-    cur_line: Vec<Code>,
+    /// the glyphs to come, as in `Op::Show`
+    cur_line: Vec<(Code, i64)>,
     ops: Vec<Op>,
     /// x
     pub e: FixPoint,
@@ -184,7 +185,7 @@ impl Text {
 
     /// glyphs, moving on by `len`
     pub fn add_glyphs(&mut self, s: &[Code], len: FixPoint) {
-        self.cur_line.extend_from_slice(s);
+        self.cur_line.extend(s.iter().map(|g| (*g, 0)));
         self.e = self.e.add(len);
     }
 
@@ -198,12 +199,12 @@ impl Text {
             let t = FixPoint::from(tracking.unsigned_abs(), 1000);
             self.e = if tracking < 0 { self.e.sub(t) } else { self.e.add(t) };
         }
-        self.ops.push(Op::Show(s.iter().map(|g| (g.clone(), kern)).collect()));
+        self.ops.push(Op::Show(s.iter().map(|g| (*g, kern)).collect()));
     }
 
     /// a glyph after which the text goes on at a position of its own
     pub fn add_without_move(&mut self, s: &Code) {
-        self.cur_line.push(s.clone());
+        self.cur_line.push((*s, 0));
     }
 
     /// an operator on a line of its own (`BDC`, `EMC`)
@@ -216,7 +217,7 @@ impl Text {
     pub fn new_line(&mut self) {
         if !self.cur_line.is_empty() {
             let glyphs = std::mem::take(&mut self.cur_line);
-            self.ops.push(Op::Show(glyphs.into_iter().map(|g| (g, 0)).collect()));
+            self.ops.push(Op::Show(glyphs));
         }
     }
 
@@ -357,6 +358,44 @@ pub struct Page {
     pub marked: Vec<usize>,
     pub x: u64,
     pub y: u64,
+}
+
+impl Page {
+    /// the content stream, compressed
+    fn contents(&self) -> Vec<u8> {
+        let p = self;
+        let mut plain = Vec::new();
+        if !p.under.ops.is_empty() {
+            plain.extend_from_slice(b"q\n");
+            p.under.write(&mut plain);
+            plain.extend_from_slice(b"\nQ\n");
+        }
+        p.graphics.write(&mut plain);
+        plain.push(b'\n');
+        p.text.write(&mut plain);
+        for l in &p.overlay {
+            plain.extend_from_slice(l.as_bytes());
+            plain.push(b'\n');
+        }
+        compress(&plain)
+    }
+}
+
+/// from this many pages on, their streams are written on several cores
+const MANY_PAGES: usize = 16;
+/// and on no more than these: beyond, starting them takes what they save
+const CORES: usize = 4;
+
+/// the pages' content streams
+fn page_contents(pages: &[Page]) -> Vec<Vec<u8>> {
+    let cores = if pages.len() < MANY_PAGES { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(CORES)) };
+    if cores == 1 {
+        return pages.iter().map(Page::contents).collect();
+    }
+    std::thread::scope(|s| {
+        let parts: Vec<_> = pages.chunks(pages.len().div_ceil(cores)).map(|part| s.spawn(|| part.iter().map(Page::contents).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    })
 }
 
 /// what `finish_cid_font` writes
@@ -537,7 +576,7 @@ impl Document {
         idx
     }
 
-    fn write_obj(&self, o: &Obj, out: &mut Vec<u8>) {
+    fn write_obj(&self, o: &Obj, contents: &[Vec<u8>], out: &mut Vec<u8>) {
         match o {
             Obj::Pages => {
                 out.extend_from_slice(b"<<\n/Type /Pages\n/Kids [");
@@ -582,23 +621,9 @@ impl Document {
                 out.extend_from_slice(s.as_bytes());
             }
             Obj::Contents(i) => {
-                let p = &self.pages[*i];
-                let mut plain = Vec::new();
-                if !p.under.ops.is_empty() {
-                    plain.extend_from_slice(b"q\n");
-                    p.under.write(&mut plain);
-                    plain.extend_from_slice(b"\nQ\n");
-                }
-                p.graphics.write(&mut plain);
-                plain.push(b'\n');
-                p.text.write(&mut plain);
-                for l in &p.overlay {
-                    plain.extend_from_slice(l.as_bytes());
-                    plain.push(b'\n');
-                }
-                let c = compress(&plain);
+                let c = &contents[*i];
                 out.extend_from_slice(format!("<<\n/Filter /FlateDecode\n/Length {}\n>>\nstream\n", c.len()).as_bytes());
-                out.extend_from_slice(&c);
+                out.extend_from_slice(c);
                 out.extend_from_slice(b"\nendstream\n");
             }
             Obj::Font(i) => {
@@ -655,6 +680,7 @@ impl Document {
         let (major, minor) = self.version;
         let mut out = format!("%PDF-{major}.{minor}\n%").into_bytes();
         out.extend_from_slice(&[0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
+        let contents = page_contents(&self.pages);
         let mut offsets = Vec::with_capacity(self.objs.len());
         let mut packed = Vec::new();
         let pack = self.objs.iter().any(|o| matches!(o, Obj::Packed(_)));
@@ -673,7 +699,7 @@ impl Document {
                 _ => {}
             }
             out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
-            self.write_obj(o, &mut out);
+            self.write_obj(o, &contents, &mut out);
             out.extend_from_slice(b"endobj\n");
         }
         if !packed.is_empty() {
@@ -854,7 +880,7 @@ mod tests {
     fn xref_offsets_point_at_their_objects() {
         let mut d = Document::default();
         let p = d.add_page(612, 792);
-        d.pages[p].text.add_without_move(&(b"a (b".to_vec(), 500));
+        d.pages[p].text.add_without_move(&(*b"(b", 500));
         let out = d.write();
         let x = memchr::memmem::find(&out, b"xref\n").unwrap();
         let table = std::str::from_utf8(&out[x..]).unwrap();
@@ -871,15 +897,29 @@ mod tests {
     }
 
     #[test]
+    fn many_pages_keep_their_order() {
+        let mut d = Document::default();
+        for i in 0..MANY_PAGES * 2 + 3 {
+            let p = d.add_page(612, 792);
+            d.pages[p].graphics.raw(format!("% page {i}"));
+        }
+        let one_by_one: Vec<_> = d.pages.iter().map(Page::contents).collect();
+        assert_eq!(page_contents(&d.pages), one_by_one);
+        assert!(decompress(&one_by_one[20]).unwrap().starts_with(b"% page 20\n"));
+    }
+
+    #[test]
     fn escapes_parentheses() {
         let mut t = Text::default();
-        t.add_without_move(&(b"a (b c\\ d".to_vec(), 500));
+        for c in [b"a ", b"(b", b" c", b"\\ ", b"d "] {
+            t.add_without_move(&(*c, 500));
+        }
         t.new_line();
-        assert_eq!(written(&t), b"BT\n[(a \\(b c\\\\ d)]TJ\nET\n");
+        assert_eq!(written(&t), b"BT\n[(a \\(b c\\\\ d )]TJ\nET\n");
         // a CID font's glyphs 13 and 10: escapes, not ends of line
         let mut t = Text::default();
-        t.add_without_move(&(vec![0, 13], 500));
-        t.add_without_move(&(vec![0, 10], 500));
+        t.add_without_move(&([0, 13], 500));
+        t.add_without_move(&([0, 10], 500));
         t.new_line();
         assert_eq!(written(&t), b"BT\n[(\0\\r\0\\n)]TJ\nET\n");
     }
@@ -892,12 +932,12 @@ mod tests {
         t.set_f(at(700_000));
         // half an em each: the second where the first ends, the third a
         // point further, the fourth on another line
-        for (x, y, c) in [(50_000, 700_000, b"a"), (55_000, 700_000, b"b"), (61_000, 700_000, b"c"), (50_000, 680_000, b"d")] {
+        for (x, y, c) in [(50_000, 700_000, b" a"), (55_000, 700_000, b" b"), (61_000, 700_000, b" c"), (50_000, 680_000, b" d")] {
             t.set_f(at(y));
             t.set_e(at(x));
-            t.add_without_move(&(c.to_vec(), 500));
+            t.add_without_move(&(*c, 500));
         }
         t.new_line();
-        assert_eq!(String::from_utf8(written(&t)).unwrap(), "BT\n/F0 10 Tf\n1 0 0 1 50 700 Tm\n[(ab)-100(c)]TJ\n1 0 0 1 50 680 Tm\n[(d)]TJ\nET\n");
+        assert_eq!(String::from_utf8(written(&t)).unwrap(), "BT\n/F0 10 Tf\n1 0 0 1 50 700 Tm\n[( a b)-100( c)]TJ\n1 0 0 1 50 680 Tm\n[( d)]TJ\nET\n");
     }
 }

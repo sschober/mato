@@ -423,24 +423,26 @@ impl Writer<'_> {
     }
 
     /// a glyph of the selected font as its two bytes, and its width
-    fn code(&mut self, g: &PGlyph) -> (Vec<u8>, u64) {
-        let fonts = self.src.fonts.clone();
+    fn code(&mut self, g: &PGlyph) -> document::Code {
+        let fonts = &self.src.fonts;
         let glyph = fonts.get(g.font).glyphs[g.glyph];
         let st = self.fonts.get_mut(&g.font).expect("a selected font");
         let code = st.remap.remap(glyph.id);
         st.widths.entry(code).or_insert(glyph.width);
-        let text = fonts.text_of(g);
-        if !text.is_empty() {
-            st.text.entry(code).or_insert_with(|| hex(text));
+        if let std::collections::btree_map::Entry::Vacant(e) = st.text.entry(code) {
+            let text = fonts.text_of(g);
+            if !text.is_empty() {
+                e.insert(hex(text));
+            }
         }
-        (code.to_be_bytes().to_vec(), glyph.width.max(0) as u64)
+        (code.to_be_bytes(), glyph.width.max(0) as u64)
     }
 
     /// glyphs next to each other as one string at the current position,
     /// letter spaced by `track`
     fn string(&mut self, run: &[&PGlyph], track: i32) {
         self.tag_text();
-        let codes: Vec<(Vec<u8>, u64)> = run.iter().map(|g| self.code(g)).collect();
+        let codes: Vec<document::Code> = run.iter().map(|g| self.code(g)).collect();
         let size = self.size as u64;
         let t = self.text();
         if track != 0 {
@@ -612,7 +614,7 @@ impl Writer<'_> {
         let space = |font: usize| {
             let st = crate::typeset::Style { font, size: beside.size };
             let g = fonts.glyph(st, &crate::typeset::InChar::Char(' '))?;
-            Some(if fonts.text_of(&g) == " " { g } else { PGlyph { text: Some(" ".into()), ..g } })
+            Some(if fonts.text_of(&g) == " " { g } else { g.with_text(" ") })
         };
         let Some(g) = space(beside.font).or_else(|| space(0)) else { return };
         self.select(&g);
@@ -738,7 +740,7 @@ impl Writer<'_> {
             } else if !run.is_empty() {
                 track = Some(g.track);
             }
-            if let Some(m) = &g.math {
+            if let Some(m) = g.math() {
                 flush!();
                 self.formula(m, g, gx, y, line.expand, want);
                 self.set_y(yf);
