@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.22.1
+
+- The programs to download are a fifth smaller, and quicker with long documents: they are optimized as a whole. To build one like
+  that yourself: `cargo build --profile dist`, which takes some minutes.
+
 ## 0.22.0
 
 - Formulas can do much more of what LaTeX and amsmath can. See [formulas](https://sschober.github.io/mato/syntax.html#formulas).
