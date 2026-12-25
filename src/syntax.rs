@@ -339,6 +339,46 @@ impl Tree {
         }
     }
 
+    /// [`Tree::children_mut`], to read
+    pub(crate) fn children(&self) -> Vec<&Tree> {
+        match self {
+            Tree::Cat(a, b) | Tree::HyperRef(a, b) | Tree::CodeBlock(a, b) | Tree::ImageSizeSpec(a, b) => vec![a, b],
+            Tree::Image(a, b, c) => vec![a, b, c],
+            Tree::Document(b) | Tree::Color(b) | Tree::ChapterMark(b) | Tree::Heading(b, ..) | Tree::Bold(b) | Tree::Italic(b)
+            | Tree::BoldItalic(b) | Tree::SmallCaps(b) | Tree::InlineCode(b) | Tree::Quote(b) | Tree::Footnote(b)
+            | Tree::RightSidenote(b) | Tree::LeftSidenote(b) | Tree::DocRef(_, b) | Tree::List(b, _) | Tree::ListItem(b, _) | Tree::MetaDataBlock(b)
+            | Tree::OrderedList(b, ..) | Tree::BlockQuote(_, b) | Tree::Strike(b) | Tree::Source(b, _) | Tree::Titled(b, _) | Tree::Cite(b, _) | Tree::IndexMark(b, _) => vec![b],
+            Tree::Index(e) => e.iter().map(|e| &e.text).collect(),
+            Tree::Bibliography(r) => r.iter().map(|r| &r.text).collect(),
+            Tree::Toc(e) => e.iter().map(|e| &e.text).collect(),
+            Tree::Figure(f) => vec![&f.body, &f.caption],
+            Tree::Table(t) => t.rows.iter().flatten().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// what is meant instead of how it was written, as in [`Tree::resolve`]
+    pub(crate) fn meant(&self) -> &Tree {
+        let mut t = self;
+        while let Tree::Source(inner, _) = t {
+            t = inner;
+        }
+        t
+    }
+
+    /// [`Tree::cat_parts`] of the resolved tree
+    pub(crate) fn meant_parts(&self) -> Vec<&Tree> {
+        let mut parts = Vec::new();
+        let mut t = self.meant();
+        while let Tree::Cat(a, b) = t {
+            parts.push(b.meant());
+            t = a.meant();
+        }
+        parts.push(t);
+        parts.reverse();
+        parts
+    }
+
     /// `f` on every node, the outer ones first (in a loop, like
     /// [`Tree::cat_parts`])
     pub fn each(&mut self, mut f: impl FnMut(&mut Tree)) {

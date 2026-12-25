@@ -4,6 +4,13 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.22.4
+
+- `[there](#name)` to a formula with `\label{name}` was reported as a link to an unknown anchor where the text had no figure or table
+  with a name. The link itself worked.
+- Again a little faster: the text is no longer read a second time for the names of its figures, and the memory is left to the
+  system at the end. For programs that use mato as a library, that is `Job::last`.
+
 ## 0.22.3
 
 - Faster again, most of all with a table of contents, an index or references to pages. mato sets such a text twice, until its page

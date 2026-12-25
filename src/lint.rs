@@ -58,13 +58,10 @@ pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
     w.walk(tree, false);
     let mut diags = Vec::new();
     let mut anchors: BTreeSet<String> = anchors::names(&w.headings).into_iter().collect();
-    // (a second look at the text only where a figure can have a name)
-    if ["/](", "/|", "\n: ", "$$/"].iter().any(|s| text.contains(s)) {
-        for name in figures::names(Parser::parse(text)) {
-            if !anchors.insert(name.clone()) {
-                let (line, col) = [format!("/{name}/]"), format!("/{name}/|"), format!("/{name}/")].iter().map(|n| find(text, n, "")).find(|at| *at != (1, 1)).unwrap_or((1, 1));
-                diags.push(Diagnostic { line, col, message: format!("a second '{name}': links lead to the first") });
-            }
+    for name in figures::names(tree) {
+        if !anchors.insert(name.clone()) {
+            let (line, col) = [format!("/{name}/]"), format!("/{name}/|"), format!("/{name}/")].iter().map(|n| find(text, n, "")).find(|at| *at != (1, 1)).unwrap_or((1, 1));
+            diags.push(Diagnostic { line, col, message: format!("a second '{name}': links lead to the first") });
         }
     }
     for target in &w.refs {
@@ -183,6 +180,14 @@ mod tests {
         assert_eq!(d.len(), 1, "{d:?}");
         assert_eq!((d[0].line, d[0].col), (5, 5));
         assert!(lint("```pikchr\nbox \"fine\"; arrow\n```\n").is_empty());
+    }
+
+    #[test]
+    fn a_formula_can_be_linked_to() {
+        let formula = "$$\\begin{align}a &= b \\label{x}\\end{align}$$";
+        assert!(lint(&format!("{formula}\n\nSee [there](#x).\n")).is_empty());
+        assert_eq!(lint(&format!("{formula}\n\nSee [there](#y).\n")).len(), 1);
+        assert_eq!(lint(&format!("{formula}\n\n![A/x/](a.png)\n")).len(), 1);
     }
 
     #[test]

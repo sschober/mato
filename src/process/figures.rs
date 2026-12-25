@@ -26,23 +26,88 @@ pub fn new(config: &Config) -> Box<dyn Process> {
     Box::new(Figures { german: matches!(config.lang.as_str(), "den" | "de" | "det"), figures: 0, tables: 0, equations: 0, chapter: String::new() })
 }
 
-/// the names of a document's figures and tables, in order
+/// the names that a document's figures, tables and formulas will have, in
+/// order: what [`Figures`] finds, from the tree as it was parsed
 #[must_use]
-pub fn names(tree: Tree) -> Vec<String> {
-    let mut tree = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(tree.resolve());
+pub fn names(tree: &Tree) -> Vec<String> {
     let mut out = Vec::new();
-    tree.each_in_order(|t| {
-        if let Tree::Figure(f) = t {
-            if !f.name.is_empty() {
-                out.push(f.name.clone());
+    figure_names(tree, &mut out);
+    out
+}
+
+/// (goes where [`Figures::walk`] goes)
+fn figure_names(t: &Tree, out: &mut Vec<String>) {
+    match t.meant() {
+        Tree::Document(b) | Tree::List(b, _) | Tree::OrderedList(b, ..) | Tree::ListItem(b, _) | Tree::BlockQuote(_, b) => figure_names(b, out),
+        t @ Tree::Cat(..) => {
+            let parts = t.meant_parts();
+            let mut i = 0;
+            while i < parts.len() {
+                let p = parts[i];
+                i += 1;
+                let found = if takes_caption(p) { caption_after(parts.len() - i, |k| parts[i + k]) } else { None };
+                let Some((from, to)) = found else {
+                    figure_names(p, out);
+                    continue;
+                };
+                let caption = &parts[i + from..i + to];
+                out.extend(name_at_end(caption, true));
+                label_names(p, out);
+                caption.iter().for_each(|c| label_names(c, out));
+                i += to;
             }
         }
+        Tree::Image(caption, path, size) => {
+            out.extend(name_at_end(&caption.meant_parts(), false));
+            [caption, path, size].into_iter().for_each(|t| label_names(t, out));
+        }
+        t => label_names(t, out),
+    }
+}
+
+/// the names of the formulas in `t`
+fn label_names(t: &Tree, out: &mut Vec<String>) {
+    let mut stack = vec![t];
+    while let Some(t) = stack.pop() {
         if let Tree::Math(m) = t {
             out.extend(m.labels.iter().filter(|l| !l.name.is_empty()).map(|l| l.name.clone()));
         }
-    });
-    tree.dispose();
-    out
+        stack.extend(t.children().into_iter().rev());
+    }
+}
+
+/// the name that [`split_name`] finds in a caption; `colon`: one below a table,
+/// which starts with that
+fn name_at_end(caption: &[&Tree], colon: bool) -> Option<String> {
+    // the text at the end, and whether there was some before it
+    let (mut end, mut first, mut texts) = (None::<String>, true, 0);
+    for p in caption {
+        match only_text(p) {
+            Some(s) => match &mut end {
+                Some(e) => e.push_str(&s),
+                None => {
+                    texts += 1;
+                    first = texts == 1;
+                    end = Some(s);
+                }
+            },
+            None => end = None,
+        }
+    }
+    let end = end?;
+    let end = if colon && first { end.trim_start_matches(':').trim_start() } else { &end };
+    let (_, name) = split_heading_anchor(end.trim_end());
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// the text of a part of a caption if it is nothing else
+fn only_text(t: &Tree) -> Option<String> {
+    match t.meant() {
+        Tree::Literal(s) => Some(s.clone()),
+        Tree::LineBreak() => Some(" ".into()),
+        t @ Tree::Cat(..) => t.meant_parts().into_iter().map(only_text).collect(),
+        _ => None,
+    }
 }
 
 impl Process for Figures {
@@ -89,7 +154,7 @@ impl Figures {
         let mut parts: VecDeque<Tree> = t.into_cat_parts().into();
         let mut out = Vec::with_capacity(parts.len());
         while let Some(p) = parts.pop_front() {
-            let found = if takes_caption(&p) { caption_after(&parts) } else { None };
+            let found = if takes_caption(&p) { caption_after(parts.len(), |i| &parts[i]) } else { None };
             let Some((from, to)) = found else {
                 out.push(self.walk(p));
                 continue;
@@ -170,15 +235,15 @@ fn takes_caption(t: &Tree) -> bool {
 }
 
 /// the paragraph right after a table when it is its caption: where it
-/// starts and ends
-fn caption_after(parts: &VecDeque<Tree>) -> Option<(usize, usize)> {
-    let from = parts.iter().position(|p| !is_gap(p))?;
-    let Tree::Literal(s) = &parts[from] else { return None };
+/// starts and ends, among the `n` parts behind the table, which `part` gives
+fn caption_after<'a>(n: usize, part: impl Fn(usize) -> &'a Tree) -> Option<(usize, usize)> {
+    let from = (0..n).position(|i| !is_gap(part(i)))?;
+    let Tree::Literal(s) = part(from).meant() else { return None };
     if !s.starts_with(": ") {
         return None;
     }
-    let mut to = parts.iter().skip(from).position(ends_paragraph).map_or(parts.len(), |n| from + n);
-    while is_gap(&parts[to - 1]) {
+    let mut to = (from..n).find(|i| ends_paragraph(part(*i))).unwrap_or(n);
+    while is_gap(part(to - 1)) {
         to -= 1;
     }
     Some((from, to))
@@ -186,16 +251,16 @@ fn caption_after(parts: &VecDeque<Tree>) -> Option<(usize, usize)> {
 
 /// nothing but line ends
 fn is_gap(t: &Tree) -> bool {
-    match t {
+    match t.meant() {
         Tree::LineBreak() | Tree::Paragraph() | Tree::Empty() => true,
-        Tree::Cat(..) => t.cat_parts().into_iter().all(is_gap),
+        t @ Tree::Cat(..) => t.meant_parts().into_iter().all(is_gap),
         _ => false,
     }
 }
 
 fn ends_paragraph(t: &Tree) -> bool {
-    match t {
-        Tree::Cat(..) => t.cat_parts().into_iter().any(ends_paragraph),
+    match t.meant() {
+        t @ Tree::Cat(..) => t.meant_parts().into_iter().any(ends_paragraph),
         Tree::Paragraph() | Tree::Heading(..) | Tree::List(..) | Tree::OrderedList(..) | Tree::BlockQuote(..) | Tree::Table(_)
         | Tree::CodeBlock(..) | Tree::Diagram(_) | Tree::Image(..) | Tree::PassThrough(_) | Tree::Rule => true,
         _ => false,
@@ -265,6 +330,49 @@ mod tests {
             }
         });
         out
+    }
+
+    /// the names as the numbered figures have them
+    fn names_when_numbered(text: &str) -> Vec<String> {
+        let mut tree = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
+        let mut out = Vec::new();
+        tree.each_in_order(|t| match t {
+            Tree::Figure(f) if !f.name.is_empty() => out.push(f.name.clone()),
+            Tree::Math(m) => out.extend(m.labels.iter().filter(|l| !l.name.is_empty()).map(|l| l.name.clone())),
+            _ => {}
+        });
+        tree.dispose();
+        out
+    }
+
+    #[test]
+    fn names_are_those_of_the_numbered_figures() {
+        let captions = [
+            "A/a/", "*A*/a/", "A *b/a/*", "/a/", ": /a/", ":/a/", "A\nb/a/", "*A*\n/a/", "A\n*b*", "A /a/ b", "A/a b/", "A \\& b/a/", "A `x`/a/", "`x/a/`", "[l](#x)/a/",
+            "A $x$/a/", "$$x \\label{m}$$/a/", "A^[note]/a/", "A/a/ ", "Ä/ä/", "", "A -- b.../a/", "\"A\"/a/", "~~A~~/a/", "A/b/c/", "a: *b*: :/c/", "*b*: /c/",
+        ];
+        let mut found = 0;
+        for c in captions {
+            for text in [
+                format!("![{c}](p.png)\n\nText.\n"),
+                format!("- one\n- ![{c}](p.png)\n\n> ![{c}](p.png)\n"),
+                format!("Text ![{c}](p.png) and *![{c}](p.png)*.\n"),
+                format!("{TABLE}\n: {c}\n\nText.\n"),
+                format!("{TABLE}: {c}\n\n{TABLE}\n\n\n: {c}\n# T/t/\n"),
+                format!("```pikchr\nbox\n```\n\n: {c}\n\n![B/b/](p.png)\n"),
+                format!("> {TABLE}\n: {c}\n\n$$x \\label{{n}}$$\n"),
+                format!("| $$x \\label{{n}}$$ |\n|---|\n| 1 |\n\n: {c}\n"),
+            ] {
+                let tree = Parser::parse(&text);
+                let names = names(&tree);
+                assert_eq!(names, names_when_numbered(&text), "{text}");
+                found += names.len();
+            }
+        }
+        assert!(found > 200, "{found}");
+        for text in [include_str!("../../docs/syntax.md"), include_str!("../../docs/showcase.md")] {
+            assert_eq!(names(&Parser::parse(text)), names_when_numbered(text));
+        }
     }
 
     const TABLE: &str = "| a |\n|---|\n| 1 |\n";

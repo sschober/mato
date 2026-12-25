@@ -88,6 +88,17 @@ type Embedded = (usize, [f64; 4], [i32; 4]);
 
 /// the document as PDF, and what went wrong with its pictures
 pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
+    let mut w = written(src)?;
+    Ok((w.out.write(), std::mem::take(&mut w.warnings)))
+}
+
+/// [`write`] in a program that ends after it: does not give the memory back
+pub fn write_last(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
+    let mut w = std::mem::ManuallyDrop::new(written(src)?);
+    Ok((w.out.write(), std::mem::take(&mut w.warnings)))
+}
+
+fn written(src: &Document) -> Result<Writer<'_>, String> {
     let mut w = Writer {
         src,
         out: document::Document::default(),
@@ -115,7 +126,7 @@ pub fn write(src: &Document) -> Result<(Vec<u8>, Vec<String>), String> {
     w.finish_fonts()?;
     w.finish_navigation();
     w.finish_structure();
-    Ok((w.out.write(), w.warnings))
+    Ok(w)
 }
 
 fn link_extents(d: &Document) -> HashMap<*const Link, (i32, i32)> {

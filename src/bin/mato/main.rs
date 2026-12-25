@@ -178,6 +178,7 @@ fn pdf(args: &[String]) -> ExitCode {
     let out = job.pdf_out.clone().unwrap_or_else(|| pdf_name(&input));
     job.pdf_out = Some(out.clone());
     job.input = input;
+    job.last = !watch;
 
     let run = |job: &Job| -> Result<(), String> {
         let start = Instant::now();

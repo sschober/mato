@@ -34,6 +34,9 @@ pub struct Job {
     /// the web page loads the Justif script for better lines; else it loads
     /// nothing from elsewhere
     pub justif: bool,
+    /// the program ends after this one: the PDF's parts are left for the system
+    /// to clear away, which is quicker than giving their memory back
+    pub last: bool,
 }
 
 #[derive(Debug, Default)]
@@ -121,10 +124,17 @@ impl Job {
         if !lang.is_empty() {
             doc.lang = lang;
         }
-        tree.dispose();
+        if self.last {
+            std::mem::forget(tree);
+        } else {
+            tree.dispose();
+        }
         result.typography = typesetter.typography.take();
         result.warnings.append(&mut typesetter.warnings);
-        let (bytes, warnings) = pdf::write(&doc)?;
+        let (bytes, warnings) = if self.last { pdf::write_last(&doc)? } else { pdf::write(&doc)? };
+        if self.last {
+            std::mem::forget((doc, typesetter));
+        }
         result.warnings.extend(warnings);
         result.warnings = join_missing(result.warnings);
 
