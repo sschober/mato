@@ -70,6 +70,7 @@ pub fn cli(args: &[String]) -> ExitCode {
 fn page(file: &str, text: &str, source: &str, manual: &str) -> Result<String, String> {
     let mut config = Config::default();
     config.source_file = file.into();
+    config.includes = true;
     let tree = mato::prepare(&mut mato::create_html_chain(&config, false), &config, text);
     Renderer::new(source, manual).page(tree).map_err(|e| format!("{file}: {e}"))
 }

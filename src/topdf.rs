@@ -109,6 +109,7 @@ impl Job {
         let mut result = Output::default();
         let mut config = Config::default();
         config.source_file = self.input.clone();
+        config.includes = true;
         let setup = self.setup()?;
         result.warnings = setup.warnings;
         let lang = if setup.lang.starts_with("de") { "de".to_string() } else { setup.lang.clone() };
@@ -151,12 +152,17 @@ impl Job {
     }
 
     /// the files the document is made of: its text, which is the first,
-    /// those of the works it cites, and its style sheets
+    /// the files it includes, those of the works it cites, and its style sheets
     #[must_use]
     pub fn sources(&self) -> Vec<String> {
         let mut all = vec![self.input.clone()];
         if let Ok(text) = self.text() {
-            let mut tree = crate::parser::Parser::parse(&text);
+            let crate::parser::Parsed { mut tree, included, .. } = crate::parser::Parser::parse_file(&text, &self.input);
+            for file in included {
+                if !all.contains(&file.path) {
+                    all.push(file.path);
+                }
+            }
             all.extend(crate::process::bibliography::files(&mut tree, &self.input).into_iter().map(|p| p.to_string_lossy().into_owned()));
             tree.dispose();
         }
@@ -202,6 +208,7 @@ impl Job {
         guarded(&self.input, || {
             let mut config = Config::default();
             config.source_file = self.input.clone();
+            config.includes = true;
             let setup = self.setup()?;
             config.lang = setup.lang;
             config.german_quotes = setup.style.german_quotes;
@@ -321,6 +328,22 @@ mod tests {
         ] {
             assert_eq!(language(text), want, "{text}");
         }
+    }
+
+    #[test]
+    fn included_files_are_sources() {
+        let dir = std::env::temp_dir().join(format!("mato-sources-{}", std::process::id()));
+        fs::create_dir_all(dir.join("ch")).unwrap();
+        let file = |n: &str, t: &str| fs::write(dir.join(n), t).unwrap();
+        file("m.md", "//include ch/a.md\n\n//include ch/a.md\n");
+        file("ch/a.md", "Text [@k].\n\n//include b.md\n");
+        file("ch/b.md", "More.\n");
+        file("references.bib", "");
+        let job = Job { input: dir.join("m.md").to_string_lossy().into_owned(), no_style: true, ..Job::default() };
+        let names: Vec<String> = job.sources().iter().map(|s| s.replace(&format!("{}/", dir.display()), "")).collect();
+        assert_eq!(names, ["m.md", "ch/a.md", "ch/b.md", "references.bib"]);
+        assert_eq!(job.html().unwrap().matches("More.").count(), 2);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

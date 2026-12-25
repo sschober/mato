@@ -4,6 +4,15 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.23.0
+
+- A long text can be kept in [several files](https://sschober.github.io/mato/syntax.html#several-files): `//include chapter.md` puts one in. Numbers, links and the table of contents
+  go through all of them, pictures are looked for from the file they are in, `mato lint` names the file a mistake is in, and `-w` watches
+  them all.
+- A row of very many `*` or `_` no longer takes seconds: 100,000 of them 0.2 instead of 5.7.
+- For programs that use mato as a library: `Diagnostic` has a `file`, `lint::check_tree` and `check_citations` take `Texts`, and `Parser::parse_file`
+  reads a text with the files it includes.
+
 ## 0.22.4
 
 - `[there](#name)` to a formula with `\label{name}` was reported as a link to an unknown anchor where the text had no figure or table

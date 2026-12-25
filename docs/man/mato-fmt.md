@@ -14,7 +14,7 @@ mato-fmt - writes a document in canonical form
 its paragraphs filled to even lines. What the document says and how it is set stay the same. Code,
 tables and comments keep their lines. Without a file it reads standard input.
 
-The file itself is not changed.
+The file itself is not changed, and files that it includes with `//include` are left alone.
 
 ## OPTIONS
 

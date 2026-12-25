@@ -8,6 +8,8 @@ use std::str;
 
 pub(crate) mod blocks;
 mod emphasis;
+mod include;
+pub use include::{Included, Parsed};
 use blocks::{Defs, Part};
 
 /// Answers to the parser's look ahead, made once per input: is an
@@ -130,6 +132,14 @@ pub struct Parser<'a> {
     no_fence: Option<usize>,
     /// up to where no run of so many backticks closes code
     no_code: HashMap<usize, usize>,
+    /// the files it is made of; None: it includes none
+    files: Option<include::Files>,
+    /// this is a document that may include files, or a part of one
+    includes: bool,
+    /// what comes after the end
+    next: include::Next,
+    /// what was just read are parts of the document, not one
+    parts: bool,
     /// up to where nothing closes a formula, one in the line and one of its own
     no_math: [std::cell::Cell<usize>; 2],
 }
@@ -142,6 +152,8 @@ pub struct Diagnostic {
     /// 1-based column, in characters
     pub col: usize,
     pub message: String,
+    /// the file it is in, if that is one the document includes
+    pub file: Option<String>,
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -177,6 +189,10 @@ impl Parser<'_> {
             list_as_written: false,
             no_fence: None,
             no_code: HashMap::new(), no_math: Default::default(),
+            files: None,
+            includes: false,
+            next: include::Next::End,
+            parts: false,
         }
     }
 
@@ -189,6 +205,11 @@ impl Parser<'_> {
     /// the parser never panics and never stops at a problem
     #[must_use]
     pub fn parse_with_diagnostics(input: &str) -> (Tree, Vec<Diagnostic>) {
+        let (tree, diagnostics, _) = Self::parse_with(input, None);
+        (tree, diagnostics)
+    }
+
+    fn parse_with(input: &str, files: Option<include::Files>) -> (Tree, Vec<Diagnostic>, Option<include::Files>) {
         // CRLF line ends: the parser only knows \n
         let normalized;
         let input = if input.contains("\r\n") {
@@ -198,19 +219,21 @@ impl Parser<'_> {
             input
         };
         if input.is_empty() {
-            return (Tree::Document(Box::new(empty())), Vec::new());
+            return (Tree::Document(Box::new(empty())), Vec::new(), files);
         }
         let mut parser = Parser::new(input);
         parser.defs = Rc::new(Defs::scan(input));
+        parser.includes = files.is_some();
+        parser.files = files;
         // passing "" as bytes parses until the end of file
         let ast = Box::new(parser.parse_complete_until(b""));
-        (Tree::Document(ast), parser.diagnostics)
+        (Tree::Document(ast), parser.diagnostics, parser.files)
     }
 
     /// record a problem at the current position
     fn warn(&mut self, message: impl Into<String>) {
         let col = self.current_col + 1;
-        self.diagnostics.push(Diagnostic { line: self.current_line, col, message: message.into() });
+        self.diagnostics.push(Diagnostic { line: self.current_line, col, message: message.into(), file: None });
     }
 
     /// the (UTF-8) character at the current position, for messages
@@ -348,11 +371,14 @@ impl Parser<'_> {
             return self.parse_pair(n, end, link);
         }
         let mark = self.current_char;
-        let from = self.input[..start].iter().rposition(|c| *c != mark).map_or(0, |i| i + 1);
-        let to = self.input[start..].iter().position(|c| *c != mark).map_or(self.input_len, |i| start + i);
-        if from == start && emphasis::flanks(self.text, from, to) == (true, false) {
-            let (name, n) = if to - from == 1 { ("italic", 1) } else { ("bold", 2) };
-            self.warn(format!("unclosed {name} '{}', taken as text", (mark as char).to_string().repeat(n)));
+        // (only the first of a row is looked at: the others would each go
+        // through all of it again)
+        if start == 0 || self.input[start - 1] != mark {
+            let to = self.input[start..].iter().position(|c| *c != mark).map_or(self.input_len, |i| start + i);
+            if emphasis::flanks(self.text, start, to) == (true, false) {
+                let (name, n) = if to - start == 1 { ("italic", 1) } else { ("bold", 2) };
+                self.warn(format!("unclosed {name} '{}', taken as text", (mark as char).to_string().repeat(n)));
+            }
         }
         self.advance();
         lit(&(mark as char).to_string())
@@ -417,7 +443,7 @@ impl Parser<'_> {
         if self.at_end() {
             return result;
         }
-        if self.heading_at(self.current_position + 2) {
+        if self.next_at(self.current_position + 2) == include::Next::Heading {
             // this heading is followed by another heading, so we slurp away the newline
             // so that there is not too much vertical white space in between them
             self.consume(b'\n');
@@ -646,7 +672,12 @@ impl Parser<'_> {
         self.consume(b'/');
         if self.peek(0, b'/') {
             self.consume(b'/');
-            Tree::PassThrough(self.parse_string_until(b"\n"))
+            let line = self.parse_string_until(b"\n");
+            if self.includes && include::command(&line).is_some() {
+                self.misplaced_include(&line);
+                return empty();
+            }
+            Tree::PassThrough(line)
         } else {
             lit("/")
         }
@@ -1094,7 +1125,7 @@ impl Parser<'_> {
                 b'\n' => {
                     // if the blank line is followed by a heading do not insert a paragraph
                     if self.peek(1, b'\n') {
-                        if self.heading_at(self.current_position + 2) {
+                        if self.next_at(self.current_position + 2) == include::Next::Heading {
                             // a heading follows
                             self.consume(b'\n');
                             self.consume(b'\n');
@@ -1106,8 +1137,11 @@ impl Parser<'_> {
                             Tree::LineBreak().cat(Tree::Paragraph())
                         }
                     } else {
+                        // a file is a paragraph of its own, blank line or not
+                        let at = self.current_position + 1;
+                        let begins = self.include_at(at) && !self.peek_back(1, b'\n') && self.next_at(at) == include::Next::Text;
                         self.consume(b'\n');
-                        Tree::LineBreak()
+                        if begins { Tree::LineBreak().cat(Tree::Paragraph()) } else { Tree::LineBreak() }
                     }
                 }
                 b'>' => self.parse_right_sidenote(),
@@ -1124,6 +1158,12 @@ impl Parser<'_> {
             } else {
                 expr
             };
+            if std::mem::take(&mut self.parts) {
+                for p in expr.into_cat_parts() {
+                    expression = if matches!(expression, Tree::Empty()) { p } else { expression.cat(p) };
+                }
+                continue;
+            }
             expression = match expression {
                 Tree::Empty() => expr,
                 _ => expression.cat(expr),
@@ -1301,7 +1341,7 @@ mod tests {
     #[test]
     fn diagnostics_have_line_and_column() {
         let d = diags("eins\nzwei _drei\n\nvier");
-        assert_eq!(d, vec![Diagnostic { line: 2, col: 6, message: "unclosed italic '_', taken as text".into() }]);
+        assert_eq!(d, vec![Diagnostic { line: 2, col: 6, message: "unclosed italic '_', taken as text".into(), file: None }]);
         let d = diags("äöü [x");
         assert_eq!((d[0].line, d[0].col), (1, 5));
     }

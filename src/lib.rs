@@ -5,7 +5,7 @@
 use config::Config;
 use core::fmt::Debug;
 use opts::ParserResult;
-use parser::Parser;
+use parser::{Parsed, Parser};
 use process::chain::Chain;
 use std::env;
 use std::fs::{self, File};
@@ -203,13 +203,20 @@ pub fn transform<P: Process>(r: &mut Box<dyn Render + '_>, p: &mut P, config: &C
 /// its markup is reported on stderr
 pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     m_trc!("parsing...");
-    let (mut tree, mut diagnostics) = Parser::parse_with_diagnostics(input);
-    diagnostics.extend(lint::check_tree(&tree, input));
-    diagnostics.extend(lint::check_citations(&mut tree, input, &config.source_file, || config.citations.in_notes()));
-    diagnostics.sort_by_key(|d| (d.line, d.col));
+    let Parsed { mut tree, mut diagnostics, included } = if config.includes {
+        Parser::parse_file(input, &config.source_file)
+    } else {
+        let (tree, diagnostics) = Parser::parse_with_diagnostics(input);
+        Parsed { tree, diagnostics, included: Vec::new() }
+    };
+    let texts = lint::Texts { text: input, included: &included };
+    diagnostics.extend(lint::check_tree(&tree, texts));
+    diagnostics.extend(lint::check_citations(&mut tree, texts, &config.source_file, || config.citations.in_notes()));
+    lint::sort(&mut diagnostics, &included);
     // the parser goes on after a problem; tell the author where it was
     let name = if config.source_file.is_empty() { "<stdin>" } else { &config.source_file };
     for d in &diagnostics {
+        let name = d.file.as_deref().unwrap_or(name);
         eprintln!("{name}:{}:{}: warning: {}", d.line, d.col, d.message);
     }
     m_trc!("parsed: {:?}", tree);
@@ -251,7 +258,7 @@ mod tests {
         use crate::render::{html, markdown};
         let mut config = Config::default();
         config.skip_preamble = true;
-        for run in ["{".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000), "@x ".repeat(30_000), "http://a.b ".repeat(30_000), "[@x; ".repeat(30_000), "@x [".repeat(30_000), format!("[{}@x]", "@x;".repeat(30_000)), "[@x] ".repeat(30_000)] {
+        for run in ["{".repeat(100_000), format!("x {}", "*".repeat(100_000)), "_".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000), "@x ".repeat(30_000), "http://a.b ".repeat(30_000), "[@x; ".repeat(30_000), "@x [".repeat(30_000), format!("[{}@x]", "@x;".repeat(30_000)), "[@x] ".repeat(30_000)] {
             let _ = lint::lint(&run);
             let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
             transform(&mut r, &mut create_html_chain(&config, true), &config, &run);

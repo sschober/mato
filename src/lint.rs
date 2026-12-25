@@ -1,7 +1,7 @@
 //! checks on top of the parser's own diagnostics: things that parse fine
 //! but will not come out as the author meant
 
-use crate::parser::{Diagnostic, Parser};
+use crate::parser::{Diagnostic, Included, Parsed, Parser};
 use crate::process::{anchors, bibliography, figures, index, numbering, page_refs};
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
@@ -12,17 +12,23 @@ pub fn lint(text: &str) -> Vec<Diagnostic> {
     lint_file(text, "")
 }
 
-/// like `lint`, for the text of the file `path`: its bibliography is
-/// looked for from there
+/// like `lint`, for the text of the file `path`: its bibliography and the
+/// files it includes are looked for from there
 #[must_use]
 pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
-    let (mut tree, mut diags) = Parser::parse_with_diagnostics(text);
-    diags.extend(check_tree(&tree, text));
+    let Parsed { mut tree, diagnostics: mut diags, included } = if path.is_empty() {
+        let (tree, diagnostics) = Parser::parse_with_diagnostics(text);
+        Parsed { tree, diagnostics, included: Vec::new() }
+    } else {
+        Parser::parse_file(text, path)
+    };
+    let texts = Texts { text, included: &included };
+    diags.extend(check_tree(&tree, texts));
     if let Some(Err(l)) = crate::topdf::language(text) {
         let line = text.lines().position(|t| t.to_lowercase().starts_with("lang")).map_or(1, |n| n + 1);
-        diags.push(Diagnostic { line, col: 1, message: crate::topdf::unknown_language(&l) });
+        diags.push(Diagnostic { line, col: 1, message: crate::topdf::unknown_language(&l), file: None });
     }
-    diags.extend(check_citations(&mut tree, text, path, || {
+    diags.extend(check_citations(&mut tree, texts, path, || {
         // (the style sheet is read only if it matters)
         crate::locate(path, "style.css")
             .and_then(|p| crate::css::Sheet::file(&p).ok())
@@ -30,76 +36,118 @@ pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
             .is_some_and(|s| s.citations.in_notes())
     }));
     tree.dispose();
-    diags.sort_by_key(|d| (d.line, d.col));
+    sort(&mut diags, &included);
     diags
+}
+
+/// by position, those of the document first, then file by file
+pub(crate) fn sort(diags: &mut [Diagnostic], included: &[Included]) {
+    diags.sort_by_key(|d| (d.file.as_ref().map(|f| included.iter().position(|i| i.path == *f)), d.line, d.col));
+}
+
+/// the source of a document, for positions: its text, and those of the files
+/// it includes
+#[derive(Debug, Clone, Copy)]
+pub struct Texts<'a> {
+    pub text: &'a str,
+    pub included: &'a [Included],
+}
+
+impl<'a> From<&'a str> for Texts<'a> {
+    fn from(text: &'a str) -> Self {
+        Texts { text, included: &[] }
+    }
+}
+
+impl<'a> Texts<'a> {
+    fn all(self) -> impl Iterator<Item = (Option<&'a str>, &'a str)> {
+        std::iter::once((None, self.text)).chain(self.included.iter().map(|i| (Some(i.path.as_str()), i.text.as_str())))
+    }
+
+    /// a problem where `needle` is first (see `find`); if it is nowhere, at
+    /// the document's beginning
+    fn at(self, needle: &str, not_after: &str, message: String) -> Diagnostic {
+        self.find(needle, not_after).map_or_else(
+            || Diagnostic { line: 1, col: 1, message: message.clone(), file: None },
+            |(file, line, col)| Diagnostic { line, col, message: message.clone(), file: file.map(Into::into) },
+        )
+    }
+
+    fn find(self, needle: &str, not_after: &str) -> Option<(Option<&'a str>, usize, usize)> {
+        self.all().find_map(|(file, text)| find(text, needle, not_after).map(|(line, col)| (file, line, col)))
+    }
 }
 
 /// citations of works that are not in the bibliography, what is wrong with
 /// that, with a table of contents and an index; `in_notes`: do the works stand in
 /// notes?
 #[must_use]
-pub fn check_citations(tree: &mut Tree, text: &str, path: &str, in_notes: impl FnOnce() -> bool) -> Vec<Diagnostic> {
+pub fn check_citations(tree: &mut Tree, texts: Texts, path: &str, in_notes: impl FnOnce() -> bool) -> Vec<Diagnostic> {
     let mut found = bibliography::check(tree, path, in_notes);
     found.extend(page_refs::check(tree));
     found.extend(index::check(tree));
-    found
-        .into_iter()
-        .map(|(at, message)| {
-            let (line, col) = find(text, &at, "");
-            Diagnostic { line, col, message }
-        })
-        .collect()
+    found.into_iter().map(|(at, message)| texts.at(&at, "", message)).collect()
 }
 
-/// checks on a parsed tree; `text` is its source, for positions
+/// checks on a parsed tree; `texts` is its source, for positions
 #[must_use]
-pub fn check_tree(tree: &Tree, text: &str) -> Vec<Diagnostic> {
+pub fn check_tree(tree: &Tree, texts: Texts) -> Vec<Diagnostic> {
     let mut w = Walk::default();
     w.walk(tree, false);
     let mut diags = Vec::new();
     let mut anchors: BTreeSet<String> = anchors::names(&w.headings).into_iter().collect();
     for name in figures::names(tree) {
         if !anchors.insert(name.clone()) {
-            let (line, col) = [format!("/{name}/]"), format!("/{name}/|"), format!("/{name}/")].iter().map(|n| find(text, n, "")).find(|at| *at != (1, 1)).unwrap_or((1, 1));
-            diags.push(Diagnostic { line, col, message: format!("a second '{name}': links lead to the first") });
+            let needles = [format!("/{name}/]"), format!("/{name}/|"), format!("/{name}/")];
+            let needle = needles.iter().find(|n| texts.find(n, "").is_some()).unwrap_or(&needles[2]);
+            diags.push(texts.at(needle, "", format!("a second '{name}': links lead to the first")));
         }
     }
     for target in &w.refs {
         if anchors::resolve(target, |n| anchors.contains(n)).is_none() {
-            let (line, col) = find(text, &format!("(#{target})"), "");
-            diags.push(Diagnostic {
-                line,
-                col,
-                message: format!("link to unknown anchor '#{target}' (a heading's is its text in lower case with hyphens, or as in '# Title/{target}/'; a figure's stands at the end of its caption, '![Caption/{target}/](…)')"),
-            });
+            diags.push(texts.at(&format!("(#{target})"), "", format!("link to unknown anchor '#{target}' (a heading's is its text in lower case with hyphens, or as in '# Title/{target}/'; a figure's stands at the end of its caption, '![Caption/{target}/](…)')")));
         }
     }
     // diagrams Pikchr cannot draw: the position inside the block, counted
     // from the line of its opening fence
-    let fences: Vec<usize> = text
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| l.strip_prefix("```").is_some_and(|k| matches!(k.trim(), "pikchr" | "pic")))
-        .map(|(i, _)| i + 1)
-        .collect();
-    for (i, src) in w.diagrams.iter().enumerate() {
-        if let Err(e) = crate::diagram::svg(src) {
-            diags.push(Diagnostic {
-                line: fences.get(i).map_or(1, |f| f + e.line),
-                col: e.col,
-                message: format!("diagram: {}, shown as code", e.message),
-            });
+    if !w.diagrams.is_empty() {
+        let mut fences = texts.fences();
+        for src in &w.diagrams {
+            // (each file's are in the order of the text, but not those of all)
+            let at = fences.iter().position(|(.., below)| below.starts_with(src.trim_end())).map(|i| fences.remove(i));
+            if let Err(e) = crate::diagram::svg(src) {
+                let (file, line) = at.map_or((None, 1), |(file, line, _)| (file, line + e.line));
+                diags.push(Diagnostic { line, col: e.col, message: format!("diagram: {}, shown as code", e.message), file: file.map(Into::into) });
+            }
         }
     }
     for name in &w.stray_colors {
-        let (line, col) = find(text, &format!("\\{{{name}}}"), ">>(");
-        diags.push(Diagnostic {
-            line,
-            col,
-            message: format!("color '\\{{{name}}}' only works at the start of a chapter mark '>>(\\{{{name}}}X)' or a margin note '>(\\{{{name}}}…)'"),
-        });
+        diags.push(texts.at(
+            &format!("\\{{{name}}}"),
+            ">>(",
+            format!("color '\\{{{name}}}' only works at the start of a chapter mark '>>(\\{{{name}}}X)' or a margin note '>(\\{{{name}}}…)'"),
+        ));
     }
     diags
+}
+
+impl<'a> Texts<'a> {
+    /// where the diagrams begin: the file, the line, and what is below it
+    fn fences(self) -> Vec<(Option<&'a str>, usize, &'a str)> {
+        let mut found = Vec::new();
+        for (file, text) in self.all() {
+            let mut rest = text;
+            let mut n = 0;
+            while let Some((line, below)) = rest.split_once('\n') {
+                n += 1;
+                if line.strip_prefix("```").is_some_and(|k| matches!(k.trim(), "pikchr" | "pic")) {
+                    found.push((file, n, below));
+                }
+                rest = below;
+            }
+        }
+        found
+    }
 }
 
 #[derive(Default)]
@@ -158,16 +206,16 @@ impl Walk {
 
 /// 1-based line and column of the first `needle` in `text` not directly
 /// preceded by `not_after`
-fn find(text: &str, needle: &str, not_after: &str) -> (usize, usize) {
+fn find(text: &str, needle: &str, not_after: &str) -> Option<(usize, usize)> {
     let hit = text
         .match_indices(needle)
         .map(|(i, _)| i)
         .find(|&i| not_after.is_empty() || !text[..i].ends_with(not_after));
-    let Some(i) = hit else { return (1, 1) };
+    let i = hit?;
     let before = &text[..i];
     let line = before.matches('\n').count() + 1;
     let col = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-    (line, col)
+    Some((line, col))
 }
 
 #[cfg(test)]

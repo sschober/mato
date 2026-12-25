@@ -29,7 +29,7 @@ Each mistake is a line in the form that editors and **grep**(1) `-n` use:
 report.md:12:5: warning: ...
 ```
 
-The numbers are the line and the column.
+The numbers are the line and the column. Files that the document includes with `//include` are checked with it, and named.
 
 ## OPTIONS
 

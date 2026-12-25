@@ -1183,7 +1183,7 @@ impl<'a> Collector<'a> {
             _ => {
                 // the hyphenation already treats umlauts as letters
                 if name != ".hcode" {
-                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography), left out"));
+                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography, include), left out"));
                 }
                 // a command between two paragraphs is a blank line
                 if was_para_break {
@@ -5060,7 +5060,7 @@ mod tests {
             assert_eq!((page, y), (1, s.grid(line)), "{c}");
         }
         r.typeset(&doc(".ft B"));
-        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography), left out"]);
+        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography, include), left out"]);
     }
 
     #[test]

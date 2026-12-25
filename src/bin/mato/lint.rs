@@ -43,6 +43,7 @@ pub fn cli(argv: Vec<String>) {
         };
         let name = if file == "-" { "<stdin>" } else { file };
         for d in lint_file(&text, if file == "-" { "" } else { file }) {
+            let name = d.file.as_deref().unwrap_or(name);
             println!("{name}:{}:{}: warning: {}", d.line, d.col, d.message);
             if status == 0 {
                 status = 1;

@@ -378,10 +378,47 @@ These are all the commands:
 | `//figures`, `//tables` | lists of the numbered figures and tables |
 | `//index` | the index of marked terms, see [Index](#index) |
 | `//bibliography` | the list of works cited, see [Citations and bibliography](#citations-and-bibliography) |
+| `//include FILE` | puts another file in, see [Several files](#several-files) |
 
 Any other command is left out, with a warning. HTML leaves the first three out, and
 `mato fmt` keeps them. The names of versions before 0.3 (`.NEWPAGE`,
 `.SP`, `.ne` …) still work.
+
+### Several files
+
+A long text can be kept in several files, one for each chapter for example. The main one says where the others go:
+
+```markdown
+---
+title: On type
+bibliography: books.bib
+---
+
+//toc
+
+//include chapters/lines.md
+//include chapters/pages.md
+
+//bibliography
+```
+
+mato then sets `mato book.md` as if all of it stood in one file: headings, figures and notes are numbered
+through, and links lead from one chapter to another. So do `mato html`, `mato epub` and `mato lint`, which names the
+file a mistake is in. With `-w` the document is set again when any of the files is saved.
+
+- The path is meant from the file the line is in, and so are those of pictures and links in the included file. It
+  looks the same whether it is set alone or as a part.
+- A file is a paragraph or more of its own, with or without blank lines around the command. In a list, a quotation or a
+  line there can be none.
+- An included file can include others. One that would include itself, or that is not there, is left out with a warning.
+- A block of meta data at its beginning is left out: the title, the language and the bibliography are those of the main
+  file, and so is the style sheet.
+- The names of [notes](#inline-markup) and links that are defined elsewhere, `[^1]: …` and `[name]: …`, hold only in their own file, so
+  each chapter can have a `[^1]`. Commands made with `\newcommand` hold in the files that follow, too.
+- `mato fmt` leaves the line as it is and formats one file at a time.
+
+mato reads whatever text file is named there. If you set texts of people you do not know, run it where it can only see
+theirs.
 
 ### Columns
 

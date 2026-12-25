@@ -274,6 +274,11 @@ pub(super) fn split_title(s: &str) -> (&str, Option<&str>) {
 }
 
 impl Defs {
+    /// the commands for formulas that hold where another text ends hold here
+    pub(super) fn take_macros(&self, from: &Defs) {
+        self.macros.replace(from.macros.take());
+    }
+
     pub(super) fn scan(input: &str) -> Defs {
         let mut defs = Defs::default();
         if !input.contains("]:") {
@@ -581,6 +586,10 @@ impl<'a> Parser<'a> {
         self.input[self.current_position.min(self.input_len)..].starts_with(s.as_bytes())
     }
 
+    pub(super) fn go_past(&mut self, n: usize) {
+        self.go_to(self.current_position + n);
+    }
+
     fn go_to(&mut self, pos: usize) {
         while self.current_position < pos && !self.at_end() {
             self.advance();
@@ -612,6 +621,7 @@ impl<'a> Parser<'a> {
         let mut p = Parser::new(text);
         p.defs = self.defs.clone();
         p.depth = self.depth + 1;
+        p.includes = self.includes;
         p.part = part;
         p.in_note = self.in_note || part == Part::Note;
         let t = p.parse_complete_until(b"");
@@ -662,6 +672,11 @@ impl<'a> Parser<'a> {
         }
         match c {
             b'>' if is_quote(line) => return Some(self.parse_quotation()),
+            b'/' if self.depth == 1 && self.include_at(start) => {
+                let t = self.parse_include(&line[2..]);
+                self.parts = true;
+                return Some(t);
+            }
             b'~' if line.starts_with("~~~") => return Some(self.parse_tilde_fence()),
             b'[' => {
                 if let Some(d) = definition(self.slice(start, self.para_end())) {
@@ -741,7 +756,7 @@ impl<'a> Parser<'a> {
             // (an alert with nothing in it is a quotation, as on GitHub)
             Some((a, "")) if below.trim().is_empty() => {
                 let message = format!("nothing in the alert '[!{}]': every line of its text begins with '>', too", a.name().to_uppercase());
-                self.diagnostics.push(Diagnostic { line: line_no, col: 1, message });
+                self.diagnostics.push(Diagnostic { line: line_no, col: 1, message, file: None });
                 (None, lit(first.trim()))
             }
             Some((a, "")) => (Some(a), self.sub(below.trim_end_matches('\n'), Part::Blocks, line_no + 1, 0, 2)),

@@ -7,6 +7,9 @@ pub struct Config {
     pub source_file: String,
     /// should watch mode be activated?
     pub watch: bool,
+    /// `//include` puts another file in; else it stays as it is written, as
+    /// for `mato fmt`
+    pub includes: bool,
     /// write a graphviz dot representation to a file?
     pub dump_dot_file: bool,
     /// language
@@ -64,6 +67,7 @@ impl Config {
         Config {
             source_file: String::new(),
             watch: false,
+            includes: false,
             dump_dot_file: false,
             lang: String::new(),
             german_quotes: false,

@@ -60,8 +60,8 @@ the hyphenation patterns.
   the name of the PDF.
 
 - `-w`, `--watch`\
-  sets the document again whenever it, its style sheet or its bibliography is saved, until it is
-  interrupted.
+  sets the document again whenever it, a file it includes, its style sheet or its bibliography is saved,
+  until it is interrupted.
 
 - `-s`, `--style` _STYLE_\
   a built-in page style, such as `modern`, or a style sheet. It takes the place of `style.css`.
