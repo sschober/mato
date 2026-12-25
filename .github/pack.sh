@@ -8,7 +8,12 @@ cd "$(dirname "$0")/.."
 # (mac.sh uses this for older versions, too: up to 0.22.0 there is no profile for it)
 profile=release
 if grep -q '^\[profile.dist\]' Cargo.toml; then profile=dist; fi
-cargo build --profile "$profile" --locked --bin mato --target "$target"
+# without the paths of this computer in the program, where Rust can do that. (Not in
+# Cargo.toml: before 1.101 Cargo does not read the file at all then.)
+minor=$(cargo --version | cut -d. -f2)
+trim=
+if [ "$minor" -ge 101 ]; then trim="profile.$profile.trim-paths='object'"; fi
+cargo build ${trim:+--config "$trim"} --profile "$profile" --locked --bin mato --target "$target"
 name=mato-$target
 mkdir "$dir/$name"
 cp "${CARGO_TARGET_DIR:-target}/$target/$profile/mato" LICENSE README.md CHANGELOG.md "$dir/$name"

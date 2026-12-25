@@ -8,6 +8,7 @@ lists the changes that matter to users.
 
 - The programs to download are a fifth smaller, and quicker with long documents: they are optimized as a whole. To build one like
   that yourself: `cargo build --profile dist`, which takes some minutes.
+- They no longer contain the paths of the computer they were built on.
 
 ## 0.22.0
 
