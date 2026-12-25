@@ -4,7 +4,9 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
-## Unreleased
+## 0.20.1
+
+The first version to download since 0.17.0; what 0.18.0 to 0.20.0 brought is in the [changelog](https://github.com/sschober/mato/blob/main/CHANGELOG.md).
 
 - PDFs are accessible: they say what is a heading, a paragraph, a list, a table with its heads, a picture with its
   description, a note or a link, in the order of reading, and in which language the text is. Screen readers use that, and so do
