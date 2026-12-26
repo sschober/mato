@@ -1,7 +1,8 @@
 #!/bin/bash
 # Sets the showcase snippets, the tutorial and the start page's examples and
 # builds the documentation pages from them. The result stands on its own: it
-# can be served from any directory.
+# can be served from any directory. With MATO_DOCS_GERMAN=1 the pages are there in
+# German, too, under de/ (as on laty, not on GitHub Pages).
 #
 #   docs/site/build.sh [OUTDIR]      default: docs/site/out
 #   docs/site/build.sh --pictures    what the repository itself shows on
@@ -47,10 +48,12 @@ for d in showcase tutorial; do
     (cd "$work/$d" && printf '%s\n' [0-9t]*.md | sed 's/\.md$//' | xargs -P 4 -I{} bash -ec 'render "$1"' _ {})
 done
 
-mkdir -p "$work/de"
-cp -r "$docs/tutorial" "$work/de"
-cp "$docs/de/tutorial/tutorial.md" "$work/de/tutorial"
-(cd "$work/de/tutorial" && lang=de render tutorial)
+if [ -n "${MATO_DOCS_GERMAN:-}" ]; then
+    mkdir -p "$work/de"
+    cp -r "$docs/tutorial" "$work/de"
+    cp "$docs/de/tutorial/tutorial.md" "$work/de/tutorial"
+    (cd "$work/de/tutorial" && lang=de render tutorial)
+fi
 
 # the start page: one text in every style, and three close-ups
 cp -r "$docs/site/hero" "$work"
@@ -73,8 +76,10 @@ export -f hero detail
 (cd "$work/hero"
  { for s in classic book modern letter; do echo "hero $s"; done
    for d in figures paragraph margin; do echo "detail $d"; done; } | sort | xargs -P 4 -I{} bash -ec '{}')
-cp -r "$docs/de/site/hero" "$work/de"
-(cd "$work/de/hero" && export lang=de && printf 'hero %s\n' classic book modern letter | xargs -P 4 -I{} bash -ec '{}')
+if [ -n "${MATO_DOCS_GERMAN:-}" ]; then
+    cp -r "$docs/de/site/hero" "$work/de"
+    (cd "$work/de/hero" && export lang=de && printf 'hero %s\n' classic book modern letter | xargs -P 4 -I{} bash -ec '{}')
+fi
 
 if [ "${1:-}" = --pictures ]; then
     python3 "$docs/site/build.py" "$work" "$out"

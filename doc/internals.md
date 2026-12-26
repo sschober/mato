@@ -160,7 +160,8 @@ what makes it panic.
 `docs/site/build.sh` sets the showcase and the tutorial and builds web pages that
 show source, HTML and PDF side by side.
 
-The pages are in German, too, under `de/`: the texts are in `docs/de/`, file by file as in `docs/`, and the
+With `MATO_DOCS_GERMAN=1`, as `docs/site/deploy.sh` has it, the pages are in German, too, under `de/`, with a
+switch between the languages. GitHub Pages has only the English ones. The German texts are in `docs/de/`, file by file as in `docs/`, and the
 short ones in `docs/de/site/strings.json`, by their English wording. Both languages have the same headings in
 the same order, and so the same anchors. After a change to the English text the build names the German
 sections that are behind; when they are translated, `docs/site/build.py --translated` notes that.

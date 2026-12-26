@@ -150,4 +150,4 @@ mato styles show modern > style.css
 [**mato-man**(1)](mato-man.md), [**mato-styles**(1)](mato-styles.md)
 
 Die Auszeichnung und was ein Stilblatt sagen kann, sind beschrieben unter
-<https://sschober.github.io/mato/de/>.
+<https://sschober.github.io/mato/>.

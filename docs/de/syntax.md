@@ -371,7 +371,7 @@ lässt ihm nur so viele, wie 300 je Zoll brauchen, und das PDF wird viel kleiner
 den Bildschirm. Ein [Stilblatt](style.md) kann dasselbe sagen. Die Bilddatei selbst bleibt, wie sie ist.
 
 Die Unterschrift ist auch das, was ein Vorleseprogramm anstelle des Bildes sagt. Ein Bild ohne sie wird übergangen, siehe
-[Barrierefreiheit](https://sschober.github.io/mato/de/accessibility.html).
+[Barrierefreiheit](accessibility.html).
 
 Der Pfad kann anderswo unter einem Namen stehen, wie die Adresse eines Links. Ein Titel erscheint auf Webseiten, wenn der Zeiger über dem
 Bild steht.
