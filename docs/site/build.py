@@ -104,7 +104,7 @@ def page(title, current, body, cls=""):
 
 
 FOOT = """<footer class="end">
-<p>{version}. MIT licence. The tutorial and every page shown here are set by mato itself.</p>
+<p>{version}, a private hobby project. MIT licence. The tutorial and every page shown here are set by mato itself.</p>
 </footer>
 """
 

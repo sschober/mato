@@ -140,6 +140,11 @@ How it works inside is in [doc/internals.md](doc/internals.md), what changed in
 the [changelog](CHANGELOG.md). Issues and pull requests are welcome;
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests.
 
+## A hobby
+
+mato is my private hobby project. I write it in my spare time, and this GitHub
+account is a private one, too.
+
 ## Licence
 
 [MIT](LICENSE). The [hyphenation patterns](data/hyphen/README.md) have permissive
