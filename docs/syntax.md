@@ -164,7 +164,7 @@ as on GitHub:
 ```
 
 It gets a title and a bar in a color of its own. In a German document the titles are Hinweis, Tipp, Wichtig, Warnung and
-Vorsicht. The name may be in capitals or not, and the text may begin behind it, `> [!WARNING] Do not open …`; GitHub shows an
+Vorsicht, in a French one Note, Astuce, Important, Avertissement and Attention. The name may be in capitals or not, and the text may begin behind it, `> [!WARNING] Do not open …`; GitHub shows an
 alert only if the name stands alone on its line. With another name, or without text, it stays a quotation. If the `>` is
 missing, mato says so. The [style sheet](style.md#colors-of-alerts) can change the colors.
 
@@ -312,8 +312,13 @@ The block is a `---` line, then `key: value` lines, then a closing
 `title` the title of the HTML page. Some styles set them on a title page. In an e-book
 (`mato epub`), `cover: picture.jpg` names the picture for its cover. Other keys are left alone.
 
-`lang` is the language, `en` or `de` (`de-AT` is German, too). It decides on hyphenation, quotation marks and the words mato adds,
+`lang` is the language, `en`, `de` or `fr` (`de-AT` is German, too). It decides on hyphenation, quotation marks and the words mato adds,
 and goes before the `--lang` of the style sheet, but not before `--lang` on the command line.
+
+A French text (`lang: fr`) also gets French spaces, in the PDF, on web pages and in e-books, whether they are typed or not:
+a narrow one before `;`, `!` and `?`, a wide one before `:` and inside « », and none of them ends a line. `"Oui!"` becomes
+« Oui ! », and a quotation within another “oui”. “M. Dupont”, “3 mai” and “10 000” stay on one line. Code, formulas, addresses and
+times such as 10:30 are left alone.
 
 ### Images
 
@@ -539,7 +544,7 @@ h1    { break-before: page; }
 | `chapters` | “Chapter 1” on a line above | 1.1 | 1.1.1 | Figure 1.1, again from 1 in each chapter |
 | `sections` | 1 | 1.1 | 1.1.1 | Figure 1 |
 
-`--lang: de` says “Kapitel 1”. The numbers also stand in the table of contents,
+`--lang: de` says “Kapitel 1”, `--lang: fr` “Chapitre 1”. The numbers also stand in the table of contents,
 where the chapters are bold, and in the PDF's bookmarks. If a document has no
 `#`, its `##` count as the highest level.
 
@@ -578,7 +583,7 @@ A table gets its caption from the paragraph right below it when that starts with
 a colon and a space. The caption is set above the table, and with a name it has a
 number: “Table 1: Price of a sheet”. The same paragraph below a `pikchr` diagram
 is the diagram's caption; diagrams and pictures are counted together, tables by
-themselves. In a German text the words are “Abbildung” and “Tabelle”.
+themselves. In a German text the words are “Abbildung” and “Tabelle”, in a French one “Figure” and “Tableau”.
 
 A table or a diagram can go where a [picture](#images) can, except beside the text, with the word at the end of its
 caption, `: Price of a sheet/prices/|top`: `here`, `top`, `bottom` or `page`. Without a caption it is `: |top`.
@@ -768,7 +773,7 @@ and year become 1984a and 1984b.
 citation links. It has no heading of its own. `//bibliography all` lists
 everything in the file. The list goes by the alphabet, or by the order in the text
 when the [style sheet](style.md) says `--citations: numbers`. With `--lang de` it
-speaks German (“S.”, “Hrsg.”, “u. a.”).
+speaks German (“S.”, “Hrsg.”, “u. a.”), with `--lang fr` French (“et”, “éd.”, “consulté le”).
 
 #### Sources in notes
 

@@ -113,7 +113,7 @@ mato keeps fonts and hyphenation patterns in its own data directory:
 
 - `fonts/`: for each face `X.font` (metrics, characters, ligatures, kerning, in a
   binary form that is read in one go) and `X.otf` (the font to embed)
-- `hyphen/`: `hyphen.en`, `hyphen.den`, ...
+- `hyphen/`: `hyphen.en`, `hyphen.den`, `hyphen.fr` ... ([`src/lang.rs`](../src/lang.rs) says what else a language needs)
 
 `mato fonts install` fills it, without root and without other programs than
 `curl` and `unzip` for downloads. The fonts it makes are a table in

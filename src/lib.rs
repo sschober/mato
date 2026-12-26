@@ -15,7 +15,7 @@ use std::process::Command;
 use std::time::Instant;
 use syntax::Tree;
 
-use crate::process::{anchors, bibliography, canonicalize, chain, code_block, figures, image_converter, index, numbering, page_refs};
+use crate::process::{anchors, bibliography, canonicalize, chain, code_block, figures, french, image_converter, index, numbering, page_refs};
 
 pub mod bibtex;
 pub mod bincache;
@@ -29,6 +29,7 @@ pub mod fallback;
 pub mod font;
 pub mod fontinstall;
 pub mod highlight;
+pub mod lang;
 pub mod lint;
 pub mod log;
 pub mod math;
@@ -85,7 +86,7 @@ pub fn read_input(source_file: &str) -> String {
 
 /// constructs what is considered by us to be a default chain:
 ///
-/// `code_block -> numbering -> index -> anchors -> figures -> page_refs -> bibliography -> canonicalize -> image_converter`
+/// `code_block -> numbering -> index -> anchors -> figures -> page_refs -> bibliography -> french -> canonicalize -> image_converter`
 ///
 /// and returns it
 pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_> {
@@ -96,6 +97,7 @@ pub fn create_default_chain(config: &Config, replace_numerals: bool) -> Chain<'_
         .append(figures::new(config))
         .append(page_refs::new(false))
         .append(bibliography::new(config, replace_numerals))
+        .append(french::new(config))
         .append(canonicalize::new(replace_numerals))
         .append(image_converter::new(config));
     m_trc!("done");
@@ -114,6 +116,7 @@ pub fn create_html_chain(config: &Config, replace_numerals: bool) -> Chain<'stat
         .append(figures::new(config))
         .append(page_refs::new(true))
         .append(bibliography::new(config, replace_numerals))
+        .append(french::new(config))
         .append(canonicalize::new(replace_numerals))
 }
 
@@ -261,10 +264,13 @@ mod tests {
         use crate::render::{html, markdown};
         let mut config = Config::default();
         config.skip_preamble = true;
+        let french = Config { lang: "fr".into(), quotes: lang::Lang::Fr, ..config.clone() };
         for run in ["{".repeat(100_000), format!("x {}", "*".repeat(100_000)), "_".repeat(100_000), "\n".repeat(100_000), "> ".repeat(50_000), "^(".repeat(50_000), "_x_ ".repeat(30_000), "@x ".repeat(30_000), "http://a.b ".repeat(30_000), "[@x; ".repeat(30_000), "@x [".repeat(30_000), format!("[{}@x]", "@x;".repeat(30_000)), "[@x] ".repeat(30_000)] {
             let _ = lint::lint(&run);
             let mut r: Box<dyn Render + '_> = Box::new(html::new(&config));
             transform(&mut r, &mut create_html_chain(&config, true), &config, &run);
+            let mut r: Box<dyn Render + '_> = Box::new(html::new(&french));
+            transform(&mut r, &mut create_html_chain(&french, true), &french, &run);
             let mut r: Box<dyn Render + '_> = Box::new(markdown::Renderer::new());
             transform(&mut r, &mut process::identity::Identity {}, &config, &run);
             // the typesetter needs the installed fonts
@@ -275,6 +281,28 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_french_page() {
+        let config = Config { lang: "fr".into(), quotes: lang::Lang::Fr, skip_preamble: true, ..Config::default() };
+        let page = |text: &str| {
+            let mut r: Box<dyn Render + '_> = Box::new(crate::render::html::new(&config));
+            let html = transform(&mut r, &mut create_html_chain(&config, false), &config, text);
+            let body = html[html.find("<article>").unwrap()..].replace('\u{a0}', "~").replace('\u{202f}', "'");
+            body[..body.find("</article>").unwrap()].to_string()
+        };
+        for (text, want) in [
+            ("\"Oui!\" *Non* ! **Quoi**?", "«~Oui'!~» <em>Non</em>'! <strong>Quoi</strong>'?"),
+            ("Il dit: \"c'est *vrai*\".", "Il dit~: «~c'est <em>vrai</em>~»."),
+            ("`a ? b : c;` et http://a.b/c?d", "<code>a ? b : c;</code> et <a href=\"http://a.b/c?d\">http://a.b/c?d</a>"),
+            ("Mot[^1] !\n\n[^1]: Une note!", "Une note'!"),
+            ("> [!TIP]\n> Oui!", "Astuce</p><p>Oui'!"),
+            ("| a ! |\n|---|\n| b: |\n\n: Prix: tous/prix/", "Tableau~1~: Prix~: tous"),
+        ] {
+            assert!(page(text).contains(want), "{want}\n{}", page(text));
+        }
+    }
+
     use crate::opts;
 
     // --- establish_log_level ---

@@ -9,6 +9,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use crate::lang::Lang;
 use crate::config::Config;
 use crate::css::{self, Sheet};
 use crate::render::html;
@@ -115,10 +116,11 @@ impl Job {
         config.includes = true;
         let setup = self.setup()?;
         result.warnings = setup.warnings;
-        let lang = if setup.lang.starts_with("de") { "de".to_string() } else { setup.lang.clone() };
+        let lang = Lang::of(&setup.lang).map_or_else(|| setup.lang.clone(), |l| l.code().to_string());
         config.lang = setup.lang;
         config.citations = setup.citations;
         config.numbering = setup.numbering;
+        config.quotes = setup.style.quotes;
         let mut style = setup.style;
         style.image_dpi = self.image_dpi.unwrap_or(style.image_dpi);
         config.page = Some(crate::config::PageRef(std::rc::Rc::new(style.clone())));
@@ -197,7 +199,7 @@ impl Job {
         }
         tree.dispose();
         let setup = self.setup()?;
-        about.lang = if setup.lang == "den" { "de".into() } else { setup.lang };
+        about.lang = Lang::of(&setup.lang).map_or(setup.lang, |l| l.code().to_string());
         for s in &self.styles {
             about.css.push_str(&css::inline_imports(&Sheet::named(s)?)?);
         }
@@ -216,7 +218,7 @@ impl Job {
             config.includes = true;
             let setup = self.setup()?;
             config.lang = setup.lang;
-            config.german_quotes = setup.style.german_quotes;
+            config.quotes = setup.style.quotes;
             config.citations = setup.citations;
             config.numbering = setup.numbering;
             config.code_colors = setup.code_colors;
@@ -240,7 +242,7 @@ impl Job {
 }
 
 /// the language in the meta data at a text's beginning, `lang: de` (or
-/// `de-AT`): `en` or `de`; Err: one that mato does not know
+/// `de-AT`), as its `Lang::code`; Err: one that mato does not know
 #[must_use]
 pub fn language(text: &str) -> Option<Result<&'static str, String>> {
     let head = text.strip_prefix("---")?;
@@ -249,17 +251,13 @@ pub fn language(text: &str) -> Option<Result<&'static str, String>> {
     let value = typeset::meta_data(&tree).into_iter().find(|(k, _)| k == "lang").map(|(_, v)| v.trim().trim_matches(['"', '\'']).trim().to_string());
     tree.dispose();
     let value = value.filter(|v| !v.is_empty())?;
-    Some(match value.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase().as_str() {
-        "en" => Ok("en"),
-        "de" => Ok("de"),
-        _ => Err(value),
-    })
+    Some(Lang::of(&value).map(Lang::code).ok_or(value))
 }
 
 /// what mato says to it
 #[must_use]
 pub fn unknown_language(l: &str) -> String {
-    format!("lang: en or de, not '{l}'")
+    format!("lang: {}, not '{l}'", crate::lang::NAMES)
 }
 
 /// the characters one font does not have in one warning, not in one each:
@@ -324,7 +322,8 @@ mod tests {
             ("---\nlang: de\n---\nx", Some(Ok("de"))),
             ("---\ntitle: a\nLang: \"de-AT\"\n---\n", Some(Ok("de"))),
             ("---\nlang: en_GB\n---", Some(Ok("en"))),
-            ("---\nlang: fr\n---\n", Some(Err("fr".to_string()))),
+            ("---\nlang: fr-CA\n---\n", Some(Ok("fr"))),
+            ("---\nlang: xx\n---\n", Some(Err("xx".to_string()))),
             ("---\nlang:\n---\n", None),
             ("---\ntitle: a\n---\nlang: de\n", None),
             ("x\n\n---\nlang: de\n---\n", None),
@@ -361,10 +360,12 @@ mod tests {
             Job { input: md.to_string_lossy().into_owned(), no_style: true, lang: lang.map(Into::into), ..Job::default() }.setup().unwrap()
         };
         let german = "---\nlang: de\n---\n";
-        assert!(job(german, None).style.german_quotes);
+        assert!(job(german, None).style.quotes == Lang::De);
         assert_eq!(job(german, Some("en")).lang, "en");
         let french = job("---\nlang: fr\n---\n", None);
-        assert_eq!((french.lang.as_str(), french.warnings), ("en", vec![unknown_language("fr")]));
+        assert_eq!((french.lang.as_str(), french.style.quotes, french.warnings), ("fr", Lang::Fr, vec![]));
+        let other = job("---\nlang: xx\n---\n", None);
+        assert_eq!((other.lang.as_str(), other.warnings), ("en", vec![unknown_language("xx")]));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

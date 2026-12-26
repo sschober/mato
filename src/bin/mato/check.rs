@@ -16,7 +16,7 @@ usage: mato check
   patterns are there, and whether each installed font can be read";
 
 const REQUIRED_HYPHEN: &[&str] = &["hyphen.en", "hyphen.den"];
-const OPTIONAL_HYPHEN: &[&str] = &["hyphenex.en"];
+const OPTIONAL_HYPHEN: &[&str] = &["hyphenex.en", "hyphen.fr"];
 
 /// the program with its arguments (`argv[0]` is its name)
 pub fn cli(argv: Vec<String>) {

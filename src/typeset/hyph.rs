@@ -7,6 +7,9 @@ use std::time::SystemTime;
 
 use crate::font::FnvMap;
 
+/// its patterns are in the program, too
+const FRENCH: &str = "hyphen.fr";
+
 pub struct Hyphenator {
     /// a pattern's letters to its values: `values[start..start + len]`
     patterns: FnvMap<String, (u32, u8)>,
@@ -15,6 +18,8 @@ pub struct Hyphenator {
     /// minimum characters before the first / after the last break
     pub left_min: usize,
     pub right_min: usize,
+    /// a word can have apostrophes in it, as the patterns do (l'homme)
+    pub elides: bool,
 }
 
 
@@ -41,12 +46,23 @@ impl Hyphenator {
     /// the patterns from their file, or from the binary cache of it when
     /// that is current (`crate::bincache`)
     pub fn load(file: &str) -> Result<Hyphenator, String> {
+        let mut h = Hyphenator::read(file)?;
+        h.elides = file == FRENCH;
+        Ok(h)
+    }
+
+    fn read(file: &str) -> Result<Hyphenator, String> {
         let Some(p) = crate::data::hyphen_dirs().into_iter().map(|d| d.join(file)).find(|p| p.is_file()) else {
+            // (newer than the data directory of many)
+            if file == FRENCH {
+                return Ok(Hyphenator::parse(include_str!("../../data/hyphen/hyphen.fr")));
+            }
             return Err(format!("hyphenation file '{file}' not found; {}", crate::data::missing_hint()));
         };
         let read = || {
-            // the pattern files are latin-1
-            let text: String = fs::read(&p).ok()?.iter().map(|&b| b as char).collect();
+            // the older pattern files are latin-1
+            let bytes = fs::read(&p).ok()?;
+            let text = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|&b| b as char).collect());
             Some(Hyphenator::parse(&text))
         };
         crate::bincache::cached(&p, "hyph", read, Hyphenator::encode, Hyphenator::decode)
@@ -84,7 +100,7 @@ impl Hyphenator {
             }
             patterns.insert(k, (start, len));
         }
-        Some(Hyphenator { patterns, values, max_len, left_min, right_min })
+        Some(Hyphenator { patterns, values, max_len, left_min, right_min, elides: false })
     }
 
     pub fn parse(text: &str) -> Hyphenator {
@@ -95,6 +111,7 @@ impl Hyphenator {
             max_len: 0,
             left_min: 2,
             right_min: 2,
+            elides: false,
         };
         let mut in_patterns = false;
         for line in text.lines() {
@@ -185,6 +202,18 @@ impl Hyphenator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn french_words_and_their_apostrophes() {
+        let h = Hyphenator::parse(include_str!("../../data/hyphen/hyphen.fr"));
+        let show = |w: &str| {
+            let points = h.hyphenate(w);
+            w.chars().enumerate().flat_map(|(i, c)| points.contains(&i).then_some('-').into_iter().chain([c])).collect::<String>()
+        };
+        for want in ["ty-po-gra-phie", "im-pri-me-rie", "construc-tion", "cœur", "ma-nœuvre", "chan-teur", "l'homme", "au-jour-d'hui"] {
+            assert_eq!(show(&want.replace('-', "")), want);
+        }
+    }
 
     #[test]
     fn liang_basics() {

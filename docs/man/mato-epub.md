@@ -6,7 +6,7 @@ mato-epub - writes a Markdown document as an e-book
 
 ## SYNOPSIS
 
-`mato epub` _FILE.md_ [`-o` _OUT.epub_] [`--style` _FILE.css_]... [`--lang` `en`|`de`]
+`mato epub` _FILE.md_ [`-o` _OUT.epub_] [`--style` _FILE.css_]... [`--lang` `en`|`de`|`fr`]
 
 ## DESCRIPTION
 
@@ -39,7 +39,7 @@ The block at the start of the document can say what the book is called:
 - `-s`, `--style` _FILE.css_\
   a style sheet for the book, in addition to mato's own. It can be given more than once.
 
-- `-l`, `--lang` `en`|`de`\
+- `-l`, `--lang` `en`|`de`|`fr`\
   the language, for quotation marks, hyphenation and reading aloud.
 
 ## EXIT STATUS

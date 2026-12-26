@@ -7,6 +7,7 @@
 //! no CSL, no journal's own rules.
 use super::canonicalize::replace_old_style_figures;
 use crate::bibtex::{self, Entry, Name, Names};
+use crate::lang::Lang;
 use crate::config::{Citations, Config};
 use crate::syntax::{lit, Reference, Tree};
 use crate::{m_trc, parent_dir, Process};
@@ -198,7 +199,7 @@ pub fn check(tree: &mut Tree, source_file: &str, in_notes: impl FnOnce() -> bool
 pub struct Bibliography {
     source_file: String,
     how: Citations,
-    german: bool,
+    lang: Lang,
     old_style: bool,
 }
 
@@ -207,7 +208,7 @@ pub fn new(config: &Config, old_style: bool) -> Box<dyn Process> {
     Box::new(Bibliography {
         source_file: config.source_file.clone(),
         how: config.citations,
-        german: matches!(config.lang.as_str(), "den" | "de" | "det"),
+        lang: Lang::of(&config.lang).unwrap_or_default(),
         old_style,
     })
 }
@@ -220,7 +221,7 @@ impl Process for Bibliography {
             return exp;
         }
         let lib = library(&found, &self.source_file).map(|l| l.entries).unwrap_or_default();
-        let words = Words { german: self.german, old_style: self.old_style };
+        let words = Words { lang: self.lang, old_style: self.old_style };
         let list = List::new(&lib, &found, self.how == Citations::Numbers, words);
         if self.how.in_notes() {
             let mut notes = Notes { list: &list, margin: self.how == Citations::MarginNotes, seen: HashSet::new() };
@@ -562,25 +563,25 @@ pub fn sorting(s: &str) -> String {
 /// what depends on the language
 #[derive(Debug, Clone, Copy)]
 struct Words {
-    german: bool,
+    lang: Lang,
     old_style: bool,
 }
 
 impl Words {
-    fn pick(self, english: &'static str, german: &'static str) -> &'static str {
-        if self.german { german } else { english }
+    fn pick(self, english: &'static str, german: &'static str, french: &'static str) -> &'static str {
+        self.lang.pick(english, german, french)
     }
 
     fn and(self) -> &'static str {
-        self.pick(" and ", " und ")
+        self.pick(" and ", " und ", " et ")
     }
 
     fn others(self) -> &'static str {
-        self.pick(" et\u{a0}al.", " u.\u{a0}a.")
+        self.pick(" et\u{a0}al.", " u.\u{a0}a.", " et\u{a0}al.")
     }
 
     fn no_year(self) -> &'static str {
-        self.pick("n.d.", "o.\u{a0}J.")
+        self.pick("n.d.", "o.\u{a0}J.", "s.\u{a0}d.")
     }
 
     /// a text as a tree: a backslash is one, figures are the text's
@@ -611,7 +612,7 @@ impl Words {
         let s = range(s);
         if figures(&s) {
             let one = s.chars().all(|c| c.is_ascii_digit());
-            return format!("{}\u{a0}{s}", self.pick(if one { "p." } else { "pp." }, "S."));
+            return format!("{}\u{a0}{s}", self.pick(if one { "p." } else { "pp." }, "S.", "p."));
         }
         for p in ["pp. ", "p. ", "S. "] {
             if let Some(rest) = s.strip_prefix(p) {
@@ -641,12 +642,20 @@ impl Words {
     }
 
     fn editors(self, n: &Names) -> &'static str {
-        self.pick(if n.names.len() == 1 && !n.others { " (ed.)" } else { " (eds.)" }, " (Hrsg.)")
+        self.pick(if n.names.len() == 1 && !n.others { " (ed.)" } else { " (eds.)" }, " (Hrsg.)", " (éd.)")
     }
 
     fn edition(self, e: &str) -> String {
         let n = e.trim_end_matches('.');
-        if self.german {
+        if self.lang == Lang::Fr {
+            return match n.parse::<u32>() {
+                Ok(1) => "1re\u{a0}éd.".into(),
+                Ok(i) => format!("{i}e\u{a0}éd."),
+                Err(_) if n.to_lowercase().split(' ').any(|w| w == "éd" || w == "édition") => e.into(),
+                Err(_) => format!("{n} éd."),
+            };
+        }
+        if self.lang == Lang::De {
             return if n.chars().all(|c| c.is_ascii_digit()) {
                 format!("{n}.\u{a0}Aufl.")
             } else if n.contains("Auf") {
@@ -671,11 +680,12 @@ impl Words {
         }
     }
 
-    /// 2026-12-22 as it is, or 22.12.2026
+    /// 2026-12-22 as it is, 22.12.2026, or 22/12/2026
     fn date(self, d: &str) -> String {
         let p: Vec<&str> = d.split('-').collect();
         match p[..] {
-            [y, m, d] if self.german && y.len() == 4 => format!("{}.{}.{y}", d.trim_start_matches('0'), m.trim_start_matches('0')),
+            [y, m, d] if self.lang == Lang::De && y.len() == 4 => format!("{}.{}.{y}", d.trim_start_matches('0'), m.trim_start_matches('0')),
+            [y, m, d] if self.lang == Lang::Fr && y.len() == 4 => format!("{d}/{m}/{y}"),
             _ => d.into(),
         }
     }
@@ -770,18 +780,18 @@ impl Out {
             self.stop();
         } else {
             if let Some(book) = &inside {
-                self.text("In: ");
+                self.text(words.pick("In: ", "In: ", "Dans\u{a0}: "));
                 let ed = e.names("editor");
                 if !editors && !ed.names.is_empty() {
                     self.text(&(words.natural(&ed) + words.editors(&ed) + ", "));
                 }
                 self.italic(book);
             }
-            let volume = e.get(&["volume"]).map(|v| format!("{}\u{a0}{v}", words.pick("vol.", "Bd.")));
+            let volume = e.get(&["volume"]).map(|v| format!("{}\u{a0}{v}", words.pick("vol.", "Bd.", "vol.")));
             let edition = e.get(&["edition"]).map(|e| words.edition(&e));
             let sort = match kind {
-                "phdthesis" => Some(words.pick("PhD thesis", "Dissertation").to_string()),
-                "mastersthesis" => Some(words.pick("Master’s thesis", "Masterarbeit").to_string()),
+                "phdthesis" => Some(words.pick("PhD thesis", "Dissertation", "thèse de doctorat").to_string()),
+                "mastersthesis" => Some(words.pick("Master’s thesis", "Masterarbeit", "mémoire de master").to_string()),
                 _ => e.get(&["type", "howpublished"]).filter(|t| !t.starts_with("http")),
             };
             let mut first = inside.is_none();
@@ -802,7 +812,7 @@ impl Out {
             self.unstop();
             self.text(", ");
             if e.get(&["pages"]).is_some() {
-                self.text(words.pick("here ", "hier "));
+                self.text(words.pick("here ", "hier ", "ici "));
             }
             self.marked(&words.pages(at));
             self.stop();
@@ -817,7 +827,7 @@ impl Out {
             let address = lit(&u.replace('\\', "\\\\"));
             self.push(Tree::HyperRef(Box::new(address), Box::new(lit(&u.replace('\\', "\\\\")))));
             if let (Some(d), None) = (e.get(&["urldate"]), e.get(&["doi"])) {
-                self.text(&format!(" ({}\u{a0}{})", words.pick("accessed", "besucht am"), words.date(&d)));
+                self.text(&format!(" ({}\u{a0}{})", words.pick("accessed", "besucht am", "consulté le"), words.date(&d)));
             }
             self.last = 'x';
             self.stop();
@@ -875,23 +885,18 @@ impl Out {
     /// the straight quotes in a title as the language has them, single ones
     /// within others
     fn quotes(&self, s: &str, within: bool) -> String {
-        let pair = match (self.words.german, within) {
-            (false, false) => ['“', '”'],
-            (false, true) => ['‘', '’'],
-            (true, false) => ['„', '“'],
-            (true, true) => ['‚', '‘'],
-        };
+        let (open, close) = if within { self.words.lang.inner_quotes() } else { self.words.lang.quotes() };
         let mut n = 0;
-        s.chars()
-            .map(|c| {
-                if c == '"' {
-                    n += 1;
-                    pair[(n + 1) % 2]
-                } else {
-                    c
-                }
-            })
-            .collect()
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            if c == '"' {
+                n += 1;
+                out.push_str(if n % 2 == 1 { open } else { close });
+            } else {
+                out.push(c);
+            }
+        }
+        out
     }
 
     /// a piece that may be missing, and what goes before it
@@ -943,7 +948,7 @@ mod tests {
 "#;
 
     fn words(german: bool) -> Words {
-        Words { german, old_style: false }
+        Words { lang: if german { Lang::De } else { Lang::En }, old_style: false }
     }
 
     fn run(text: &str, numbers: bool, german: bool) -> Tree {
@@ -954,7 +959,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mato-bib-{}-{:?}", std::process::id(), std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("references.bib"), BIB).unwrap();
-        let mut p = Bibliography { source_file: dir.join("a.md").display().to_string(), how, german, old_style: false };
+        let mut p = Bibliography { source_file: dir.join("a.md").display().to_string(), how, lang: if german { Lang::De } else { Lang::En }, old_style: false };
         let t = p.process(Parser::parse(text).resolve());
         std::fs::remove_dir_all(&dir).unwrap();
         t

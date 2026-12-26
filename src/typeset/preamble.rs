@@ -7,6 +7,7 @@
 //! warning. Values not set in the preamble keep the diary defaults
 //! (`PageStyle::diary()`), except the right margin: without `.PAGE` or
 //! `.R_MARGIN` it is 1i on whatever paper the preamble chose.
+use crate::lang::Lang;
 use super::{Face, PageStyle, PT};
 use crate::css::fit_line_height as adjust_lead;
 
@@ -432,7 +433,7 @@ pub fn parse(text: &str) -> Setup {
         let d = PageStyle::diary();
         (st.left, st.right) = (d.left, d.right);
     }
-    st.german_quotes = quotes.unwrap_or_else(|| lang.as_deref().is_none_or(|l| l.starts_with("de")));
+    st.quotes = if quotes.unwrap_or_else(|| lang.as_deref().is_none_or(|l| l.starts_with("de"))) { Lang::De } else { Lang::En };
     Setup {
         style: st,
         lead: base,
@@ -571,11 +572,11 @@ mod tests {
 
     #[test]
     fn smart_quotes() {
-        assert!(parse("").style.german_quotes);
-        assert!(parse(".hla den\n").style.german_quotes);
-        assert!(!parse(".hla en\n").style.german_quotes);
-        assert!(!parse(".hla den\n.SMARTQUOTES EN\n").style.german_quotes);
-        assert!(parse(".hla en\n.SMARTQUOTES DE\n").style.german_quotes);
+        assert!(parse("").style.quotes == Lang::De);
+        assert!(parse(".hla den\n").style.quotes == Lang::De);
+        assert!(parse(".hla en\n").style.quotes == Lang::En);
+        assert!(parse(".hla den\n.SMARTQUOTES EN\n").style.quotes == Lang::En);
+        assert!(parse(".hla en\n.SMARTQUOTES DE\n").style.quotes == Lang::De);
     }
 
     #[test]

@@ -474,15 +474,16 @@ impl<'a> ParaBuilder<'a> {
         let first = w.iter().position(|(c, _)| is_letter(c));
         let last = w.iter().rposition(|(c, _)| is_letter(c));
         let (Some(a), Some(b)) = (first, last) else { return Vec::new() };
-        if !w[a..=b].iter().all(|(c, _)| is_letter(c)) {
+        let apostrophe = |c: &InChar| h.elides && matches!(plain_char(c), Some('\'' | '\u{2019}'));
+        if !w[a..=b].iter().all(|(c, _)| is_letter(c) || apostrophe(c)) {
             return Vec::new();
         }
         let core: String = w[a..=b]
             .iter()
-            .map(|(c, _)| if let InChar::Char(ch) = c { *ch } else { ' ' })
+            .map(|(c, _)| if apostrophe(c) { '\'' } else if let InChar::Char(ch) = c { *ch } else { ' ' })
             .collect();
         // no hyphens in a word with a capital inside ("NASA", "OpenAir")
-        if core.chars().skip(1).any(char::is_uppercase) {
+        if core.split('\'').any(|w| w.chars().skip(1).any(char::is_uppercase)) {
             return Vec::new();
         }
         let at = |points: &[(usize, bool)]| points.iter().map(|&(k, weak)| (from + a + k, weak)).collect();
@@ -495,7 +496,12 @@ impl<'a> ParaBuilder<'a> {
     /// a word's hyphenation points, and which of them are weak
     fn word_points(&self, h: &Hyphenator, core: &str) -> Vec<(usize, bool)> {
         let (l, r) = self.hyph_min;
-        let points = h.hyphenate_min(core, l, r);
+        let mut points = h.hyphenate_min(core, l, r);
+        if h.elides {
+            // (none beside an apostrophe, nor one letter from it)
+            let c: Vec<char> = core.chars().collect();
+            points.retain(|&k| !c[k.saturating_sub(2)..(k + 2).min(c.len())].contains(&'\''));
+        }
         // a compound's joints: a point with a known word on either side;
         // where there is one, the others are weak
         let joints: Vec<bool> = match self.lexicon {
@@ -646,6 +652,13 @@ impl<'a> ParaBuilder<'a> {
             // `\~`: a word space without a break
             if *c == InChar::Char('\u{a0}') {
                 self.items.push(Item::Tie(self.fonts.space_width(*st)));
+                prev = None;
+                i += 1;
+                continue;
+            }
+            // the narrow one before a French ; ! ?
+            if *c == InChar::Char('\u{202f}') {
+                self.items.push(Item::Tie(st.size / 6));
                 prev = None;
                 i += 1;
                 continue;

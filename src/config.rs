@@ -1,3 +1,4 @@
+use crate::lang::Lang;
 use crate::typeset::PageStyle;
 use std::rc::Rc;
 use std::path::Path;
@@ -16,8 +17,8 @@ pub struct Config {
     pub dump_dot_file: bool,
     /// language
     pub lang: String,
-    /// quotation marks as in German, „…“, on a web page
-    pub german_quotes: bool,
+    /// the language the quotation marks are those of
+    pub quotes: Lang,
     pub skip_preamble: bool,
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
@@ -88,7 +89,7 @@ impl Config {
             includes: false,
             dump_dot_file: false,
             lang: String::new(),
-            german_quotes: false,
+            quotes: Lang::En,
             skip_preamble: false,
             css: None,
             citations: Citations::AuthorYear,

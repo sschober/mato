@@ -122,7 +122,7 @@ mato does more than write PDFs. Each task has a command of its own:
 
 | Command | What it does |
 |---|---|
-| `mato doc.md` | writes the PDF; `-o` names it, `--lang de` sets it in German |
+| `mato doc.md` | writes the PDF; `-o` names it, `--lang de` sets it in German, `--lang fr` in French |
 | `mato html doc.md` | writes a web page |
 | `mato epub doc.md` | writes an e-book |
 | `mato lint doc.md` | finds unclosed markup and other mistakes |

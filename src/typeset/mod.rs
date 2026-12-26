@@ -15,6 +15,7 @@ pub mod preamble;
 use std::rc::Rc;
 
 use crate::highlight;
+use crate::lang::Lang;
 use crate::process::image_converter::{spec, Place, Side, Spec};
 use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
@@ -61,7 +62,8 @@ pub struct PageStyle {
     /// text color of links
     pub link_color: (u16, u16, u16),
     /// German quotes „…“ instead of English “…”
-    pub german_quotes: bool,
+    /// the language the quotation marks are those of
+    pub quotes: Lang,
     /// flush left, ragged right instead of justified
     pub ragged: bool,
     /// blank grid lines between paragraphs
@@ -281,7 +283,7 @@ impl PageStyle {
             .collect(),
             // 0.0 0.3 0.9
             link_color: (0, 19660, 58982),
-            german_quotes: true,
+            quotes: Lang::De,
             ragged: false,
             para_space: 0,
             margin_boxes: None,
@@ -849,6 +851,11 @@ fn tie_spaces(s: &str) -> String {
     out.into_iter().collect()
 }
 
+/// a space where a line can end
+fn breaks_line(c: char) -> bool {
+    c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{202f}')
+}
+
 /// split a literal into characters, resolving mato's escapes: `\[name]`
 /// and `\(xx` (see `escapes`, or a glyph's name in the font), `\-` (a
 /// minus), `\%` (a hyphenation point), `\~` (a space that does not
@@ -965,21 +972,24 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
 
 /// a heading or meta data value as plain text, for the PDF's bookmarks
 /// and document info
-fn plain_text(chars: &[InChar], german: bool) -> String {
+fn plain_text(chars: &[InChar], lang: Lang) -> String {
     let mut out = String::new();
     // double quotes become typographic ones: straight ones (a heading
     // keeps them as written) opening and closing in turn
-    let (open, close) = if german { ('\u{201E}', '\u{201C}') } else { ('\u{201C}', '\u{201D}') };
+    let (open, close) = lang.quotes();
     let mut open_quote = true;
     for c in chars {
         let c = match c {
             InChar::Char(c) if *c == NOKERN || *c == SHY => continue,
             InChar::Char('"') => {
                 open_quote = !open_quote;
-                if open_quote { close } else { open }
+                out.push_str(&(if open_quote { close } else { open }).replace('\u{a0}', " "));
+                continue;
             }
-            InChar::Exact('\u{201C}') => open,
-            InChar::Exact('\u{201D}') => close,
+            InChar::Exact(q @ ('\u{201C}' | '\u{201D}')) => {
+                out.push_str(&(if *q == '\u{201C}' { open } else { close }).replace('\u{a0}', " "));
+                continue;
+            }
             InChar::Char(c) | InChar::Exact(c) | InChar::OldStyle(c) => *c,
             InChar::Glyph(n) => {
                 let mut base = n.split('.').next().unwrap_or("").chars();
@@ -988,7 +998,7 @@ fn plain_text(chars: &[InChar], german: bool) -> String {
             }
         };
         match c {
-            '\u{a0}' => out.push(' '),
+            '\u{a0}' | '\u{202f}' => out.push(' '),
             c if c.is_control() => {}
             c => out.push(c),
         }
@@ -1594,7 +1604,7 @@ impl<'a> Collector<'a> {
                 let mut b = self.r.para_builder();
                 for c in chars {
                     match c {
-                        InChar::Char(c) if c.is_whitespace() && c != '\u{a0}' => b.push_space(st),
+                        InChar::Char(c) if breaks_line(c) => b.push_space(st),
                         c => b.push_char(c, st),
                     }
                 }
@@ -1615,7 +1625,7 @@ impl<'a> Collector<'a> {
         }
         let mut chars = Vec::new();
         plain(caption, &mut chars, &mut None);
-        let text = plain_text(&chars, self.r.style.german_quotes).trim().to_string();
+        let text = plain_text(&chars, self.r.style.quotes).trim().to_string();
         let e = &mut self.structure.elements[img.tag];
         // (a diagram's is what it says)
         e.alt = Some(e.alt.take().map_or(text.clone(), |says| format!("{text}: {says}")));
@@ -1874,7 +1884,7 @@ impl<'a> Collector<'a> {
         }
         for c in chars {
             match c {
-                InChar::Char(ch) if ch.is_whitespace() && ch != '\u{a0}' => self.builder().push_space(st),
+                InChar::Char(ch) if breaks_line(ch) => self.builder().push_space(st),
                 c => self.builder().push_char(c, st),
             }
         }
@@ -2037,7 +2047,7 @@ impl<'a> Collector<'a> {
                 }
                 let tag = self.structure.add(structure::heading(*level));
                 self.structure.place_notes();
-                self.blocks.push(Block::Heading { tag, level: *level, label, items, title: number + &plain_text(&chars, self.r.style.german_quotes), name: _name.clone() });
+                self.blocks.push(Block::Heading { tag, level: *level, label, items, title: number + &plain_text(&chars, self.r.style.quotes), name: _name.clone() });
                 if let Some(n) = across {
                     self.set_columns(n);
                 }
@@ -2087,16 +2097,18 @@ impl<'a> Collector<'a> {
             }
             Tree::Quote(b) => {
                 // not kerned with their neighbours
-                let (open, close) = if self.r.style.german_quotes { ('\u{201E}', '\u{201C}') } else { ('\u{201C}', '\u{201D}') };
+                let (open, close) = self.r.style.quotes.quotes();
+                // (a French one with its space)
+                let push = |b: &mut ParaBuilder, s: &str, st| s.chars().for_each(|c| b.push_char(if c == '\u{a0}' { InChar::Char(c) } else { InChar::Exact(c) }, st));
                 let st = self.style(face, size);
                 let b2 = self.builder();
                 b2.push_char(InChar::Char(NOKERN), st);
-                b2.push_char(InChar::Exact(open), st);
+                push(b2, open, st);
                 b2.push_char(InChar::Char(NOKERN), st);
                 self.walk(b, face, size);
                 let b2 = self.builder();
                 b2.push_char(InChar::Char(NOKERN), st);
-                b2.push_char(InChar::Exact(close), st);
+                push(b2, close, st);
                 b2.push_char(InChar::Char(NOKERN), st);
             }
             Tree::ChapterMark(b) => {
@@ -2240,7 +2252,7 @@ impl<'a> Collector<'a> {
                     self.quote += 1;
                     self.item = self.in_item.clone();
                     let outer = self.color.replace(color);
-                    self.walk(&Tree::Literal(a.title(self.r.style.german_quotes).into()), Face::B, size);
+                    self.walk(&Tree::Literal(a.title(self.r.style.quotes).into()), Face::B, size);
                     self.end_para();
                     self.color = outer;
                     self.cont_text = true;
@@ -4965,7 +4977,7 @@ impl Renderer {
         let first = pages.iter().flat_map(|p: &Page| &p.marks).find_map(|m| if let Mark::Bookmark { title, .. } = m { Some(title.clone()) } else { None }.filter(|t| !t.is_empty()));
         let of = |key: &str| {
             let (_, v) = meta.iter().rfind(|(k, _)| k == key)?;
-            Some(plain_text(&v.trim().chars().map(InChar::Char).collect::<Vec<_>>(), self.style.german_quotes))
+            Some(plain_text(&v.trim().chars().map(InChar::Char).collect::<Vec<_>>(), self.style.quotes))
         };
         Document {
             fonts: self.fonts.clone(),
@@ -4978,7 +4990,7 @@ impl Renderer {
             title: of("title").or(first),
             author: of("author"),
             elements,
-            lang: if self.style.german_quotes { "de" } else { "en" }.to_string(),
+            lang: self.style.quotes.code().to_string(),
             image_dpi: self.style.image_dpi,
         }
     }
@@ -5066,7 +5078,8 @@ impl Renderer {
     /// a paragraph builder with the document's hyphenation
     fn para_builder(&self) -> ParaBuilder<'_> {
         let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
-        pb.lexicon = Some(&self.lexicon);
+        // (the list of words is of German and English ones)
+        pb.lexicon = Some(&self.lexicon).filter(|_| self.hyph.as_ref().is_none_or(|h| !h.elides));
         pb.known = Some(&self.words);
         pb
     }
@@ -5475,8 +5488,9 @@ mod tests {
     #[test]
     fn quotes_follow_the_language() {
         let q = vec![InChar::Char('"'), InChar::Char('a'), InChar::Char('"'), InChar::Exact('“'), InChar::Exact('”')];
-        assert_eq!(plain_text(&q, true), "„a“„“");
-        assert_eq!(plain_text(&q, false), "“a”“”");
+        assert_eq!(plain_text(&q, Lang::De), "„a“„“");
+        assert_eq!(plain_text(&q, Lang::En), "“a”“”");
+        assert_eq!(plain_text(&q, Lang::Fr), "« a »«  »");
     }
 
     #[test]

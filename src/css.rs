@@ -31,6 +31,7 @@
 //! mato sets every line on a grid: vertical space counts in whole lines
 //! (`1lh`), and the line height grows by a hair until the last line of a
 //! full page sits on the bottom margin.
+use crate::lang::Lang;
 use crate::config::{Citations, Numbering};
 use std::path::{Path, PathBuf};
 
@@ -779,13 +780,12 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     let mut language = None;
     let root = vars.iter().rev().find(|(n, _)| n == "--lang").map(|(_, v)| unquote(v));
     for l in lang.into_iter().chain(root) {
-        match l {
-            "en" => language = language.or(Some("en")),
-            "de" | "den" => language = language.or(Some("den")),
-            _ => warnings.push(format!("--lang: en or de, not '{l}'")),
+        match Lang::of(l) {
+            Some(l) => language = language.or(Some(l)),
+            None => warnings.push(format!("--lang: {}, not '{l}'", crate::lang::NAMES)),
         }
     }
-    let language = language.unwrap_or("en");
+    let language = language.unwrap_or_default();
     let mut citations = Citations::AuthorYear;
     if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--citations") {
         match unquote(v) {
@@ -824,8 +824,8 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     }
     // Some(None): as the rest of the code
     let mut parts: [Option<Option<Rgb>>; PARTS] = [None; PARTS];
-    st.hyphenation_file = Some(format!("hyphen.{language}"));
-    st.german_quotes = language == "den";
+    st.hyphenation_file = Some(format!("hyphen.{}", language.patterns()));
+    st.quotes = language;
 
     let is = |d: &Decl, sel: &str, prop: &str| d.selector == sel && d.prop == prop;
     let bad = |d: &Decl, warnings: &mut Vec<String>| warnings.push(format!("{}: cannot read '{}: {}'", d.at, d.prop, d.value));
@@ -915,11 +915,15 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
             },
             ("body", "quotes") => match unquote(words(v).first().unwrap_or(&"")) {
                 "„" => {
-                    st.german_quotes = true;
+                    st.quotes = Lang::De;
+                    true
+                }
+                "«" => {
+                    st.quotes = Lang::Fr;
                     true
                 }
                 "“" => {
-                    st.german_quotes = false;
+                    st.quotes = Lang::En;
                     true
                 }
                 _ => v == "auto",
@@ -1111,7 +1115,7 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     st.code_marked = parts[KINDS].unwrap_or(st.code_marked);
     st.code_font = face_name(&code.0, code.1);
     st.note_font = face_name(&note.0, note.1);
-    Ok(Setup { style: st, line_height, lang: language.into(), citations, numbering, code_colors, warnings })
+    Ok(Setup { style: st, line_height, lang: language.patterns().into(), citations, numbering, code_colors, warnings })
 }
 
 /// how many columns: `2`, or `auto` for one
@@ -1310,7 +1314,7 @@ pub fn write(s: &Setup) -> String {
     use std::fmt::Write as _;
     let st = &s.style;
     let mut o = String::from(":root {\n");
-    let _ = writeln!(o, "  --lang: {};", if s.lang == "den" { "de" } else { &s.lang });
+    let _ = writeln!(o, "  --lang: {};", Lang::of(&s.lang).map_or(s.lang.as_str(), |l| l.code()));
     for (n, c) in &st.colors {
         let _ = writeln!(o, "  --{n}: {};", show_color(*c));
     }
@@ -1356,8 +1360,9 @@ pub fn write(s: &Setup) -> String {
     if st.hyphenation_file.is_none() {
         o.push_str("  hyphens: none;\n");
     }
-    if st.german_quotes != (s.lang == "den") {
-        o.push_str(if st.german_quotes { "  quotes: \"„\" \"“\";\n" } else { "  quotes: \"“\" \"”\";\n" });
+    if Some(st.quotes) != Lang::of(&s.lang) {
+        let (open, close) = st.quotes.quotes();
+        let _ = writeln!(o, "  quotes: \"{}\" \"{}\";", open.trim(), close.trim());
     }
     o.push_str("}\n\n");
     let space = if st.para_space == 0 { "0".into() } else { format!("{}lh 0 0", st.para_space) };
@@ -1618,7 +1623,7 @@ mod tests {
         assert_eq!(read(&[Sheet::text("t", ":root { --lang: de }")], Some("en")).unwrap().lang, "en");
         assert_eq!(one(":root { --alert-tip: #000000 }").style.alert_colors[..2], [ALERTS[0][0], (0, 0, 0)]);
         assert_eq!(one("body { color: white }").style.alert_colors, ALERTS[1]);
-        assert!(one(":root { --lang: de }").style.german_quotes);
+        assert!(one(":root { --lang: de }").style.quotes == Lang::De);
         assert_eq!(one("@page { margin: 10in }").warnings.len(), 1);
         for broken in ["body {", "body { font", "}", "{", "body { font: }", "@media print {", "a { color: var(--x }", "/*", "\"", "p { margin: 1 2 3 4 5 }"] {
             one(broken);

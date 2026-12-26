@@ -178,7 +178,7 @@ impl Renderer {
             }
             Tree::BlockQuote(None, t) => format!("{}{}{}{}", request(".RS 4"), self.tree(*t), request(".RE"), request(".PP")),
             Tree::BlockQuote(Some(a), t) => {
-                let title = Tree::Bold(Box::new(Tree::Literal(a.title(false).into())));
+                let title = Tree::Bold(Box::new(Tree::Literal(a.title(crate::lang::Lang::En).into())));
                 format!("{}{}{}{}{}{}", request(".PP"), self.tree(title), request(".RS 4"), self.tree(*t), request(".RE"), request(".PP"))
             }
             Tree::List(t, _) => self.list(*t, None),

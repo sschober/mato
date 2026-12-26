@@ -1,6 +1,7 @@
 //! capture the essence of a markdown abstract syntax tree
 //!
 
+use crate::lang::Lang;
 use crate::process::image_converter::Place;
 use std::fmt;
 
@@ -38,12 +39,13 @@ impl Alert {
 
     /// what stands above its text
     #[must_use]
-    pub fn title(self, german: bool) -> &'static str {
-        if german {
-            ["Hinweis", "Tipp", "Wichtig", "Warnung", "Vorsicht"][self as usize]
-        } else {
-            ["Note", "Tip", "Important", "Warning", "Caution"][self as usize]
-        }
+    pub fn title(self, lang: Lang) -> &'static str {
+        let titles = match lang {
+            Lang::En => ["Note", "Tip", "Important", "Warning", "Caution"],
+            Lang::De => ["Hinweis", "Tipp", "Wichtig", "Warnung", "Vorsicht"],
+            Lang::Fr => ["Note", "Astuce", "Important", "Avertissement", "Attention"],
+        };
+        titles[self as usize]
     }
 }
 

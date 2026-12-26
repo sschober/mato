@@ -4,6 +4,14 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.27.0
+
+- [French](https://sschober.github.io/mato/syntax.html#meta-data-block): `lang: fr` in the document, `--lang fr` or `--lang: fr` in a style sheet sets a text with French
+  hyphenation, « » and the spaces before `;`, `!`, `?` and `:`, in the PDF, on web pages and in e-books. The words mato adds are French, too:
+  Chapitre, Tableau, Avertissement, consulté le.
+- `quotes: "«" "»"` in a style sheet sets French quotation marks.
+- `--lang` takes a language with its country, too: `--lang de-AT`.
+
 ## 0.26.1
 
 - A picture with a size of its own is no longer higher than the page or slide: it ran off it, and is made smaller now.

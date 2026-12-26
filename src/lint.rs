@@ -305,8 +305,8 @@ mod tests {
 
     #[test]
     fn unknown_language() {
-        let d = lint("---\ntitle: x\nlang: fr\n---\n\na\n");
-        assert_eq!(d.iter().map(|d| (d.line, d.message.as_str())).collect::<Vec<_>>(), [(3, "lang: en or de, not 'fr'")]);
+        let d = lint("---\ntitle: x\nlang: xx\n---\n\na\n");
+        assert_eq!(d.iter().map(|d| (d.line, d.message.as_str())).collect::<Vec<_>>(), [(3, "lang: en, de or fr, not 'xx'")]);
         assert!(lint("---\nlang: de\n---\n\na\n").is_empty());
     }
 

@@ -7,6 +7,7 @@
 
 use crate::config::Config;
 use crate::diagram;
+use crate::lang::Lang;
 use crate::parser::split_heading_anchor;
 use crate::process::image_converter::{caption_place, Place};
 use crate::process::page_refs::merged;
@@ -16,7 +17,7 @@ use std::collections::VecDeque;
 
 #[derive(Debug)]
 pub struct Figures {
-    german: bool,
+    lang: Lang,
     figures: u32,
     tables: u32,
     equations: u32,
@@ -25,7 +26,7 @@ pub struct Figures {
 }
 
 pub fn new(config: &Config) -> Box<dyn Process> {
-    Box::new(Figures { german: matches!(config.lang.as_str(), "den" | "de" | "det"), figures: 0, tables: 0, equations: 0, chapter: String::new() })
+    Box::new(Figures { lang: Lang::of(&config.lang).unwrap_or_default(), figures: 0, tables: 0, equations: 0, chapter: String::new() })
 }
 
 /// the names that a document's figures, tables and formulas will have, in
@@ -194,11 +195,10 @@ impl Figures {
 
     /// the next number, and what it is called
     fn number(&mut self, table: bool) -> (String, String) {
-        let (count, word) = match (table, self.german) {
-            (false, false) => (&mut self.figures, "Figure"),
-            (false, true) => (&mut self.figures, "Abbildung"),
-            (true, false) => (&mut self.tables, "Table"),
-            (true, true) => (&mut self.tables, "Tabelle"),
+        let (count, word) = if table {
+            (&mut self.tables, self.lang.pick("Table", "Tabelle", "Tableau"))
+        } else {
+            (&mut self.figures, self.lang.pick("Figure", "Abbildung", "Figure"))
         };
         *count += 1;
         let number = format!("{}{count}", self.chapter);
@@ -334,7 +334,7 @@ mod tests {
 
     /// each figure as "label|name|caption"
     fn of(text: &str, german: bool) -> Vec<String> {
-        let mut t = Figures { german, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
+        let mut t = Figures { lang: if german { Lang::De } else { Lang::En }, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
         let mut out = Vec::new();
         t.each_in_order(|t| {
             if let Tree::Figure(f) = t {
@@ -347,7 +347,7 @@ mod tests {
 
     /// the names as the numbered figures have them
     fn names_when_numbered(text: &str) -> Vec<String> {
-        let mut tree = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
+        let mut tree = Figures { lang: Lang::En, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
         let mut out = Vec::new();
         tree.each_in_order(|t| match t {
             Tree::Figure(f) if !f.name.is_empty() => out.push(f.name.clone()),
@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn a_place_is_no_part_of_the_caption() {
         let places = |text: &str| {
-            let mut t = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
+            let mut t = Figures { lang: Lang::En, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
             let mut out = Vec::new();
             t.each_in_order(|t| if let Tree::Figure(f) = t { out.push(format!("{}|{}|{}", f.place.name(), f.name, plain(&f.caption)).replace('\u{a0}', "~")) });
             out
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn the_text_after_a_caption_stays() {
-        let mut t = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(&format!("{TABLE}\n: Cap/c/\n\nAfter.\n")).resolve());
+        let mut t = Figures { lang: Lang::En, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(&format!("{TABLE}\n: Cap/c/\n\nAfter.\n")).resolve());
         let mut seen = false;
         t.each(|t| seen |= matches!(t, Tree::Literal(s) if s == "After."));
         assert!(seen);

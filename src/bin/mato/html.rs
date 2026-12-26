@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use mato::topdf::Job;
 use mato::watch;
 
-const USAGE: &str = "usage: mato html <file.md> [-o out.html] [-w] [--style NAME|file.css]... [--lang en|de] [--justif]
+const USAGE: &str = "usage: mato html <file.md> [-o out.html] [-w] [--style NAME|file.css]... [--lang en|de|fr] [--justif]
   the page goes to stdout, or into the file -o names; -w writes it again
   whenever the document, its style sheet or its sources are saved (needs -o);
   --justif lets the page load a script from cdn.jsdelivr.net that breaks the

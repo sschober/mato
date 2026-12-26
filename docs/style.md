@@ -29,7 +29,7 @@ quotation marks. A style sheet only needs to say what should be different from t
 Two more options change this for a single run:
 
 - `--no-style` ignores both `style.css` files, so that the defaults apply.
-- `--lang de` or `--lang en` sets the language, whatever the style and the document say.
+- `--lang de`, `--lang en` or `--lang fr` sets the language, whatever the style and the document say.
 
 ## Built-in styles
 
@@ -57,7 +57,7 @@ the last declaration wins.
 
 | Selector | Properties |
 |---|---|
-| `:root` | `--lang: en` or `de` (hyphenation and quotes; a [`lang` in the document](syntax.md#meta-data-block) goes first); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` or `none` [numbers the headings](syntax.md#numbered-chapters-and-sections); `--math-font: "NAME"` is the font for [formulas](syntax.md#formulas); `--image-dpi: 300` leaves [photos](syntax.md#images) no more pixels to the inch than that (36 to 2400, or `none`) |
+| `:root` | `--lang: en`, `de` or `fr` (hyphenation and quotes; a [`lang` in the document](syntax.md#meta-data-block) goes first); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` or `none` [numbers the headings](syntax.md#numbered-chapters-and-sections); `--math-font: "NAME"` is the font for [formulas](syntax.md#formulas); `--image-dpi: 300` leaves [photos](syntax.md#images) no more pixels to the inch than that (36 to 2400, or `none`) |
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
 | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens`, `orphans` and `widows` (the fewest lines of a paragraph at the end of a page and at the top of the next, 2 each; columns ignore them) |
@@ -78,7 +78,7 @@ the last declaration wins.
   for an even right edge.
 - `hyphens` is `auto` or `none`.
 - `quotes: "„" "“"` sets German quotes in an English text, `quotes: "“" "”"`
-  the other way round.
+  the other way round, `quotes: "«" "»"` French ones.
 
 ## Lengths, colors, fonts
 

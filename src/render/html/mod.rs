@@ -8,6 +8,7 @@
 //! CSS: HTML has no page margin to place a note in.
 use std::fmt::Write as _;
 
+use crate::lang::Lang;
 use crate::process::image_converter::{spec, Place, Side, Spec};
 use crate::highlight;
 use crate::config::Config;
@@ -693,7 +694,7 @@ impl Renderer<'_> {
                 escape_html(&c.to_string())
             ),
             Tree::Quote(b) => {
-                let (open, close) = if self.config.german_quotes { ("&bdquo;", "&ldquo;") } else { ("&ldquo;", "&rdquo;") };
+                let (open, close) = match self.config.quotes { Lang::En => ("&ldquo;", "&rdquo;"), Lang::De => ("&bdquo;", "&ldquo;"), l => l.quotes() };
                 format!("{open}{}{close}", self.render_inner(*b))
             }
             Tree::Footnote(b) => {
@@ -791,7 +792,7 @@ impl Renderer<'_> {
             Tree::BlockQuote(Some(a), b) => format!(
                 "</p>\n<div class=\"alert alert-{}\" role=\"note\"><p class=\"alert-title\">{}</p><p>{}</p></div>\n<p>",
                 a.name(),
-                a.title(self.config.german_quotes),
+                a.title(self.config.quotes),
                 self.render_inner(*b)
             ),
             Tree::BlockQuote(None, b) => format!("</p>\n<blockquote><p>{}</p></blockquote>\n<p>", self.render_inner(*b)),
@@ -1234,7 +1235,12 @@ impl Renderer<'_> {
             article_body = own_paragraphs(&article_body),
             title = escape_html(&title),
             code_css = self.config.code_css,
-            script = if self.config.justif { format!("{JUSTIF_SCRIPT}\n") } else { String::new() },
+            script = match self.config.justif {
+                // (its hyphenation is German)
+                true if self.config.quotes == Lang::Fr => format!("{}\n", JUSTIF_SCRIPT.replace("    hyphenate: hyphenateDe,\n", "")),
+                true => format!("{JUSTIF_SCRIPT}\n"),
+                false => String::new(),
+            },
         )
     }
 }
@@ -1325,7 +1331,7 @@ mod tests {
     fn quotation_marks_of_the_language() {
         let mut config = crate::config::Config::default();
         for (german, want) in [(false, "&ldquo;Ja&rdquo;"), (true, "&bdquo;Ja&ldquo;")] {
-            config.german_quotes = german;
+            config.quotes = if german { crate::lang::Lang::De } else { crate::lang::Lang::En };
             let mut r: Box<dyn crate::Render + '_> = Box::new(super::new(&config));
             let html = crate::transform(&mut r, &mut crate::process::code_block::CodeBlockProcessor {}, &config, "Er sagte \"Ja\" dazu.");
             assert!(html.contains(want), "{html}");

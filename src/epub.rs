@@ -607,7 +607,7 @@ pub fn write(html: &str, about: &About) -> Book {
         item(&format!("picture{}", i + 1), &p.name, p.kind, if cover == Some(i) { "cover-image" } else { "" }, false);
         files.push((p.name.clone(), std::mem::take(&mut p.bytes)));
     }
-    let heading = if about.lang == "de" { "Inhalt" } else { "Contents" };
+    let heading = crate::lang::Lang::of(&about.lang).unwrap_or_default().pick("Contents", "Inhalt", "Table des matières");
     let list = if d.headings.is_empty() { format!("<ol><li><a href=\"{}\">{title}</a></li></ol>", file_name(0)) } else { contents(&d.headings) };
     let nav = format!("<body>\n<nav epub:type=\"toc\" role=\"doc-toc\" id=\"toc\">\n<h1>{heading}</h1>\n{list}\n</nav>\n</body>");
     files.push(("contents.xhtml".into(), page(&lang, heading, &nav).into_bytes()));

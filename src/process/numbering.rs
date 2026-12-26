@@ -4,6 +4,7 @@
 //! with `{-}` has none, nor has one right above `//toc`, `//index` or
 //! `//bibliography`.
 
+use crate::lang::Lang;
 use crate::config::{Config, Numbering};
 use crate::process::anchors::plain;
 use crate::syntax::Tree;
@@ -17,11 +18,11 @@ const DEPTH: usize = 3;
 #[derive(Debug)]
 pub struct Numbers {
     kind: Numbering,
-    german: bool,
+    lang: Lang,
 }
 
 pub fn new(config: &Config) -> Box<dyn Process> {
-    Box::new(Numbers { kind: config.numbering, german: matches!(config.lang.as_str(), "den" | "de" | "det") })
+    Box::new(Numbers { kind: config.numbering, lang: Lang::of(&config.lang).unwrap_or_default() })
 }
 
 impl Process for Numbers {
@@ -105,9 +106,8 @@ impl Numbers {
                 count[depth] += 1;
                 count[depth + 1..].fill(0);
                 let number = count[..=depth].iter().map(u32::to_string).collect::<Vec<_>>().join(".");
-                let label = match (self.kind, depth, self.german) {
-                    (Numbering::Chapters, 0, false) => format!("Chapter\u{a0}{number}"),
-                    (Numbering::Chapters, 0, true) => format!("Kapitel\u{a0}{number}"),
+                let label = match (self.kind, depth) {
+                    (Numbering::Chapters, 0) => format!("{}\u{a0}{number}", self.lang.pick("Chapter", "Kapitel", "Chapitre")),
                     _ => String::new(),
                 };
                 Some((number, label))
@@ -173,7 +173,7 @@ mod tests {
 
     /// each heading as "number|label|text"
     fn of(text: &str, kind: Numbering, german: bool) -> Vec<String> {
-        let mut t = Numbers { kind, german }.process(Parser::parse(text).resolve());
+        let mut t = Numbers { kind, lang: if german { Lang::De } else { Lang::En } }.process(Parser::parse(text).resolve());
         let mut out = Vec::new();
         t.each_in_order(|t| {
             if let Tree::Heading(b, ..) = t {
