@@ -15,7 +15,7 @@ pub mod preamble;
 use std::rc::Rc;
 
 use crate::highlight;
-use crate::process::image_converter::{side, Side};
+use crate::process::image_converter::{spec, Place, Side, Spec};
 use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
 use hyph::Hyphenator;
@@ -519,6 +519,7 @@ struct Image {
     /// the pictures side by side that it is made of, each with where it
     /// begins; it has no path and no caption itself
     row: Vec<(i32, Image)>,
+    place: Place,
 }
 
 impl Image {
@@ -988,8 +989,12 @@ pub(crate) fn side_by_side<'a>(parts: &[&'a Tree]) -> (Vec<Picture<'a>>, usize) 
         match p {
             Tree::Empty() => {}
             Tree::Literal(s) if s.chars().all(|c| c == ' ' || c == '\t') => {}
-            p => match picture(p) {
+            // (one with text beside it is alone)
+            p => match picture(p).filter(|p| out.is_empty() || !spec(p.size).place.beside()) {
                 Some(p) => {
+                    if spec(p.size).place.beside() {
+                        return (vec![p], 1);
+                    }
                     out.push(p);
                     taken = i + 1;
                 }
@@ -1359,15 +1364,12 @@ impl<'a> Collector<'a> {
             plain(t, &mut v, &mut None);
             v.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect::<String>().trim().to_string()
         };
-        let (w, h) = match size_spec {
-            Tree::ImageSizeSpec(a, b) => (text(a), text(b)),
-            _ => (String::new(), String::new()),
-        };
+        let Spec { place, w, h } = spec(size_spec);
         let of = f64::from(self.measure) / 100.0;
-        let pts = |v: &str, across: bool| match side(v)? {
-            Side::Points(n) => Some((n * f64::from(PT)).round() as i32),
-            Side::Percent(n) => across.then(|| (n * of).round() as i32),
-        };
+        let pts = |v: Option<Side>| v.map(|v| match v {
+            Side::Points(n) => (n * f64::from(PT)).round() as i32,
+            Side::Percent(n) => (n * of).round() as i32,
+        });
         let file = text(path);
         // in points, a photo at 144 dpi; the SVG a PDF was made of knows
         // better than the PDF, which another program may have made
@@ -1392,14 +1394,14 @@ impl<'a> Collector<'a> {
             let st = &self.r.style;
             let (pw, ph) = size()?;
             let width = f64::from(self.measure).min(pw * f64::from(PT));
-            let high = f64::from(st.leading * st.lines_per_page()) * 0.6;
+            let high = f64::from(st.leading * st.lines_per_page()) * if place == Place::Page { 0.95 } else { 0.6 };
             let k = (width / pw).min(high / ph);
             Some(((pw * k).round() as i32, (ph * k).round() as i32))
         };
         // height by width
         let ratio = || size().map_or(1.0, |(pw, ph)| ph / pw);
         let scaled = |v: i32, k: f64| (f64::from(v) * k).round() as i32;
-        let (shrinks, (w, h)) = match (pts(&w, true), pts(&h, false)) {
+        let (shrinks, (w, h)) = match (pts(w), pts(h)) {
             (Some(w), Some(h)) => (false, (w, h)),
             (Some(w), None) => (false, (w, scaled(w, ratio()))),
             (None, Some(h)) => (false, (scaled(h, 1.0 / ratio()), h)),
@@ -1420,11 +1422,17 @@ impl<'a> Collector<'a> {
                 }
             }
         };
-        Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new() }
+        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place };
+        // the text beside it needs room, too
+        if place.beside() && shrinks && img.w > self.measure * 2 / 5 {
+            img.scale(self.measure * 2 / 5);
+        }
+        img
     }
 
     /// a picture or several side by side, between paragraphs
     fn pictures(&mut self, pictures: &[Picture], was_para_break: bool) {
+        let (cont, text_above) = (self.cont_text, self.cur.as_ref().is_some_and(|b| !b.is_empty()));
         self.end_para();
         // like a code block
         if was_para_break {
@@ -1432,9 +1440,18 @@ impl<'a> Collector<'a> {
         }
         if let [p] = pictures {
             let mut img = self.image(p.path, p.size);
-            let label = self.label(p.caption, self.measure);
+            let label = self.label(p.caption, if img.place.beside() { img.w } else { self.measure });
             self.caption(&mut img, label, p.caption);
+            let beside = img.place.beside();
             self.blocks.push(Block::Image(img));
+            if beside {
+                // the text goes on as if it was not there
+                self.eat_linebreak = true;
+                self.item = self.in_item.clone();
+                self.after_block = true;
+                self.cont_text = cont || text_above;
+                return;
+            }
         } else {
             self.row(pictures);
         }
@@ -1450,7 +1467,11 @@ impl<'a> Collector<'a> {
     /// where they would be too small
     fn row(&mut self, pictures: &[Picture]) {
         let mut all: Vec<Image> = pictures.iter().map(|p| self.image(p.path, p.size)).collect();
-        let sized = |i: usize| matches!(pictures[i].size, Tree::ImageSizeSpec(..));
+        let sized = |i: usize| {
+            let s = spec(pictures[i].size);
+            s.w.is_some() || s.h.is_some()
+        };
+        let place = all.iter().map(|p| p.place).find(|p| *p != Place::Flow).unwrap_or_default();
         let any_sized = (0..all.len()).any(sized);
         let measure = self.measure;
         let gaps = |n: usize| ROW_GAP * (n as i32 - 1);
@@ -1488,7 +1509,7 @@ impl<'a> Collector<'a> {
         }
         let mut left = all.into_iter().zip(pictures);
         for n in rows {
-            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new() };
+            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place };
             let mut members: Vec<(Image, &Picture)> = left.by_ref().take(n).collect();
             let wide: i64 = members.iter().map(|(p, _)| i64::from(p.w)).sum();
             let room = i64::from((measure - gaps(n)).max(measure / 2));
@@ -2125,7 +2146,7 @@ impl<'a> Collector<'a> {
                 let says = path.iter().flat_map(|p| if let Pic::Drawing(d) = p { d.labels.iter() } else { [].iter() });
                 let says: Vec<String> = says.map(|l| self.r.line_text(&l.line)).collect();
                 self.structure.elements[tag].alt = Some(if says.is_empty() { "Diagram".to_string() } else { says.join(", ") });
-                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new() }));
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new(), place: Place::Flow }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -2585,6 +2606,30 @@ struct Pages {
     /// images and numbered tables that did not fit: they go to the top of
     /// the next page while the text after them fills this one
     floats: Vec<Float>,
+    /// the first grid line below the headings and pictures at the page's top
+    head_n: i32,
+    /// pictures at the bottom of this page, how many lines they take, and
+    /// those for the next ones
+    bottoms: Vec<Image>,
+    bottom_lines: i32,
+    waiting_bottoms: Vec<Image>,
+    /// pictures that get a page of their own after this one
+    own_pages: Vec<Image>,
+    /// pictures that wait for a paragraph to stand beside, and the one that does
+    beside: Vec<Image>,
+    wrap: Option<Wrap>,
+}
+
+/// the lines beside a picture
+#[derive(Clone, Copy)]
+struct Wrap {
+    /// on which page or column
+    serial: usize,
+    /// the first grid line below it
+    end: i32,
+    /// how much it takes of them, and whether it is on the left
+    w: i32,
+    left: bool,
 }
 
 #[derive(Clone)]
@@ -2685,12 +2730,19 @@ impl Pages {
             left_carry: Vec::new(),
             deferred_notes: Vec::new(),
             floats: Vec::new(),
+            head_n: 1,
+            bottoms: Vec::new(),
+            bottom_lines: 0,
+            waiting_bottoms: Vec::new(),
+            own_pages: Vec::new(),
+            beside: Vec::new(),
+            wrap: None,
         }
     }
 
     /// the last grid line for text
     fn lpp(&self) -> i32 {
-        let all = self.s.lines_per_page();
+        let all = self.s.lines_per_page() - self.bottom_lines;
         match self.cols.as_ref().and_then(|c| c.limit) {
             Some((page, n)) if page == self.pages.len() => n.min(all),
             _ => all,
@@ -2830,14 +2882,16 @@ impl Pages {
     fn fits(&self, n: i32, extra: usize) -> bool {
         // like the page's bottom: the previous line must lie above the
         // footnotes, and clear of their rule
-        n <= self.lpp() && self.foot_with(extra).is_none_or(|y| self.s.grid(n - 1) + self.s.leading + FN_LEAD - FN_GAP < y)
+        // (more footnotes must not reach up to a picture beside the text either)
+        let low = || self.wrap.filter(|w| extra > 0 && w.serial == self.serial).map_or(n, |w| n.max(w.end - 1));
+        n <= self.lpp() && self.foot_with(extra).is_none_or(|y| self.s.grid(low() + self.bottom_lines - 1) + self.s.leading + FN_LEAD - FN_GAP < y)
     }
 
     /// where the text has to end: the page bottom, or above the footnotes
     /// collected so far (see `fits`)
     fn trap(&self) -> i32 {
         let bottom = self.s.grid(self.lpp() - 1) + 1;
-        self.foot_with(0).map_or(bottom, |y| bottom.min(y - self.s.leading - FN_LEAD + FN_GAP))
+        self.foot_with(0).map_or(bottom, |y| bottom.min(y - (1 + self.bottom_lines) * self.s.leading - FN_LEAD + FN_GAP))
     }
 
     /// the footnotes collected, with their rule
@@ -2903,8 +2957,13 @@ impl Pages {
         }
         let carry = self.flush_margin();
         self.flush_notes();
+        self.place_bottoms();
         self.place_feet();
         self.pages.push(Vec::new());
+        for img in std::mem::take(&mut self.own_pages) {
+            self.alone(img);
+            self.pages.push(Vec::new());
+        }
         self.n = 0;
         self.top_n = 0;
         self.notes = std::mem::take(&mut self.deferred_notes);
@@ -2924,7 +2983,152 @@ impl Pages {
         if let Some(c) = &mut self.cols {
             (c.i, c.top, c.start, c.end, c.used, c.foot) = (0, 0, start, 0, 0, None);
         }
+        for img in std::mem::take(&mut self.waiting_bottoms) {
+            self.at_bottom(img);
+        }
         self.waiting_floats();
+        self.head_n = self.n;
+    }
+
+    /// a picture for the bottom of the page, of this one if it has room
+    fn at_bottom(&mut self, mut img: Image) {
+        if self.at_top() {
+            let room = (self.lpp() - 3) * self.s.leading;
+            if self.bottoms.is_empty() && self.picture_height(&img) > room {
+                self.fit_height(&mut img, room);
+            }
+        }
+        let lines = (self.picture_height(&img) + self.s.leading - 1) / self.s.leading + 1;
+        if self.waiting_bottoms.is_empty() && self.fits(self.low() + lines - 1, 0) {
+            self.bottom_lines += lines;
+            self.bottoms.push(img);
+        } else {
+            self.waiting_bottoms.push(img);
+        }
+    }
+
+    /// the page is done: those at its bottom, above the footnotes
+    fn place_bottoms(&mut self) {
+        let s = self.sheet.clone();
+        let mut end = self.foot.map_or(s.grid(s.lines_per_page()), |y| y - s.leading * 2 / 5);
+        for img in std::mem::take(&mut self.bottoms).into_iter().rev() {
+            let y = end - self.picture_height(&img);
+            self.picture(&img, s.left + (s.line_length() - img.w) / 2, y, 2 * s.left + s.line_length());
+            end = y - s.leading;
+        }
+        self.bottom_lines = 0;
+    }
+
+    /// a picture on the page that was just begun, in its middle
+    fn alone(&mut self, mut img: Image) {
+        let s = self.sheet.clone();
+        let (top, room) = (s.grid(0) - s.size, s.grid(s.lines_per_page() - 1) - s.grid(0) + s.size);
+        if self.picture_height(&img) > room {
+            self.fit_height(&mut img, room);
+        }
+        let y = top + (room - self.picture_height(&img)) / 2;
+        self.picture(&img, s.left + (s.line_length() - img.w) / 2, y, 2 * s.left + s.line_length());
+    }
+
+    /// how high a picture is with its caption
+    fn picture_height(&self, img: &Image) -> i32 {
+        let lines = img.label_lines();
+        img.h + if lines > 0 { LABEL_DROP + (lines - 1) * self.s.label_lead() } else { 0 }
+    }
+
+    /// makes it smaller, to be so high with its caption
+    fn fit_height(&self, img: &mut Image, room: i32) {
+        let high = (room - (self.picture_height(img) - img.h)).max(self.s.leading);
+        if high < img.h {
+            img.scale((i64::from(img.w) * i64::from(high) / i64::from(img.h)) as i32);
+        }
+    }
+
+    /// a picture at the top of this page: what is there moves down, but not the
+    /// headings that begin it. Gives it back if there is no room.
+    fn at_page_head(&mut self, img: Image) -> Option<Image> {
+        if self.cols.is_some() || !self.floats.is_empty() || !self.image_fits(&img, self.low()) {
+            return Some(img);
+        }
+        let lines = self.image_lines(&img, IMG_SHIM_DEFERRED);
+        let (from, down) = (self.s.grid(self.head_n - 1) + self.s.leading / 10, lines * self.s.leading);
+        for m in self.page() {
+            let y = m.y();
+            if *y > from {
+                *y += down;
+            }
+        }
+        for (y, ..) in self.margin.iter_mut().flatten().filter(|(y, ..)| *y > from) {
+            *y += down;
+        }
+        if let Some(w) = self.wrap.as_mut().filter(|w| w.serial == self.serial) {
+            w.end += lines;
+        }
+        self.image(&img, self.head_n, IMG_SHIM_DEFERRED);
+        self.head_n += lines;
+        self.n += lines;
+        None
+    }
+
+    /// the first grid line below the text and the picture beside it
+    fn low(&self) -> i32 {
+        self.wrap.filter(|w| w.serial == self.serial).map_or(self.n, |w| self.n.max(w.end))
+    }
+
+    /// the lines from `n` on that are beside a picture there
+    fn beside_lines(&self, img: &Image, n: i32) -> i32 {
+        let s = &self.s;
+        let end = s.grid(n) - s.size * 7 / 10 + self.picture_height(img) + s.size * 3 / 4;
+        (n + 1..).find(|n| s.grid(*n) - s.size * 7 / 10 >= end).unwrap_or(n + 1) - n
+    }
+
+    /// puts the next picture that waits for text to stand beside where the text
+    /// is; `must`: on a page of its own if need be. Is there one now?
+    fn place_beside(&mut self, must: bool) -> bool {
+        if self.wrap.is_some_and(|w| w.serial == self.serial && w.end > self.n) || self.beside.is_empty() {
+            return false;
+        }
+        let fits = |p: &Pages, img: &Image| {
+            let end = p.s.grid(p.n) - p.s.size * 7 / 10 + p.picture_height(img);
+            end <= p.s.grid(p.lpp()) && p.fits(p.n + p.beside_lines(img, p.n) - 1, 0)
+        };
+        if !fits(self, &self.beside[0]) {
+            while !fits(self, &self.beside[0]) && (!self.at_top() || !self.bottoms.is_empty()) {
+                if !must {
+                    return false;
+                }
+                self.next_page();
+            }
+            if !fits(self, &self.beside[0]) {
+                // too high for any page
+                let mut img = self.beside.remove(0);
+                self.fit_height(&mut img, (self.trap() - self.s.grid(self.n) - self.s.leading).max(self.s.leading));
+                self.beside.insert(0, img);
+            }
+        }
+        let img = self.beside.remove(0);
+        let s = self.s.clone();
+        let left = img.place == Place::Left;
+        let x = if left { s.left } else { s.left + s.line_length() - img.w };
+        self.picture(&img, x, s.grid(self.n) - s.size * 7 / 10, 2 * x + img.w);
+        self.wrap = Some(Wrap { serial: self.serial, end: self.n + self.beside_lines(&img, self.n), w: img.w + ROW_GAP, left });
+        true
+    }
+
+    /// what follows is set below the pictures beside the text; `all`: also
+    /// those that found no room yet
+    fn clear(&mut self, all: bool) {
+        if self.wrap.is_none() && self.beside.is_empty() {
+            return;
+        }
+        loop {
+            if let Some(w) = self.wrap.take().filter(|w| w.serial == self.serial) {
+                self.n = self.n.max(w.end);
+            }
+            if !self.place_beside(all) {
+                break;
+            }
+        }
     }
 
     /// a page or column where the next line has room: not one that an image
@@ -2941,7 +3145,7 @@ impl Pages {
     fn waiting_floats(&mut self) {
         let mut waiting = std::mem::take(&mut self.floats).into_iter();
         // (columns that begin below other text can be too low)
-        let mut must = self.cols.as_ref().is_none_or(|c| c.top == 0);
+        let mut must = self.bottoms.is_empty() && self.cols.as_ref().is_none_or(|c| c.top == 0);
         while let Some(f) = waiting.next() {
             let fits = match &f {
                 Float::Image(img) => self.image_fits(img, self.n),
@@ -2993,15 +3197,19 @@ impl Pages {
     fn image(&mut self, img: &Image, n: i32, shim: i32) -> i32 {
         let s = self.s.clone();
         let y = s.grid(n);
-        let left = s.left + (s.line_length() - img.w) / 2;
-        for (x, i) in &img.row {
-            self.draw(i, left + x, y, 2 * (left + x) + i.w);
-        }
-        self.draw(img, left, y, 2 * s.left + s.line_length());
+        self.picture(img, s.left + (s.line_length() - img.w) / 2, y, 2 * s.left + s.line_length());
         let next = n + self.image_lines(img, shim);
         // the extra line below a float is lost at the bottom of the
         // page: the text still takes the last line (measured)
         if next == s.lines_per_page() + 1 { next - 1 } else { next }
+    }
+
+    /// a picture or a row of them; the caption is centered at half of `middle`
+    fn picture(&mut self, img: &Image, left: i32, y: i32, middle: i32) {
+        for (x, i) in &img.row {
+            self.draw(i, left + x, y, 2 * (left + x) + i.w);
+        }
+        self.draw(img, left, y, middle);
     }
 
     /// a picture and its caption, centered at half of `middle`
@@ -3020,7 +3228,7 @@ impl Pages {
     }
 
     fn finish(mut self) -> Vec<Vec<Mark>> {
-        while !self.deferred_notes.is_empty() || !self.floats.is_empty() {
+        while !self.deferred_notes.is_empty() || !self.floats.is_empty() || !self.waiting_bottoms.is_empty() {
             self.new_page();
         }
         while self.margin.iter().any(|m| !m.is_empty()) {
@@ -3032,7 +3240,14 @@ impl Pages {
             self.new_page();
         }
         self.flush_notes();
+        self.place_bottoms();
         self.place_feet();
+        for img in std::mem::take(&mut self.own_pages) {
+            if !self.page().is_empty() {
+                self.pages.push(Vec::new());
+            }
+            self.alone(img);
+        }
         self.pages
     }
 }
@@ -3163,8 +3378,22 @@ impl Renderer {
             next += 1;
             // a document that starts with a paragraph, a code block or an
             // image starts a line lower, one with a list does not
-            if st.first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Image(_) | Block::Table { .. } | Block::Rule) {
+            if st.first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Table { .. } | Block::Rule)
+                || st.first_block && matches!(block, Block::Image(i) if matches!(i.place, Place::Flow | Place::Here))
+            {
                 p.n += 1;
+            }
+            if st.first_block {
+                p.head_n = p.n;
+            }
+            // only text stands beside a picture
+            match block {
+                Block::Space | Block::Blank | Block::LeftNote(_) | Block::Skip(_) | Block::Need(_) | Block::Bars(_) => {}
+                Block::Para { item, bars, .. } if bars.is_empty() && item.as_ref().is_none_or(|i| i.page.is_none()) => {}
+                Block::Image(i) if i.place != Place::Here => {}
+                Block::NewPage | Block::Columns(_) => p.clear(true),
+                Block::Heading { level, .. } => p.clear(s.headings[(*level as usize).min(2)].new_page),
+                _ => p.clear(false),
             }
             match block {
                 Block::Space => {
@@ -3216,6 +3445,8 @@ impl Renderer {
                     // starts on line 3, whatever its level; no blank line
                     // right after the date heading's rule
                     let hs = &s.headings[(*level as usize).min(2)];
+                    let heads = st.first_block || hs.new_page || p.n <= p.head_n + 1;
+                    let serial = p.serial;
                     if hs.new_page {
                         if st.first_block {
                             // every such page starts on the same line
@@ -3287,6 +3518,9 @@ impl Renderer {
                         p.n += 1;
                     }
                     p.n += hs.space_after;
+                    if heads || p.serial != serial {
+                        p.head_n = p.n;
+                    }
                 }
                 Block::LeftNote(Tagged { items, tag }) => {
                     st.rule_space = false;
@@ -3364,7 +3598,11 @@ impl Renderer {
                     // blank lines between paragraphs, but not
                     // between the items of a list, nor at the top of a page
                     if s.para_space > 0 && !p.at_top() && !joined {
-                        if let Some(Block::Para { item: prev_item, .. }) = bi.checked_sub(1).and_then(|i| blocks.get(i)) {
+                        // (a picture beside the text or elsewhere on the page is not between them)
+                        let gap = |b: &&Block| matches!(b, Block::Space | Block::Blank) || matches!(b, Block::Image(i) if i.place != Place::Flow && i.place != Place::Here);
+                        let moved = blocks[..bi].iter().rev().take_while(gap).any(|b| matches!(b, Block::Image(_)));
+                        let above = if moved { blocks[..bi].iter().rev().find(|b| !gap(b)) } else { blocks[..bi].last() };
+                        if let Some(Block::Para { item: prev_item, .. }) = above {
                             if !(prev_item.is_some() && item.is_some()) {
                                 p.n += s.para_space;
                             }
@@ -3408,14 +3646,45 @@ impl Renderer {
                         .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
                         .unwrap_or(0);
                     // (nor are the entries of an index stretched)
+                    if bars.is_empty() && page.is_none() {
+                        p.place_beside(false);
+                    }
                     breaker.rag = s.ragged || page.is_some() || item.as_ref().is_some_and(|i| i.first_x.is_some() && i.name.is_none());
+                    // beside a picture, where that leaves room for text
+                    let mut beside = (0, 0, 0);
+                    if let Some(w) = p.wrap.filter(|w| w.serial == p.serial && w.end > p.n) {
+                        if ll - w.w - shift.max(first.1) >= 8 * s.size {
+                            beside = ((w.end - p.n) as usize, w.w, if w.left { w.w } else { 0 });
+                        } else {
+                            p.clear(false);
+                        }
+                    }
+                    breaker.beside = beside;
                     let mut lines = tagged(breaker.break_paragraph(items, ll, shift, first), *tag);
+                    // (it may go on on the next page, where nothing is beside it)
+                    while beside.0 > 0 {
+                        let (count, notes) = (lines.len(), |k: usize| lines[..k].iter().flat_map(|l| &l.marks).map(|m| note_lines[*m].len()).sum::<usize>());
+                        let columns = p.cols.is_some();
+                        let least = if count < (s.orphans + s.widows) as usize { count } else { s.orphans as usize };
+                        let last = count.saturating_sub(s.widows as usize);
+                        let ends = |i: usize| {
+                            !p.fits(p.n + i as i32, notes(i + 1).min(MOVED_NOTES))
+                                || !columns && i == 0 && !p.fits(p.n + least as i32 - 1, notes(least).min(MOVED_NOTES))
+                                || !columns && i == last && i >= s.orphans as usize && !p.fits(p.n + s.widows - 1 + i as i32, notes(count).min(MOVED_NOTES))
+                        };
+                        let Some(k) = (0..count.min(beside.0)).find(|i| ends(*i)) else { break };
+                        beside.0 = k;
+                        breaker.beside = if k > 0 { beside } else { (0, 0, 0) };
+                        lines = tagged(breaker.break_paragraph(items, ll, shift, first), *tag);
+                    }
+                    let aside = if beside.0 > 0 { beside.2 } else { 0 };
+                    breaker.beside = (0, 0, 0);
                     // more of it follows after a line break
                     if let (Some(Block::Para { joined: true, .. }), Some(l)) = (blocks.get(bi + 1), lines.last_mut()) {
                         l.spaces.push((l.glyphs.len(), 1));
                     }
                     breaker.rag = false;
-                    if typo_on {
+                    if typo_on && beside.0 == 0 {
                         self.levers(items, &lines, ll, shift, first, breaker.trailing, p.pages.len());
                     }
                     breaker.trailing = 0;
@@ -3448,6 +3717,10 @@ impl Renderer {
                     if dc_lines > 0 && !p.fits(p.n + dc_lines as i32 - 1, 0) {
                         p.next_page();
                     }
+                    // no room beside the picture after all
+                    if beside.0 == 0 && p.wrap.is_some_and(|w| w.serial == p.serial && w.end > p.n) {
+                        p.clear(false);
+                    }
                     if !notes.is_empty() {
                         // margin notes start level with the paragraph's first line
                         if !p.fits(p.n, 0) {
@@ -3473,7 +3746,7 @@ impl Renderer {
                             dbg: None,
                             expand: 0,
                         };
-                        p.page().push(Mark::Line { y, x: s.left + inset, line, color: None });
+                        p.page().push(Mark::Line { y, x: s.left + inset + aside, line, color: None });
                     }
                     let last = lines.len().saturating_sub(1);
                     // a chapter in the contents stays with its first section
@@ -3493,6 +3766,13 @@ impl Renderer {
                         }
                         if !p.fits(p.n, 0) || i as i32 == ends && ends >= orphans && widows > 1 && !p.at_top() && !p.fits(p.n + widows - 1, tail) {
                             p.next_page();
+                        }
+                        // (a line as long as the others goes below the picture)
+                        if i >= beside.0 && p.wrap.is_some_and(|w| w.serial == p.serial && w.end > p.n) {
+                            p.n = p.low();
+                            if !p.fits(p.n, 0) {
+                                p.next_page();
+                            }
                         }
                         let own: Vec<Line> = l.marks.iter().flat_map(|m| note_lines[*m].iter().cloned()).collect();
                         if !own.is_empty() {
@@ -3516,12 +3796,12 @@ impl Renderer {
                             if let Some(name) = &it.name {
                                 p.page().push(Mark::Bookmark { y: y - s.leading, name: name.clone(), title: String::new(), level: 0 });
                             }
-                            let x = s.left + inset + it.bullet_x;
+                            let x = s.left + inset + aside + it.bullet_x;
                             match &it.bullet {
                                 Bullet::Line(line) => p.page().push(Mark::Line { y, x, line: line.clone(), color: s.marker_color.clone().filter(|_| it.page.is_none()) }),
                                 Bullet::Box(done, tag) => {
                                     let side = s.size * 62 / 100;
-                                    let right = s.left + inset + it.text_x - s.size / 3;
+                                    let right = s.left + inset + aside + it.text_x - s.size / 3;
                                     p.page().push(self.tick_box(right - side, y - side, side, *done, *tag));
                                 }
                                 Bullet::None => {}
@@ -3673,21 +3953,63 @@ impl Renderer {
                         p.n -= 1;
                     }
                     // one sized by the style is made up to half smaller
-                    let room = p.image_room(img, p.n);
+                    let room = p.image_room(img, p.low());
                     let mut img = img.clone();
                     if p.cols.is_some() && img.w > ll {
                         img.scale(ll);
                     }
-                    if img.shrinks && img.h > room && img.h <= 2 * room {
+                    if img.shrinks && !img.place.beside() && img.place != Place::Page && img.h > room && img.h <= 2 * room {
                         img.w = (i64::from(img.w) * i64::from(room) / i64::from(img.h)) as i32;
                         img.h = room;
+                    }
+                    let mut place = img.place;
+                    if place.beside() && ll - img.w - ROW_GAP < 8 * s.size || p.cols.is_some() && matches!(place, Place::Top | Place::Bottom | Place::Page) {
+                        place = Place::Flow;
+                    }
+                    match place {
+                        Place::Flow | Place::Here => {}
+                        Place::Left | Place::Right => {
+                            next = close_gap(p, blank, blocks, next);
+                            p.beside.push(img);
+                            continue;
+                        }
+                        Place::Page if p.page().is_empty() && p.notes.is_empty() && p.deferred_notes.is_empty() && p.bottoms.is_empty() => {
+                            // (what follows finds this page full)
+                            p.alone(img);
+                            p.n = s.lines_per_page() + 1;
+                            next = close_gap(p, blank, blocks, next);
+                            st.first_block = false;
+                            continue;
+                        }
+                        _ => {
+                            next = close_gap(p, blank, blocks, next);
+                            match place {
+                                Place::Page => p.own_pages.push(img),
+                                Place::Bottom => p.at_bottom(img),
+                                _ => {
+                                    let left = p.at_page_head(img);
+                                    p.floats.extend(left.map(Float::Image));
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                    if place == Place::Here && !p.at_top() && !p.image_fits(&img, p.n) {
+                        p.next_page();
                     }
                     let img = &img;
                     // a float that does not fit waits for the next page, and
                     // so do those after it; on an empty page it goes in
                     // anyway
                     let waits = p.floats.iter().any(|f| matches!(f, Float::Image(_)));
-                    if !waits && (p.at_top() && p.cols.as_ref().is_none_or(|c| c.top == 0) || p.image_fits(img, p.n)) {
+                    let fits = |p: &Pages| p.at_top() && p.low() == p.n && p.bottoms.is_empty() && p.cols.as_ref().is_none_or(|c| c.top == 0) || p.image_fits(img, p.low());
+                    let mut goes = !waits && fits(p);
+                    if goes && (p.wrap.is_some() || !p.beside.is_empty()) {
+                        // below the one beside the text
+                        p.clear(false);
+                        goes = fits(p);
+                    }
+                    if goes {
                         p.n = p.image(img, p.n, IMG_SHIM);
                     } else {
                         p.floats.push(Float::Image(img.clone()));
@@ -3766,6 +4088,7 @@ impl Renderer {
                 p.new_page();
             }
         }
+        p.clear(true);
     }
 
     /// the footnotes of the line to come. They stand on its page: it moves
@@ -5184,6 +5507,59 @@ mod tests {
         let mut tops: Vec<i32> = many.iter().map(|m| m[1]).collect();
         tops.dedup();
         assert_eq!((many.len(), tops.len()), (9, 3), "{many:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pictures_with_a_place() {
+        let Some(mut r) = diary() else { return };
+        let dir = std::env::temp_dir().join(format!("mato-place-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200'/></svg>";
+        let file = dir.join("a.pdf");
+        std::fs::write(&file, crate::diagram::svg_to_pdf(svg, None).unwrap()).unwrap();
+        let file = file.display();
+        let text = "Some words that go on and on beside it or not, as it may be. ".repeat(8);
+        // page, x, y, width and height
+        let image = |d: &Document| {
+            let of = |(p, m): (usize, &Mark)| if let Mark::Image { y, x, w, h, path: Pic::File(_), .. } = m { Some((p, *x, *y, *w, *h)) } else { None };
+            d.pages.iter().enumerate().flat_map(|(p, page)| page.marks.iter().map(move |m| (p, m))).find_map(of).unwrap()
+        };
+        // y, left and right of each line of the text
+        let lines = |d: &Document, p: usize| -> Vec<(i32, i32, i32)> {
+            let of = |m: &Mark| if let Mark::Line { y, x, line, .. } = m { Some((*y, x + line.x0, x + line.x0 + line.width)) } else { None };
+            d.pages[p].marks.iter().filter_map(of).collect()
+        };
+        // the text beside it leaves it room, over two paragraphs, and is wide again below
+        for left in [true, false] {
+            let place = if left { "left" } else { "right" };
+            let d = prepared(&mut r, &format!("{text}\n\n![Cap|{place} 40%]({file})\n\n{text}\n\n{text}\n\n{text}\n"));
+            let (p, x, y, w, h) = image(&d);
+            let beside: Vec<_> = lines(&d, p).into_iter().filter(|l| l.0 > y + 2_000 && l.0 < y + h).collect();
+            assert!(beside.len() > 4 && beside.iter().all(|l| if left { l.1 >= x + w } else { l.2 <= x }), "{place} {beside:?} {x} {w}");
+            let wide = beside.iter().map(|l| l.2 - l.1).max().unwrap() + w;
+            assert!(lines(&d, p).iter().any(|l| l.0 > y + h + 20_000 && l.2 - l.1 >= wide), "{place}");
+        }
+        // at the top, above the text before it; at the bottom, below the text after it
+        let d = prepared(&mut r, &format!("{text}\n\n![|top 30%]({file})\n\n{text}\n"));
+        let (p, _, y, _, h) = image(&d);
+        assert!(p == 0 && lines(&d, 0).iter().filter(|l| l.2 - l.1 > 50_000).all(|l| l.0 > y + h));
+        let d = prepared(&mut r, &format!("![|bottom 30%]({file})\n\n{text}\n"));
+        let (p, _, y, ..) = image(&d);
+        let last = lines(&d, 0).iter().filter(|l| l.2 - l.1 > 50_000).map(|l| l.0).max().unwrap();
+        assert!(p == 0 && y > last + 100_000, "{y} {last}");
+        // a page of its own; the text goes on on the page it was on
+        let d = prepared(&mut r, &format!("{text}\n\n![|page]({file})\n\n{text}\n"));
+        assert_eq!((d.pages.len(), image(&d).0), (2, 1));
+        assert!(lines(&d, 0).len() > lines(&d, 1).len());
+        // `here` takes the text after it along, others let it fill the page
+        let page = |r: &mut Renderer, place: &str, n: usize| {
+            let d = prepared(r, &format!("{}![|{place}300x200]({file})\n\nAfterwards.\n", format!("{text}\n\n").repeat(n)));
+            let after = (0..d.pages.len()).find(|p| lines_of(&d, *p).iter().any(|l| l.contains("Afterwards"))).unwrap();
+            (image(&d).0, after)
+        };
+        let n = (1..40).find(|n| page(&mut r, "", *n) == (1, 0)).unwrap();
+        assert_eq!(page(&mut r, "here ", n), (1, 1));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

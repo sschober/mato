@@ -37,6 +37,9 @@ img, svg { max-width: 100%; height: auto; }
 .pictures { display: flex; flex-wrap: wrap; gap: 1em; justify-content: center; align-items: flex-start; margin: 1.2em 0; }
 .pictures figure { margin: 0; min-width: 0; }
 .pictures img { width: 100% !important; height: auto; }
+/* the text goes on beside them */
+figure.left { float: left; margin: 0.3em 1.5em 0.8em 0; max-width: 50%; }
+figure.right { float: right; margin: 0.3em 0 0.8em 1.5em; max-width: 50%; }
 figcaption, caption, .caption { font-size: 0.85em; font-style: italic; margin: 0.5em 0; text-align: center; }
 table { border-collapse: collapse; margin: 1em auto; border-top: 1px solid; border-bottom: 1px solid; }
 th { text-align: left; border-bottom: 1px solid; }

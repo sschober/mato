@@ -33,6 +33,77 @@ pub fn side(s: &str) -> Option<Side> {
     }))
 }
 
+/// where a picture stands
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Place {
+    /// where it is written, or at the top of the next page
+    #[default]
+    Flow,
+    /// where it is written, on the next page if need be
+    Here,
+    Top,
+    Bottom,
+    /// on a page of its own
+    Page,
+    /// with the text beside it
+    Left,
+    Right,
+}
+
+impl Place {
+    fn named(s: &str) -> Option<Place> {
+        Some(match s {
+            "here" => Place::Here,
+            "top" => Place::Top,
+            "bottom" => Place::Bottom,
+            "page" => Place::Page,
+            "left" => Place::Left,
+            "right" => Place::Right,
+            _ => return None,
+        })
+    }
+
+    /// does the text go on beside it?
+    #[must_use]
+    pub fn beside(self) -> bool {
+        matches!(self, Place::Left | Place::Right)
+    }
+}
+
+/// what is written behind the `|` of a picture
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Spec {
+    pub place: Place,
+    pub w: Option<Side>,
+    pub h: Option<Side>,
+}
+
+/// ... from the tree
+#[must_use]
+pub fn spec(size: &Tree) -> Spec {
+    let Tree::ImageSizeSpec(w, h) = size else { return Spec::default() };
+    let (Tree::Literal(w), Tree::Literal(h)) = (&**w, &**h) else { return Spec::default() };
+    let (word, rest) = w.split_once(' ').unwrap_or((w, ""));
+    let (place, w) = Place::named(word).map_or((Place::Flow, w.as_str()), |p| (p, rest));
+    Spec { place, w: side(w), h: side(h).filter(|h| matches!(h, Side::Points(_))) }
+}
+
+/// what is behind a picture's `|`: a place, a size, or both, as the two parts of
+/// [`Tree::ImageSizeSpec`], the place in front of the width
+#[must_use]
+pub fn spec_parts(s: &str) -> Option<(String, String)> {
+    let s = s.trim();
+    let first = s.split_once(char::is_whitespace).unwrap_or((s, ""));
+    let last = s.rsplit_once(char::is_whitespace).map(|(size, place)| (place, size));
+    let Some((place, size)) = std::iter::once(first).chain(last).find(|(p, _)| Place::named(p).is_some()) else {
+        return size_parts(s).map(|(w, h)| (w.into(), h.into()));
+    };
+    if size.is_empty() {
+        return Some((place.into(), String::new()));
+    }
+    size_parts(size).map(|(w, h)| (format!("{place} {w}"), h.into()))
+}
+
 /// width and height in a picture's `|size`, where one may be missing; a
 /// width can stand alone. What is in them is not looked at.
 #[must_use]
@@ -214,6 +285,21 @@ mod tests {
         assert_eq!(super::side("2in"), Some(super::Side::Points(144.0)));
         assert_eq!(super::side("50%"), Some(super::Side::Percent(50.0)));
         assert_eq!((super::side("0"), super::side("3 em"), super::side("")), (None, None, None));
+    }
+
+    #[test]
+    fn places() {
+        use super::{spec_parts, Place};
+        let parts = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+        for (s, p) in [
+            ("right", parts("right", "")), (" right  40% ", parts("right 40%", "")), ("40% right", parts("right 40%", "")), ("left 200x100", parts("left 200", "100")),
+            ("top x9cm", parts("top ", "9cm")), ("50%", parts("50%", "")), ("rightmost", None), ("right wide", None), ("sideways 40%", None),
+        ] {
+            assert_eq!(spec_parts(s), p, "{s}");
+        }
+        let s = super::spec(&image_size(lit("left "), lit("9cm")));
+        assert!(s.place == Place::Left && s.w.is_none() && s.h.is_some());
+        assert_eq!(super::spec(&image_size(lit("200"), lit("100"))).place, Place::Flow);
     }
 
     #[test]

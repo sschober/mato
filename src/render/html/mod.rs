@@ -8,7 +8,7 @@
 //! CSS: HTML has no page margin to place a note in.
 use std::fmt::Write as _;
 
-use crate::process::image_converter::{side, Side};
+use crate::process::image_converter::{spec, Place, Side, Spec};
 use crate::highlight;
 use crate::config::Config;
 use crate::syntax::Align;
@@ -397,16 +397,27 @@ fn has_paragraphs(t: &Tree) -> bool {
     }
 }
 
-/// the width of a picture in CSS, when its size has a unit
-fn width_with_unit(size: &Tree) -> Option<String> {
-    let Tree::ImageSizeSpec(w, h) = size else { return None };
-    let (Tree::Literal(w), Tree::Literal(h)) = (&**w, &**h) else { return None };
-    let css = |s: &str| side(s).filter(|_| s.ends_with(|c: char| !c.is_ascii_digit())).map(css_side);
-    let (w, h) = (css(w), css(h).filter(|h| !h.ends_with('%')));
-    match (w, h) {
-        (Some(w), Some(h)) => Some(format!("width:{w};height:{h}")),
-        (Some(w), None) => Some(format!("width:{w}")),
-        (None, h) => h.map(|h| format!("height:{h}")),
+/// what a picture's `|…` says to a browser: the width where it has a unit,
+/// and the text that goes on beside it. Returns the figure's attributes and
+/// the image's.
+fn placed(size: &Tree) -> (String, String) {
+    let Tree::ImageSizeSpec(w, h) = size else { return Default::default() };
+    let Spec { place, w: across, h: up } = spec(size);
+    let beside = place.beside();
+    // (a size in points alone is for the page; beside text it counts)
+    let unit = |t: &Tree| beside || matches!(t, Tree::Literal(s) if !s.ends_with(|c: char| c.is_ascii_digit()));
+    let mut css = Vec::new();
+    css.extend(across.filter(|_| unit(w)).map(|w| format!("width:{}", css_side(w))));
+    css.extend(up.filter(|_| unit(h)).map(|h| format!("height:{}", css_side(h))));
+    let style = if css.is_empty() { String::new() } else { format!(" style=\"{}\"", css.join(";")) };
+    if !beside {
+        return (String::new(), style);
+    }
+    let class = if place == Place::Left { "left" } else { "right" };
+    // (the figure has the width, for its caption)
+    match across {
+        Some(w) => (format!(" class=\"{class}\" style=\"width:{}\"", css_side(w)), up.map_or_else(String::new, |h| format!(" style=\"height:{}\"", css_side(h)))),
+        None => (format!(" class=\"{class}\" style=\"max-width:40%\""), style),
     }
 }
 
@@ -438,15 +449,13 @@ impl Renderer<'_> {
                 let round = |v: f64| (v * 1000.0).round() / 1000.0;
                 let style = |(p, shape): (&crate::typeset::Picture, &Option<(f64, f64)>)| {
                     let ratio = shape.map(|(w, h)| w / h);
-                    if let Tree::ImageSizeSpec(w, h) = p.size {
-                        let of = |t: &Tree| if let Tree::Literal(s) = t { side(s) } else { None };
-                        let width = of(w).or_else(|| match (of(h)?, ratio?) {
-                            (Side::Points(h), r) => Some(Side::Points(h * r)),
-                            _ => None,
-                        });
-                        if let Some(w) = width {
-                            return format!("flex:0 1 calc({} - 1em)", css_side(w));
-                        }
+                    let Spec { w, h, .. } = spec(p.size);
+                    let width = w.or_else(|| match (h?, ratio?) {
+                        (Side::Points(h), r) => Some(Side::Points(h * r)),
+                        _ => None,
+                    });
+                    if let Some(w) = width {
+                        return format!("flex:0 1 calc({} - 1em)", css_side(w));
                     }
                     match ratio {
                         Some(r) => format!("flex:{0} 1 {1}em;max-width:{2}px", round(r), round(r * 6.0), (r * high).round()),
@@ -715,9 +724,10 @@ impl Renderer<'_> {
                 let url = in_address(&self.render_inner(url));
                 let text = self.render_inner(*text);
                 let link = format!("<a href=\"{url}\"{title}>");
-                match text.strip_prefix("<figure>").and_then(|t| t.split_once('>')) {
+                let figure = text.strip_prefix("<figure").and_then(|t| t.split_once('>'));
+                match figure.and_then(|(of, t)| t.split_once('>').map(|(img, rest)| (of, img, rest))) {
                     // an image: the link is in its figure
-                    Some((img, rest)) if rest.find("</figure>") == Some(rest.len() - "</figure>".len()) => format!("<figure>{link}{img}></a>{rest}"),
+                    Some((of, img, rest)) if rest.find("</figure>") == Some(rest.len() - "</figure>".len()) => format!("<figure{of}>{link}{img}></a>{rest}"),
                     _ => format!("{link}{text}</a>"),
                 }
             }
@@ -867,15 +877,15 @@ impl Renderer<'_> {
             }
             Tree::ImageSizeSpec(_, _) => String::new(), // (part of the image)
             Tree::Image(caption, path, size) => {
-                let style = width_with_unit(&size).map_or_else(String::new, |s| format!(" style=\"{s}\""));
+                let (figure, style) = placed(&size);
                 let (path, title) = with_title(*path);
                 let path_str = self.render_inner(path).replace('"', "&quot;");
                 let caption_html = self.render_inner(*caption);
                 if caption_html.is_empty() {
-                    format!("<figure><img src=\"{path_str}\" alt=\"\"{title}{style}></figure>")
+                    format!("<figure{figure}><img src=\"{path_str}\" alt=\"\"{title}{style}></figure>")
                 } else {
                     format!(
-                        "<figure><img src=\"{}\" alt=\"{}\"{title}{style}><figcaption>{}</figcaption></figure>",
+                        "<figure{figure}><img src=\"{}\" alt=\"{}\"{title}{style}><figcaption>{}</figcaption></figure>",
                         path_str,
                         without_tags(&caption_html),
                         caption_html

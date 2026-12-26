@@ -179,6 +179,9 @@ figure img { max-width: 100%; height: auto; }
 .pictures { display: flex; flex-wrap: wrap; gap: 1em; justify-content: center; align-items: flex-start; margin: 1.5em 0; }
 .pictures figure { margin: 0; min-width: 0; }
 .pictures img { width: 100% !important; height: auto; }
+/* the text goes on beside them */
+figure.left { float: left; margin: 0.3em 1.5em 0.8em 0; max-width: 50%; }
+figure.right { float: right; margin: 0.3em 0 0.8em 1.5em; max-width: 50%; }
 figcaption, caption, .caption { font-size: 0.85em; color: var(--muted); font-style: italic; }
 figcaption { margin-top: 0.4em; }
 caption { caption-side: top; margin-bottom: 0.4em; }

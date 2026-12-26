@@ -953,13 +953,16 @@ pub struct Breaker {
     /// stretched or shrunk, a line costs by how much it falls short of
     /// the measure, hyphens cost more (see `rag_cost`)
     pub rag: bool,
+    /// beside a picture: so many of a paragraph's first lines are so much
+    /// shorter, and begin so much further right
+    pub beside: (usize, i32, i32),
     /// the breaks so far, if they are to be kept
     known: Option<Rc<KnownBreaks>>,
 }
 
 impl Default for Breaker {
     fn default() -> Self {
-        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, rag: false, known: None }
+        Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, rag: false, beside: (0, 0, 0), known: None }
     }
 }
 
@@ -970,12 +973,21 @@ struct Measure {
     narrow: usize,
     first: (i32, i32),
     rest: (i32, i32),
+    /// see `Breaker::beside`
+    beside: (usize, i32, i32),
 }
 
 impl Measure {
     /// line `k` (from 0)
     fn of(&self, k: usize) -> (i32, i32) {
-        if k < self.narrow { self.first } else { self.rest }
+        let (w, indent) = if k < self.narrow { self.first } else { self.rest };
+        let (n, less, right) = self.beside;
+        if k < n { (w - less, indent + right) } else { (w, indent) }
+    }
+
+    /// the line from which on all are alike
+    fn alike(&self) -> usize {
+        self.narrow.max(self.beside.0)
     }
 }
 
@@ -1108,11 +1120,23 @@ impl Search {
     /// (from 1; one more than there are for the end of the paragraph)
     fn run(&self) -> Vec<usize> {
         let m = self.measure;
+        if m.beside.0 == 0 {
+            // (compiled for itself: nearly every paragraph is like this)
+            self.breaks(m.narrow, |k| if k < m.narrow { m.first.0 } else { m.rest.0 })
+        } else {
+            self.breaks(m.alike(), |k| m.of(k).0)
+        }
+    }
+
+    /// ... with lines of the width `of(k)`, all alike from `narrow` on
+    #[inline(always)]
+    fn breaks(&self, narrow: usize, of: impl Fn(usize) -> i32) -> Vec<usize> {
+        let m = self.measure;
         let n = self.ends.len() - 1;
         // the widest measure, for the cut-off of the search
         let tlen = m.rest.0.max(m.first.0);
         let too_long = twice(tlen);
-        let kn = m.narrow + 1;
+        let kn = narrow + 1;
         const INF: i64 = i64::MAX / 4;
         // per breakpoint and fitness class of the line ending there (0
         // very loose, 1 loose, 2 decent, 3 tight): the least demerits,
@@ -1169,9 +1193,9 @@ impl Search {
                     if from.iter().all(|&b| b >= INF) {
                         continue;
                     }
-                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, m.of(k0).0, j == n + 1) else { continue };
-                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < m.of(k0).0 / 6 { SHORT_LAST_DEMERITS } else { 0 };
-                    let k1 = (k0 + 1).min(m.narrow);
+                    let Some((cost, class)) = self.line_cost(nat, nsp, stw, of(k0), j == n + 1) else { continue };
+                    let short_last = if j == n + 1 && i > 0 && nsp == 0 && nat < of(k0) / 6 { SHORT_LAST_DEMERITS } else { 0 };
+                    let k1 = (k0 + 1).min(narrow);
                     let to = j * kn + k1;
                     for (c0, &before) in from.iter().enumerate() {
                         if before >= INF {
@@ -1233,7 +1257,7 @@ impl Breaker {
         // a drop cap) included: breaking them on their own, as if the
         // whole paragraph were that narrow, left them loose
         let (narrow, first_indent) = first;
-        let m = Measure { narrow, first: (line_length - first_indent, first_indent), rest: (line_length - indent, indent) };
+        let m = Measure { narrow, first: (line_length - first_indent, first_indent), rest: (line_length - indent, indent), beside: if self.greedy { (0, 0, 0) } else { self.beside } };
         let mut out = self.set(items, m);
         let mut run = 0u8;
         for d in out.iter_mut().filter_map(|l| l.dbg.as_mut()) {
@@ -1574,7 +1598,7 @@ mod tests {
     /// around it is broken as ever
     #[test]
     fn very_wide_gaps_are_not_all_the_same() {
-        let b = Search { ends: Vec::new(), begins: Vec::new(), measure: Measure { narrow: 0, first: (0, 0), rest: (0, 0) }, rag: false, line_penalty: 10 };
+        let b = Search { ends: Vec::new(), begins: Vec::new(), measure: Measure { narrow: 0, first: (0, 0), rest: (0, 0), beside: (0, 0, 0) }, rag: false, line_penalty: 10 };
         let cost = |short: i32| b.line_cost(100_000 - short, 1, 2_000, 100_000, false).unwrap().0;
         assert!(cost(20_000) < cost(40_000) && cost(40_000) < cost(60_000));
         // a word alone, with the hole behind it

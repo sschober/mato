@@ -899,6 +899,9 @@ mod tests {
             )),
             "![alt|100x100](img.png)"
         );
+        for s in ["![a|right](b.png)", "![a|left 40%](b.png)", "![a|top x9cm](b.png)", "![a|here 300x200](b.png)"] {
+            assert_eq!(fmt(s).trim_end(), s);
+        }
     }
 
     #[test]

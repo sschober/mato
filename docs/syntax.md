@@ -346,6 +346,21 @@ Pictures on the same line of the source stand side by side, each with its captio
 They are as high as each other and together as wide as the line. Many of them are divided into several rows. Sizes
 of their own are kept, as long as there is room. Written on lines of their own, pictures stand below each other.
 
+Where a picture goes can be said as well, with a word behind the `|`, alone or together with a size:
+
+```markdown
+![The harbour|right 40%](harbour.jpg)
+![The tower|page](tower.jpg)
+```
+
+- `left` and `right`: at the edge, and the text goes on beside it, over several paragraphs and lists if need be. A heading,
+  a table or anything else that is not text begins below it. Without a size it is at most 40% of the line wide.
+- `here`: where it is written. If it does not fit there, the text after it moves to the next page with it, instead of filling the page.
+- `top` and `bottom`: at the top or the bottom of this page if there is room, else of the next.
+- `page`: on a page of its own, after the one it is written on.
+
+`top`, `bottom` and `page` do nothing in [columns](#commands). Web pages and e-books have no pages: there only `left` and `right` count.
+
 A photo goes into the PDF with all its pixels, and once, however often it is shown. `mato --image-dpi 300 doc.md`
 leaves it only as many as 300 to the inch need, which makes the PDF much smaller: 300 is enough for print, 150 for
 the screen. A [style sheet](style.md) can say the same. The picture's own file is left alone.

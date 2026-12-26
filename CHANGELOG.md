@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.25.0
+
+- [Where a picture goes](https://sschober.github.io/mato/syntax.html#images) can be said: `![Harbour|right 40%](harbour.jpg)` and `|left` let the text go on beside it, also on
+  web pages and in e-books; `|here` keeps it where it is written, `|top` and `|bottom` put it at the top or the bottom of the page,
+  `|page` on a page of its own. Without such a word everything stays as it was.
+
 ## 0.24.0
 
 - [Pictures on the same line](https://sschober.github.io/mato/syntax.html#images) of the source stand side by side, as high as each other and each with its caption, in the PDF, on
