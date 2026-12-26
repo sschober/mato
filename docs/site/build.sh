@@ -29,7 +29,7 @@ render() {
     local b=$1 h n=1 style=()
     # (lint goes by style.css, so it says nothing on a page with its own)
     if [ -f "$b.css" ]; then style=(--style "$b.css"); else "$mato" lint "$b.md" >"$b.lint" 2>&1 || true; fi
-    timeout 60 "$mato" html --lang en "${style[@]}" "$b.md" -o "$b.html" 2>/dev/null
+    timeout 60 "$mato" html --lang "$lang" "${style[@]}" "$b.md" -o "$b.html" 2>/dev/null
     timeout 60 "$mato" "${style[@]}" "$b.md" -o "$b.pdf" 2>/dev/null
     # (an index is at the end)
     case $b in *-index) n=$(pdfinfo "$b.pdf" | sed -n 's/^Pages: *//p') ;; esac
@@ -40,17 +40,23 @@ render() {
     rm "$b.page.png"
 }
 export -f render
+export lang=en
 
 cp -r "$docs/showcase" "$docs/tutorial" "$work"
 for d in showcase tutorial; do
     (cd "$work/$d" && printf '%s\n' [0-9t]*.md | sed 's/\.md$//' | xargs -P 4 -I{} bash -ec 'render "$1"' _ {})
 done
 
+mkdir -p "$work/de"
+cp -r "$docs/tutorial" "$work/de"
+cp "$docs/de/tutorial/tutorial.md" "$work/de/tutorial"
+(cd "$work/de/tutorial" && lang=de render tutorial)
+
 # the start page: one text in every style, and three close-ups
 cp -r "$docs/site/hero" "$work"
 hero() {
     # the same small sheet for all, or an A4 page would be shown too small
-    printf '@import "%s";\n:root { --lang: en; }\n@page { size: 150mm 192mm; margin: 14mm 36mm 14mm 16mm; }\n' "$1" >"$1.css"
+    printf '@import "%s";\n:root { --lang: %s; }\n@page { size: 150mm 192mm; margin: 14mm 36mm 14mm 16mm; }\n' "$1" "$lang" >"$1.css"
     timeout 60 "$mato" --style "$1.css" tomato.md -o "$1.pdf" 2>/dev/null
     pdftoppm -r 300 -scale-to-x 1300 -scale-to-y -1 -f 1 -l 1 -singlefile -png "$1.pdf" "$1"
     magick "$1.png" -quality 88 "$1.webp"
@@ -67,6 +73,8 @@ export -f hero detail
 (cd "$work/hero"
  { for s in classic book modern letter; do echo "hero $s"; done
    for d in figures paragraph margin; do echo "detail $d"; done; } | sort | xargs -P 4 -I{} bash -ec '{}')
+cp -r "$docs/de/site/hero" "$work/de"
+(cd "$work/de/hero" && export lang=de && printf 'hero %s\n' classic book modern letter | xargs -P 4 -I{} bash -ec '{}')
 
 if [ "${1:-}" = --pictures ]; then
     python3 "$docs/site/build.py" "$work" "$out"

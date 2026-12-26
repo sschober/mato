@@ -46,6 +46,9 @@ pre code:has(.marked) { display: inline-block; min-width: 100%; line-height: 1lh
 .top nav a { color: inherit; text-decoration: none; }
 .top nav a:hover { text-decoration: underline; }
 .top nav a[aria-current] { text-decoration: underline; text-decoration-color: var(--tomato); text-decoration-thickness: 3px; text-underline-offset: .3em; }
+.top .lang { color: inherit; text-underline-offset: .25em; }
+/* the other language stays at the top right, the menu goes below where it needs a line */
+@media (max-width: 1400px) { .top nav { order: 1; flex-basis: 100%; } }
 
 main { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1.2rem 4rem; }
 main.wide { max-width: 72rem; }

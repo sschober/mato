@@ -35,7 +35,7 @@ jobs:
       # is missing here should not go unseen
       - name: Nothing is missing
         run: |
-          for f in docs/site/hero/tomato.md docs/tutorial/tutorial.md docs/showcase/24-formulas.md; do
+          for f in docs/site/hero/tomato.md docs/tutorial/tutorial.md docs/de/site/hero/tomato.md docs/de/tutorial/tutorial.md docs/showcase/24-formulas.md; do
             ./target/release/mato "$f" -o /tmp/page.pdf 2>&1 | tee -a /tmp/said
           done
           ! grep -v ' in [0-9]* ms$' /tmp/said
