@@ -3,7 +3,8 @@
   "mato": "mato 0.23.0",
   "groff": "groff 1.23.0.4063-15ab3-modified",
   "latex": "LuaHBTeX, Version 1.24.0 (TeX Live 2026/Arch Linux)",
-  "computer": "Intel(R) Core(TM) i7-3740QM CPU @ 2.70GHz"
+  "computer": "Intel(R) Core(TM) i7-3740QM CPU @ 2.70GHz",
+  "typst": "typst 0.15.1"
  },
  "words": {
   "chapters": 7101,
@@ -86,7 +87,8 @@
   "mato": 70894,
   "groff": 61559,
   "latex": 67901,
-  "latex-plain": 67512
+  "latex-plain": 67512,
+  "typst": 111520
  },
  "pages": {
   "mato": {
@@ -286,6 +288,56 @@
      0.64,
      7,
      "face. (The Psychologist, to show that he was not unhinged, helped him-"
+    ]
+   ]
+  },
+  "typst": {
+   "pages": 20,
+   "lines": 631,
+   "justified": 516,
+   "mean": 1.2,
+   "spread": 0.33,
+   "over150": 15.9,
+   "over200": 1.7,
+   "under75": 4.8,
+   "hyphens": 4.7,
+   "hyphen_runs": 0,
+   "short_last": 9,
+   "sticking_out": 0,
+   "alone": 0,
+   "badness": [
+    70.1,
+    1.9,
+    1.4,
+    73.4
+   ],
+   "widest": [
+    [
+     2.24,
+     12,
+     "waiting at dinner—for a hot plate. At that the Editor turned to"
+    ],
+    [
+     2.28,
+     14,
+     "“I told some of you last Thursday of the principles of the Time"
+    ],
+    [
+     2.64,
+     17,
+     "“The peculiar risk lay in the possibility of my finding some"
+    ]
+   ],
+   "narrowest": [
+    [
+     0.65,
+     3,
+     "who repeats mystic words. “Yes, I think I see it now,” he said after some"
+    ],
+    [
+     0.65,
+     12,
+     "The Journalist too, would not believe at any price, and joined the Editor"
     ]
    ]
   }

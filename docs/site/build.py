@@ -402,20 +402,17 @@ def benchmarks(out):
     src = DOCS / "benchmarks"
     r = json.loads((src / "results.json").read_text())
     (out / "benchmarks").mkdir(exist_ok=True)
-    for p in ("mato", "groff", "latex"):
+    for p in ("mato", "groff", "latex", "typst"):
         for f in (f"{p}.pdf", f"{p}.webp"):
             shutil.copy(src / f, out / "benchmarks" / f)
     for p in ("mato", "latex"):
         for kind in ("webp", "pdf"):
             shutil.copy(src / f"thesis-{p}.{kind}", out / "benchmarks")
-    for p in PROGRAMS:
-        if (src / f"closeup-{p}.svg").exists():
-            shutil.copy(src / f"closeup-{p}.svg", out / "benchmarks")
+    for p in ("mato", "latex", "typst", "groff"):
+        shutil.copy(src / f"closeup-{p}.svg", out / "benchmarks")
     d = json.loads((src / "pandoc.json").read_text())
-    # (Pandoc with LuaLaTeX sets them like LuaLaTeX alone)
-    pages = r["pages"] | {"typst": d["pages"]["typst-fonts"]}
-    sizes = r["bytes"] | {"typst": d["bytes"]["typst-fonts"]}
-    heads = PROGRAMS | {"typst": "Typst, by Pandoc"}
+    pages = r["pages"]
+    heads = PROGRAMS | {"typst": "Typst"}
     cols = [p for p in heads if p in pages]
     rows = [
         ("Space between words, on average", lambda m: f'{m["mean"] * 100:.0f} %'),
@@ -432,14 +429,14 @@ def benchmarks(out):
     ]
     table = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{heads[p]}</th>' for p in cols) + "</tr></thead><tbody>"
     table += "".join(f'<tr><th scope="row">{name}</th>' + "".join(f"<td>{f(pages[p])}</td>" for p in cols) + "</tr>" for name, f in rows)
-    table += f'<tr><th scope="row">Size of the PDF</th>' + "".join(f'<td>{sizes[p] / 1000:.0f} kB</td>' for p in cols) + "</tr></tbody></table></div>"
+    table += f'<tr><th scope="row">Size of the PDF</th>' + "".join(f'<td>{r["bytes"][p] / 1000:.0f} kB</td>' for p in cols) + "</tr></tbody></table></div>"
     sheets = '<div class="sheets">' + "".join(
         f'<figure><a href="benchmarks/{p}.pdf"><img src="benchmarks/{p}.webp" alt="Page 2, set by {name}" width="1283" height="1819"></a><figcaption>{name}</figcaption></figure>'
-        for p, name in (("mato", "mato"), ("groff", "groff"), ("latex", "LuaLaTeX with microtype"))) + "</div>"
+        for p, name in (("mato", "mato"), ("latex", "LuaLaTeX with microtype"), ("typst", "Typst"), ("groff", "groff"))) + "</div>"
     looks_like = {
         "mato": ("mato", "No space stands out. T and h are one letter. The hyphen and the commas hang over the edge, so the edge looks straight."),
         "latex": ("LuaLaTeX with microtype", "Just as even, with two hyphens where mato needs one, and the spaces after commas a little tighter. T and h are joined, and hyphens and commas hang out."),
-        "latex-plain": ("LuaLaTeX, plain", "Whole lines are a little too wide, and the next one is not. T and h are joined, but nothing hangs over the edge, so a hyphen leaves a small dent in it."),
+        "typst": ("Typst", "Three lines are clearly wider than their neighbours, and only one word is broken. T and h are joined, and hyphens and commas hang out."),
         "groff": ("groff", "Wide gaps from edge to edge, next to lines that are fine. T and h stand apart, and nothing hangs over the edge."),
     }
     closeups = '<div class="closeups">' + "".join(
@@ -468,10 +465,10 @@ def benchmarks(out):
         "chapters": bars(r["seconds"]["chapters"], f'Four chapters, {r["words"]["chapters"]:,} words'),
         "book": bars(r["seconds"]["book"], f'The whole book, {r["words"]["book"]:,} words'),
         "thesis": bars(r["seconds"]["thesis"], "The thesis, from nothing to the finished PDF", names), "thesis pages": looks,
-        "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}. For the part on Pandoc {html.escape(", ".join(d["versions"][:3]))}.</p>',
+        "versions": f'<p>{html.escape(v["mato"])}, {html.escape(v["groff"])}, {html.escape(v["latex"])}; {html.escape(v["computer"].replace("(R)", "").replace("(TM)", ""))}. For the part on Pandoc {html.escape(", ".join(d["versions"][:3]))}. The pages by Typst come from the same version.</p>',
     })
     hard = json.loads((src / "hard.json").read_text())
-    names = {"mato": "mato", "latex": "LuaLaTeX with microtype", "latex-sloppy": "LuaLaTeX, <code>\\sloppy</code>", "groff": "groff"}
+    names = {"mato": "mato", "latex": "LuaLaTeX with microtype", "typst": "Typst", "groff": "groff"}
 
     def column(case, p, m):
         shutil.copy(src / f"hard-{case}-{p}.svg", out / "benchmarks")
@@ -481,7 +478,7 @@ def benchmarks(out):
         alt = re.sub("<.*?>", "", names[p])
         return f'<figure><img src="benchmarks/hard-{case}-{p}.svg" alt="The paragraph set by {alt}" loading="lazy"><figcaption><strong>{names[p]}.</strong> {", ".join(says)}.</figcaption></figure>'
 
-    columns = {case: f'<div class="columns">{"".join(column(case, p, m) for p, m in c["programs"].items())}</div>' for case, c in hard.items()}
+    columns = {case: f'<div class="columns">{"".join(column(case, p, m) for p, m in c["programs"].items() if p in names)}</div>' for case, c in hard.items()}
     filled(out, "typography", "Typography", {"quality": table, "pages": sheets, "closeups": key + closeups, **columns})
     filled(out, "accessibility", "Accessibility", {})
 
@@ -551,7 +548,7 @@ h2    {{ color: #D3321D; }}</code></pre>
 <dt><a href="showcase.html">Showcase</a></dt><dd>Every feature with its source and the set page.</dd>
 <dt><a href="syntax.html">Markup</a></dt><dd>Each mark with its exact rules, and the few differences from GitHub's Markdown.</dd>
 <dt><a href="style.html">Style sheets</a></dt><dd>What a style sheet can set.</dd>
-<dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, groff and LaTeX, from close by, and in numbers with Typst, too.</dd>
+<dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, LaTeX, Typst and groff, from close by and in numbers.</dd>
 <dt><a href="benchmarks.html">Benchmarks</a></dt><dd>How long mato, groff, LaTeX and Pandoc take for the same text.</dd>
 <dt><a href="accessibility.html">Accessibility</a></dt><dd>What screen readers find in the PDFs and web pages.</dd>
 </dl>

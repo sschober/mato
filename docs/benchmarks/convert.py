@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The benchmark's text for the three programs:
+"""The benchmark's text for the programs:
 
     convert.py time-machine.md OUTDIR FONTDIR
 
 FONTDIR has Alegreya-Regular.otf and the others.
 
 writes chapters.* (the first four chapters) and book.* (all of it), each as
-.md, .ms (groff) and .tex (LaTeX). The text knows headings, paragraphs,
+.md, .ms (groff), .tex (LaTeX) and .typ (Typst). The text knows headings, paragraphs,
 *italics* and one footnote.
 """
 import re
@@ -62,6 +62,27 @@ LATEX = r"""%DEFAULT%\documentclass[11pt]{article}
 """
 
 
+# the page of style.css (Typst counts a line from the baseline here, so that lines are 14 points apart)
+TYPST = """#set page(width: 419.5pt, height: 595.3pt, margin: (top: 57pt, right: %RIGHT%pt, bottom: 62pt, left: 57pt), numbering: "1")
+#set text(font: "Alegreya", size: 11pt, number-type: "old-style", lang: "%LANG%", top-edge: 11pt, bottom-edge: 0pt)
+#set par(justify: true, first-line-indent: 13pt, leading: 3pt, spacing: 3pt)
+#show heading: it => { set text(size: 14pt, weight: "regular"); block(above: 28pt, below: 14pt, it.body) }
+"""
+
+
+def typst(blocks, width=306, lang="en"):
+    out = [TYPST.replace("%RIGHT%", f"{419.5 - 57 - width:g}").replace("%LANG%", lang)]
+    for b in blocks:
+        if b.startswith("# "):
+            out.append(f"= {b[2:]}")
+            continue
+        # (an address is a link as it stands)
+        b = re.sub(r"https://\S+|[\\#$@<_`]", lambda m: m[0] if len(m[0]) > 1 else "\\" + m[0], b)
+        b = re.sub(r"\*(.+?)\*", r"#emph[\1]", b)
+        out.append(re.sub(r"\^\((.*)\)", r"#footnote[\1]", b))
+    return "\n\n".join(out) + "\n"
+
+
 def groff(blocks):
     out = [GROFF]
     first = False
@@ -110,6 +131,7 @@ if __name__ == "__main__":
     for name, blocks in [("chapters", book[:fifth]), ("book", book)]:
         (out / f"{name}.md").write_text("\n\n".join(blocks) + "\n")
         (out / f"{name}.ms").write_text(groff(blocks))
+        (out / f"{name}.typ").write_text(typst(blocks))
         (out / f"{name}.tex").write_text(latex(blocks, ALEGREYA, r"\usepackage{microtype}", DEFAULT))
         (out / f"{name}-plain.tex").write_text(latex(blocks, ALEGREYA, "", DEFAULT))
         # (pdfLaTeX cannot read these fonts: with its own, for the time only)

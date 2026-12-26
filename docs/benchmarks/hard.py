@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Paragraphs that are hard to set, by mato, groff and LaTeX:
+"""Paragraphs that are hard to set, by mato, LaTeX, Typst and groff:
 
     hard.py
 
 Writes hard-CASE-PROGRAM.svg and hard.json here, from which docs/site/build.sh
 makes the section "Hard cases" of the page "Typography". Takes the paths that
-run.sh takes from the environment: MATO, GROFF, FONTS, GROFF_FONTS.
+run.sh takes from the environment: MATO, GROFF, TYPST, FONTS, GROFF_FONTS.
 """
 import json
 import os
@@ -23,6 +23,7 @@ import measure
 HERE = Path(__file__).resolve().parent
 MATO = os.environ.get("MATO", str(HERE / "../../target/release/mato"))
 GROFF = os.environ.get("GROFF", "groff")
+TYPST = os.environ.get("TYPST", "typst")
 FONTS = os.environ.get("FONTS", "/usr/share/fonts/OTF")
 GROFF_FONTS = os.environ.get("GROFF_FONTS", str(Path.home() / ".local/share/mato"))
 PAGE = 419.5
@@ -49,13 +50,20 @@ CASES = {
     "german": (130, "de", GERMAN, None),
     "addresses": (190, "en", ADDRESSES, None),
 }
-PROGRAMS = ("mato", "latex", "latex-sloppy", "groff")
+PROGRAMS = ("mato", "latex", "latex-sloppy", "typst", "groff")
+# (measured only, for the text)
+NOT_SHOWN = ("latex-sloppy",)
 
 
 def write(work, case, width, lang, blocks):
     (work / f"{case}.md").write_text("\n\n".join(blocks) + "\n")
     css = (HERE / "style.css").read_text().replace("--lang: en", f"--lang: {lang}").replace("56.5pt 62pt", f"{PAGE - measure.LEFT - width:.1f}pt 62pt")
     (work / f"{case}.css").write_text(css)
+    # (one paragraph alone gets a page that holds all of it)
+    typ = convert.typst(blocks, width, lang)
+    if len(blocks) == 1:
+        typ = typ.replace("595.3pt", "1200pt").replace("first-line-indent: 13pt, ", "")
+    (work / f"{case}.typ").write_text(typ)
     ms = convert.groff(blocks).replace(".nr LL 306p", f".nr LL {width}p")
     # (a paragraph alone is not indented, as mato has it)
     (work / f"{case}.ms").write_text(ms.replace("\n.PP\n", "\n.LP\n") if len(blocks) == 1 else ms)
@@ -83,6 +91,8 @@ def set_it(work, case, lang, program):
     elif program == "groff":
         with open(pdf, "wb") as f:
             subprocess.run([GROFF, "-k", f"-m{lang}", "-ms", "-Tpdf", "-dpaper=a5", "-P-pa5", "-F", GROFF_FONTS, f"{case}.ms"], cwd=work, stdout=f, stderr=subprocess.DEVNULL, check=True)
+    elif program == "typst":
+        subprocess.run([TYPST, "compile", "--ignore-system-fonts", "--font-path", FONTS, f"{case}.typ", pdf.name], cwd=work, capture_output=True, check=True)
     else:
         # (it ends with an error where a line sticks out of the margin, too)
         subprocess.run(["lualatex", "-interaction=batchmode", f"{case}-{program}.tex"], cwd=work, capture_output=True)
@@ -100,14 +110,15 @@ def main():
             if not text:
                 write(work, f"{case}-shown", width, lang, [next(b for b in chapters if b.startswith(" ".join(start)))])
         pdfs = {(c, p): pool.submit(set_it, work, c, CASES[c][1], p) for c in CASES for p in PROGRAMS}
-        shown = {(c, p): pool.submit(set_it, work, f"{c}-shown", CASES[c][1], p) for c, p in pdfs if not CASES[c][2]}
+        shown = {(c, p): pool.submit(set_it, work, f"{c}-shown", CASES[c][1], p) for c, p in pdfs if not CASES[c][2] and p not in NOT_SHOWN}
         for (case, program), pdf in pdfs.items():
             width, _, text, start = CASES[case]
             measure.WIDTH = width
             m = measure.measure(str(pdf.result()))
             results.setdefault(case, {"width": width, "programs": {}})["programs"][program] = m
             start = start or tuple(text.split()[:3])
-            (HERE / f"hard-{case}-{program}.svg").write_text(closeup.column(str(shown.get((case, program), pdf).result()), start, width, 100 if case == "addresses" else 60))
+            if program not in NOT_SHOWN:
+                (HERE / f"hard-{case}-{program}.svg").write_text(closeup.column(str(shown.get((case, program), pdf).result()), start, width, 100 if case == "addresses" else 60))
             if len(sys.argv) > 1:
                 (Path(sys.argv[1]) / pdf.result().name).write_bytes(pdf.result().read_bytes())
     (HERE / "hard.json").write_text(json.dumps(results, indent=1, ensure_ascii=False) + "\n")

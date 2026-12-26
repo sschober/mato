@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets the same text with mato, groff and LaTeX, takes the times and measures
+# Sets the same text with mato, groff and LaTeX (and Typst, for its pages only: its times are in pandoc.sh), takes the times and measures
 # the pages. Leaves results.json, the PDFs of the chapters and pictures of
 # them here, from which docs/site/build.sh makes the pages "Benchmarks" and "Typography":
 #
@@ -11,7 +11,7 @@
 # chapters and book are plain text; thesis has pictures, tables, references, a
 # bibliography, contents and an index (thesis.py). LaTeX sets that one as often as it takes (latex.sh).
 #
-# Needs groff, lualatex and pdflatex (fontspec, microtype, geometry), hyperfine,
+# Needs groff, typst ($TYPST), lualatex and pdflatex (fontspec, microtype, geometry), hyperfine,
 # bibtex, makeindex, pdftoppm and ImageMagick, and Alegreya twice: as OpenType files for mato and
 # LaTeX ($FONTS), and made ready for groff (a font directory with devpdf/,
 # $GROFF_FONTS). LaTeX must have run once before. Nothing else should keep the computer busy meanwhile.
@@ -19,6 +19,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mato=${MATO:-$here/../../target/release/mato}
 groff=${GROFF:-$(command -v groff)}
+export TYPST=${TYPST:-$(command -v typst)}
 fonts=${FONTS:-/usr/share/fonts/OTF}
 groff_fonts=${GROFF_FONTS:-$HOME/.local/share/mato}
 work=$(mktemp -d)
@@ -33,6 +34,7 @@ cat >set.sh <<'E'
 case $1 in
 mato) ./mato "$2.md" -o "$2-mato.pdf" ;;
 groff) "$GROFF" -k -men -ms -Tpdf -dpaper=a5 -P-pa5 -F "$GROFF_FONTS" "$2.ms" >"$2-groff.pdf" ;;
+typst) "$TYPST" compile --ignore-system-fonts --font-path "$FONTS" "$2.typ" "$2-typst.pdf" ;;
 latex) lualatex -interaction=batchmode -jobname="$2-latex" "$2.tex" ;;
 latex-plain) lualatex -interaction=batchmode -jobname="$2-latex-plain" "$2-plain.tex" ;;
 pdflatex) pdflatex -interaction=batchmode -jobname="$2-pdflatex" "$2-pdf.tex" ;;
@@ -41,7 +43,7 @@ thesis-pdflatex) ./latex.sh pdflatex thesis-pdf clean >runs-pdflatex ;;
 thesis-latex) ./latex.sh lualatex thesis clean >runs-latex ;;
 esac >/dev/null 2>"$2-$1.err"
 E
-export GROFF=$groff GROFF_FONTS=$groff_fonts
+export GROFF=$groff GROFF_FONTS=$groff_fonts FONTS=$fonts
 programs="mato groff latex latex-plain pdflatex"
 [ $# -gt 0 ] || set -- chapters book thesis
 if [[ " $* " = *" thesis "* ]]; then
@@ -78,14 +80,16 @@ else
     :
 fi
 [ -f chapters-latex.pdf ] || for p in $programs; do sh set.sh "$p" chapters; done
+sh set.sh typst chapters
 pdfs=()
-for p in mato groff latex latex-plain; do pdfs+=("chapters-$p.pdf"); done
+for p in mato groff latex latex-plain typst; do pdfs+=("chapters-$p.pdf"); done
 python3 "$here/measure.py" "${pdfs[@]}" >measured.json
 {
     "$mato" --version
     "$groff" --version | sed -n '1s/GNU groff version/groff/p'
     lualatex --version | sed -n '1s/^This is //p'
     sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1
+    "$TYPST" --version | sed 's/ (.*//'
 } >versions
 python3 - "$here/results.json" <<'E'
 import json, os, statistics, subprocess, sys
@@ -104,7 +108,7 @@ pages = {f[9:-4]: m for f, m in json.load(open("measured.json")).items()}
 sizes = {p: os.path.getsize(f"chapters-{p}.pdf") for p in pages}
 words = {t: len(open(f"{t}.md").read().split()) for t in ("chapters", "book")}
 v = open("versions").read().splitlines()
-versions = dict(zip(("mato", "groff", "latex", "computer"), v))
+versions = dict(zip(("mato", "groff", "latex", "computer", "typst"), v))
 thesis = old.get("thesis", {})
 if os.path.exists("thesis-mato.pdf"):
     pages_of = lambda f: int(subprocess.run(["pdfinfo", f], capture_output=True, text=True).stdout.split("Pages:")[1].split()[0])
@@ -114,11 +118,11 @@ if os.path.exists("thesis-mato.pdf"):
 json.dump({"versions": versions, "words": words, "seconds": times, "bytes": sizes, "pages": pages, "thesis": thesis}, open(sys.argv[1], "w"), indent=1, ensure_ascii=False)
 E
 # one paragraph from close by
-for p in mato groff latex latex-plain; do python3 -B "$here/closeup.py" "chapters-$p.pdf" "$here/closeup-$p.svg"; done
+for p in mato latex typst groff; do python3 -B "$here/closeup.py" "chapters-$p.pdf" "$here/closeup-$p.svg"; done
 # paragraphs that are hard to set
 MATO=$mato FONTS=$fonts python3 -B "$here/hard.py"
 # one page whole
-for p in mato groff latex; do
+for p in mato groff latex typst; do
     cp "chapters-$p.pdf" "$here/$p.pdf"
     pdftoppm -r 220 -f 2 -l 2 -singlefile -png "chapters-$p.pdf" "$p"
     magick "$p.png" -quality 82 "$here/$p.webp"

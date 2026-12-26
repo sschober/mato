@@ -152,6 +152,56 @@
      ]
     ]
    },
+   "typst": {
+    "pages": 45,
+    "lines": 1485,
+    "justified": 1370,
+    "mean": 2.03,
+    "spread": 0.9,
+    "over150": 67.2,
+    "over200": 45.1,
+    "under75": 1.8,
+    "hyphens": 18.0,
+    "hyphen_runs": 3,
+    "short_last": 4,
+    "sticking_out": 0,
+    "alone": 3,
+    "badness": [
+     2031.9,
+     8.3,
+     0.7,
+     2040.9
+    ],
+    "widest": [
+     [
+      7.63,
+      19,
+      "“It sounds plausible"
+     ],
+     [
+      7.83,
+      11,
+      "“Experimental verifica­"
+     ],
+     [
+      8.1,
+      11,
+      "“Some sleight-of-hand"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.64,
+      31,
+      "days … such days as no human"
+     ],
+     [
+      0.65,
+      4,
+      "is no difference between Time and"
+     ]
+    ]
+   },
    "groff": {
     "pages": 44,
     "lines": 1520,
@@ -354,6 +404,56 @@
       0.68,
       15,
       "Dimensions. Long"
+     ]
+    ]
+   },
+   "typst": {
+    "pages": 75,
+    "lines": 2514,
+    "justified": 2379,
+    "mean": 3.61,
+    "spread": 2.14,
+    "over150": 85.7,
+    "over200": 75.7,
+    "under75": 1.8,
+    "hyphens": 22.3,
+    "hyphen_runs": 22,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 15,
+    "badness": [
+     5640.1,
+     10.6,
+     1.5,
+     5652.1
+    ],
+    "widest": [
+     [
+      13.14,
+      48,
+      "“Story be"
+     ],
+     [
+      14.5,
+      36,
+      "The next"
+     ],
+     [
+      15.05,
+      51,
+      "“But the"
+     ]
+    ],
+    "narrowest": [
+     [
+      0.64,
+      4,
+      "sions, three which"
+     ],
+     [
+      0.64,
+      37,
+      "he’s not back. Says"
      ]
     ]
    },
@@ -562,6 +662,56 @@
      ]
     ]
    },
+   "typst": {
+    "pages": 1,
+    "lines": 17,
+    "justified": 12,
+    "mean": 4.92,
+    "spread": 2.68,
+    "over150": 91.7,
+    "over200": 91.7,
+    "under75": 0.0,
+    "hyphens": 91.7,
+    "hyphen_runs": 1,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 1,
+    "badness": [
+     5602.7,
+     32.4,
+     11.8,
+     5646.8
+    ],
+    "widest": [
+     [
+      6.72,
+      1,
+      "rungsgesellschaft verlangt"
+     ],
+     [
+      6.8,
+      1,
+      "eine Unbedenklichkeitsbe­"
+     ],
+     [
+      11.83,
+      1,
+      "Die Haftpflichtversiche­"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.37,
+      1,
+      "ter. Der Geschwindigkeitsbe­"
+     ],
+     [
+      2.1,
+      1,
+      "bleibt die Zwischenfinanzie­"
+     ]
+    ]
+   },
    "groff": {
     "pages": 1,
     "lines": 17,
@@ -764,6 +914,56 @@
       2.79,
       1,
       "for all to read. This page is made by"
+     ]
+    ]
+   },
+   "typst": {
+    "pages": 1,
+    "lines": 11,
+    "justified": 7,
+    "mean": 1.92,
+    "spread": 0.82,
+    "over150": 42.9,
+    "over200": 42.9,
+    "under75": 0.0,
+    "hyphens": 14.3,
+    "hyphen_runs": 0,
+    "short_last": 0,
+    "sticking_out": 0,
+    "alone": 1,
+    "badness": [
+     1297.6,
+     4.5,
+     9.1,
+     1311.3
+    ],
+    "widest": [
+     [
+      2.34,
+      1,
+      "tells how lines are measured in https://"
+     ],
+     [
+      2.41,
+      1,
+      "is made by https://github.com/sschober/"
+     ],
+     [
+      3.52,
+      1,
+      "py from a few lines of text, and it"
+     ]
+    ],
+    "narrowest": [
+     [
+      1.12,
+      1,
+      "org/software/groff/manual/groff.html and"
+     ],
+     [
+      1.18,
+      1,
+      "The manual of groff is at https://www.gnu."
      ]
     ]
    },

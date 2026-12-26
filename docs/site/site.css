@@ -117,8 +117,8 @@ dd { margin: 0 0 1rem; }
 .numbers :is(td, th):last-child { padding-right: 0; }
 .spread { margin: 0 0 1.5rem; }
 .spread img { width: 100%; height: auto; display: block; }
-.sheets { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
-.columns { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.5rem; align-items: start; }
+.sheets { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; }
+.columns { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; align-items: start; }
 .columns img { width: 100%; height: auto; }
 .closeups { width: min(84rem, 100vw - 2.4rem); margin: 0 0 2rem 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 1.5rem; }
 .key { display: flex; flex-wrap: wrap; gap: .2rem 1.6rem; }
@@ -126,6 +126,10 @@ dd { margin: 0 0 1rem; }
 
 .end { border-top: 1px solid var(--line); padding: 1.4rem clamp(1.2rem, 4vw, 4rem) 2.5rem; color: var(--quiet); font-size: 1.1rem; }
 .end p { margin: 0; }
+
+/* four side by side, or two and two */
+@media (max-width: 1300px) { .sheets, .columns { width: min(56rem, 100vw - 2.4rem); grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 860px) {
   .bars th { width: 8.5rem; }
