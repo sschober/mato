@@ -411,13 +411,17 @@ def benchmarks(out):
     for p in PROGRAMS:
         if (src / f"closeup-{p}.svg").exists():
             shutil.copy(src / f"closeup-{p}.svg", out / "benchmarks")
-    pages = r["pages"]
-    cols = [p for p in PROGRAMS if p in pages]
+    d = json.loads((src / "pandoc.json").read_text())
+    # (Pandoc with LuaLaTeX sets them like LuaLaTeX alone)
+    pages = r["pages"] | {"typst": d["pages"]["typst-fonts"]}
+    sizes = r["bytes"] | {"typst": d["bytes"]["typst-fonts"]}
+    heads = PROGRAMS | {"typst": "Typst, by Pandoc"}
+    cols = [p for p in heads if p in pages]
     rows = [
         ("Space between words, on average", lambda m: f'{m["mean"] * 100:.0f} %'),
-        ("Lines with spaces over 150 %", lambda m: f'{m["over150"]} %'),
-        ("Lines with spaces over 200 %", lambda m: f'{m["over200"]} %'),
-        ("Lines with spaces under 75 %", lambda m: f'{m["under75"]} %'),
+        ("Lines with spaces over 150&nbsp;%", lambda m: f'{m["over150"]} %'),
+        ("Lines with spaces over 200&nbsp;%", lambda m: f'{m["over200"]} %'),
+        ("Lines with spaces under 75&nbsp;%", lambda m: f'{m["under75"]} %'),
         ("Widest line", lambda m: f'{m["widest"][-1][0] * 100:.0f} %'),
         ("Lines that end in a hyphen", lambda m: f'{m["hyphens"]} %'),
         ("Three hyphens or more below each other", lambda m: m["hyphen_runs"]),
@@ -426,9 +430,9 @@ def benchmarks(out):
         ("Badness score, less is better", lambda m: f'<strong>{m["badness"][-1]:.0f}</strong>'),
         ("Pages", lambda m: m["pages"]),
     ]
-    table = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{PROGRAMS[p]}</th>' for p in cols) + "</tr></thead><tbody>"
+    table = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{heads[p]}</th>' for p in cols) + "</tr></thead><tbody>"
     table += "".join(f'<tr><th scope="row">{name}</th>' + "".join(f"<td>{f(pages[p])}</td>" for p in cols) + "</tr>" for name, f in rows)
-    table += f'<tr><th scope="row">Size of the PDF</th>' + "".join(f'<td>{r["bytes"][p] / 1000:.0f} kB</td>' for p in cols) + "</tr></tbody></table></div>"
+    table += f'<tr><th scope="row">Size of the PDF</th>' + "".join(f'<td>{sizes[p] / 1000:.0f} kB</td>' for p in cols) + "</tr></tbody></table></div>"
     sheets = '<div class="sheets">' + "".join(
         f'<figure><a href="benchmarks/{p}.pdf"><img src="benchmarks/{p}.webp" alt="Page 2, set by {name}" width="1283" height="1819"></a><figcaption>{name}</figcaption></figure>'
         for p, name in (("mato", "mato"), ("groff", "groff"), ("latex", "LuaLaTeX with microtype"))) + "</div>"
@@ -449,20 +453,15 @@ def benchmarks(out):
         f'<figure class="spread"><a href="benchmarks/thesis-{p}.pdf"><img src="benchmarks/thesis-{p}.webp" alt="Contents, a page with a picture and the index, set by {name}"></a><figcaption><a href="benchmarks/thesis-{p}.pdf">{name}</a>, {t[q]["pages"]} pages, {t[q]["bytes"] / 1e6:.1f} MB</figcaption></figure>'
         for p, q, name in (("mato", "mato", "mato"), ("latex", "pdflatex", "pdfLaTeX")))
     v = r["versions"]
-    d = json.loads((src / "pandoc.json").read_text())
     own = json.loads((src / "commonmark.json").read_text())["sections"].values()
     engines = {"mato": "mato", "typst-fonts": "Typst, one folder", "typst": "Typst, all fonts", "pdflatex": "pdfLaTeX, other font", "latex": "LuaLaTeX"}
     kinds = {"mato": "mato, web page", "html-pandoc": "Pandoc, web page", "epub-mato": "mato, e-book", "epub-pandoc": "Pandoc, e-book"}
     web = d["seconds"]["book"]
-    set_by = {"mato": "mato", "latex": "Pandoc, LuaLaTeX", "typst-fonts": "Pandoc, Typst"}
-    compared = '<div class="table"><table class="numbers"><thead><tr><td></td>' + "".join(f'<th scope="col">{n}</th>' for n in set_by.values()) + "</tr></thead><tbody>"
-    compared += "".join(f'<tr><th scope="row">{name}</th>' + "".join(f'<td>{f(d["pages"][p])}</td>' for p in set_by) + "</tr>" for name, f in rows) + "</tbody></table></div>"
     filled(out, "benchmarks", "Benchmarks", {
         "pandoc line": bars(d["seconds"]["line"], "A single line; all but mato through Pandoc", engines),
         "pandoc chapters": bars(d["seconds"]["chapters"], "Four chapters; all but mato through Pandoc", engines),
         "pandoc book": bars(d["seconds"]["book"], "The whole book; all but mato through Pandoc", engines),
         "pandoc web": bars({p: web["html-mato" if p == "mato" else p] for p in kinds}, "The whole book as a web page and as an e-book", kinds),
-        "pandoc quality": compared,
         "pandoc commonmark": f'{d["commonmark"]["commonmark"]} of {d["commonmark"]["of"]}',
         "pandoc markdown": f'{d["commonmark"]["markdown"]}',
         "mato commonmark": f'{sum(good for good, _ in own)}',
@@ -552,7 +551,7 @@ h2    {{ color: #D3321D; }}</code></pre>
 <dt><a href="showcase.html">Showcase</a></dt><dd>Every feature with its source and the set page.</dd>
 <dt><a href="syntax.html">Markup</a></dt><dd>Each mark with its exact rules, and the few differences from GitHub's Markdown.</dd>
 <dt><a href="style.html">Style sheets</a></dt><dd>What a style sheet can set.</dd>
-<dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, groff and LaTeX, from close by and in numbers.</dd>
+<dt><a href="typography.html">Typography</a></dt><dd>One paragraph set by mato, groff and LaTeX, from close by, and in numbers with Typst, too.</dd>
 <dt><a href="benchmarks.html">Benchmarks</a></dt><dd>How long mato, groff, LaTeX and Pandoc take for the same text.</dd>
 <dt><a href="accessibility.html">Accessibility</a></dt><dd>What screen readers find in the PDFs and web pages.</dd>
 </dl>

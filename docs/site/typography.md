@@ -48,6 +48,10 @@ helped mato get there. Up to version 0.17 it had more wide lines and twice as ma
 it lets spaces shrink as far as TeX does, and stretches the letters before the spaces. LuaLaTeX without microtype, as it comes, leaves some lines sticking out of the
 margin and asks its author to look after them. groff's lines are the loosest.
 
+[Typst](https://typst.app) got the text from [Pandoc](https://pandoc.org), and nothing but the page and the font was set for it.
+It hyphenates almost as seldom as mato, but every sixth line has wide spaces. That is less than half as many as with groff. Pandoc with LuaLaTeX behind it sets the text as evenly
+as LuaLaTeX with microtype does here, so it has no column of its own. Typst is only in this table, not in the pictures or the hard cases.
+
 ## The badness score
 
 It is made up for this page and puts the rows above it in the table into one number. Each justified

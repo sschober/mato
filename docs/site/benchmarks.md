@@ -1,7 +1,7 @@
 # Benchmarks
 
-The same texts set by mato, by groff and by LaTeX. There are two kinds of document: a novel, which is
-nothing but paragraphs, and a thesis, with pictures, tables and references all over.
+How long mato, groff and LaTeX take to set the same texts, and Pandoc, which starts from Markdown like mato. There are two kinds
+of document: a novel, which is nothing but paragraphs, and a thesis, with pictures, tables and references all over.
 
 mato's own author made this comparison. The scripts and the text are in
 [docs/benchmarks](https://github.com/sschober/mato/tree/main/docs/benchmarks), so you can check it. This page is about time;
@@ -53,9 +53,9 @@ version made by hand would compare something else.
 
 The times are the median of five runs, and of two for LuaLaTeX.
 
-## Pandoc
+## From Markdown, with Pandoc
 
-[Pandoc](https://pandoc.org) starts from Markdown, too. It does not set pages itself: for a PDF it hands the
+[Pandoc](https://pandoc.org) does not set pages itself: for a PDF it hands the
 text to another program, here LaTeX or [Typst](https://typst.app). The novel once more, on the same page, from the Markdown to the finished file:
 
 [[pandoc line]]
@@ -72,25 +72,16 @@ Web pages and e-books Pandoc writes itself:
 
 [[pandoc web]]
 
-The pages of the four chapters, measured as on the page [Typography](typography.html):
-
-[[pandoc quality]]
-
-What else sets them apart:
-
-- Pandoc reads and writes dozens of formats, Word among them. mato reads Markdown, and writes PDF, web pages, e-books and man pages.
-- Pandoc keeps closer to the CommonMark standard: with its reader for it, it gets [[pandoc commonmark]] examples right, mato
-  [[mato commonmark]]. Pandoc's own Markdown, which it reads unless told otherwise, goes its own way as well, with [[pandoc markdown]].
-- With LaTeX behind it, Pandoc has all of LaTeX's mathematics and packages.
-- mato has margin notes, diagrams, an index and references to figures built in. Pandoc needs filters or raw LaTeX for them.
-- An alert, `> [!NOTE]`, is a box in mato's PDF. In Pandoc's it is plain text, unless a template sees to it.
-
 ## What this does not show
 
 - How good the pages are: that is on the page [Typography](typography.html).
 - LaTeX and groff can do far more than mato: LaTeX has thousands of packages, for chemistry, units and commutative diagrams among others, and groff has
   drawings and formats for every kind of paper. Of LaTeX's mathematics, mato sets [what LaTeX itself and amsmath have](syntax.html#formulas). If you need those, a fraction of a second is no reason to
   go without.
+- Pandoc has other strings to its bow. It reads and writes dozens of formats, Word among them, and with LaTeX behind it, it has all of LaTeX's
+  mathematics and packages. It keeps closer to the CommonMark standard: with its reader for it, it gets [[pandoc commonmark]] examples right,
+  mato [[mato commonmark]], and Pandoc's own Markdown, which it reads unless told otherwise, [[pandoc markdown]]. mato has margin notes, diagrams, an index, references to figures
+  and boxes for alerts (`> [!NOTE]`) built in, for which Pandoc needs filters, templates or raw LaTeX.
 - An expert gets more out of groff and LaTeX than these plain settings do.
 - groff reads Alegreya from a description that mato's older versions made for it, with all kerning pairs.
   A shorter one would load faster.

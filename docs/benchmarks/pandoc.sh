@@ -90,6 +90,7 @@ for t in ("line", "chapters", "book"):
             name = r["command"].split()[2] if r["command"].startswith("sh ") else r["command"]
             seconds[t][name] = {"median": round(statistics.median(v), 4), "min": round(min(v), 4), "max": round(max(v), 4)}
 pages = {p: measure.measure(f"chapters-{p}.pdf") for p in ("mato", "latex", "typst-fonts")}
+sizes = {p: os.path.getsize(f"chapters-{p}.pdf") for p in pages}
 # the CommonMark examples, judged as commonmark.py judges mato
 judge = {"__file__": here + "/commonmark.py", "__name__": "judge"}
 exec(open(here + "/commonmark.py").read().rsplit("main()", 1)[0], judge)
@@ -106,7 +107,7 @@ def right(reader):
 first = lambda *a: subprocess.run(a, capture_output=True, text=True).stdout.splitlines()[0]
 versions = [first(os.environ["MATO"], "--version"), first(os.environ["PANDOC"], "--version"), re.sub(r" \(.*", "", first(os.environ["TYPST"], "--version"))]
 versions.append(first("lualatex", "--version").removeprefix("This is "))
-json.dump({"versions": versions, "seconds": seconds, "pages": pages, "commonmark": {"of": len(examples), "commonmark": right("commonmark"), "markdown": right("markdown")}},
+json.dump({"versions": versions, "seconds": seconds, "pages": pages, "bytes": sizes, "commonmark": {"of": len(examples), "commonmark": right("commonmark"), "markdown": right("markdown")}},
           open(here + "/pandoc.json", "w"), indent=1, ensure_ascii=False)
 E2
 echo "results in $here/pandoc.json"
