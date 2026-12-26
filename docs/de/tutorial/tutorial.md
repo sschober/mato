@@ -8,7 +8,7 @@ lang: de
 
 %Markdown hinein, ein gesetztes PDF oder eine Webseite heraus. Du
 schreibst einfachen Text mit ein paar Zeichen darin, und mato setzt ihn mit richtiger
-Typografie: Blocksatz, bei dem jeder Absatz als Ganzes umbrochen wird, Silbentrennung,
+Typografie: gleichmäßiger Blocksatz, Silbentrennung,
 Mediävalziffern, Fußnoten, Notizen am Rand und große Initialen.
 Listen, Tabellen, Zitate und Links
 schreibt man wie auf GitHub; die wenigen Unterschiede stehen in der
@@ -72,7 +72,7 @@ wenigen Ausnahmen, die in den Beispielen stehen. `mato -w hallo.md` setzt die Da
 neu, sobald du sie oder ihr Stilblatt speicherst. Das `lang: de` am Anfang sagt, dass der Text deutsch ist; ohne es trennt mato nach englischen Regeln.
 
 Eine Leerzeile trennt Absätze. Ein einzelner Zeilenumbruch im
-Absatz bewirkt nichts; du kannst die Quelle umbrechen, wo du willst.
+Absatz bewirkt nichts; du kannst in der Quelle neue Zeilen beginnen, wo du willst.
 
 ## Text auszeichnen
 
@@ -90,10 +90,10 @@ Zwei Zeichen sind matos eigene. Eine Fußnote folgt direkt auf ihr Wort, mit ein
 Zirkumflex und der Notiz in Klammern:
 
 ```markdown
-Knuth^(Donald E. Knuth, der TeX geschrieben hat.) umbrach Absätze als Ganzes.
+Knuth^(Donald E. Knuth, der TeX geschrieben hat.) betrachtete beim Zeilenumbruch den ganzen Absatz.
 ```
 
-Knuth^(Donald E. Knuth, der TeX geschrieben hat.) umbrach Absätze als Ganzes.
+Knuth^(Donald E. Knuth, der TeX geschrieben hat.) betrachtete beim Zeilenumbruch den ganzen Absatz.
 Die Notiz kommt an den Fuß der Seite und kann selbst
 Auszeichnung und sogar Klammern enthalten.
 
@@ -192,7 +192,7 @@ p    { text-indent: 1.5em; }
 Es geht vom Stil `classic` aus und legt fest: die Sprache für die
 Silbentrennung, eine benannte Farbe, das Papier mit seinen Rändern, die Schrift mit
 Größe und Zeilenhöhe, die Farbe der zweiten Überschriften und den
-Absatzeinzug. Dasselbe Blatt kleidet auch die Seite, die `mato html` schreibt.
+Absatzeinzug. Dasselbe Stilblatt gilt auch für die Webseite, die `mato html` schreibt.
 
 mato sucht auch in `~/.config/mato/style.css`, und `--style DATEI` nennt
 ein anderes. Die Referenz der Stilblätter, `docs/de/style.md`, führt
@@ -236,8 +236,8 @@ entry.md:7:41: warning: footnote '^(' without closing ')', taken as text
 
 `mato lint` gibt dieselben Warnungen aus, ohne etwas zu setzen, und
 findet auch Links auf Anker, die es nicht gibt, und Farben außerhalb von
-Kapitelzeichen. Es endet mit 1, wenn es etwas gefunden hat, und taugt damit für
-Skripte und Editoren.
+Kapitelzeichen. Es endet mit 1, wenn es etwas gefunden hat, und lässt sich deshalb gut in
+Skripten und Editoren verwenden.
 
 Drei Fehler sind häufig:
 

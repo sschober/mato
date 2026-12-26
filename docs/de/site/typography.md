@@ -15,15 +15,15 @@ Th beginnt, und die Enden zweier Zeilen.
 
 [[closeups]]
 
-Der Absatz ist ein typischer: Seine [Fehlerpunkte](#the-badness-score) sind etwa die des ganzen Textes.
+Der Absatz ist typisch: Seine [Fehlerpunkte](#the-badness-score) sind etwa die des ganzen Textes.
 
 ## Woher die Unterschiede kommen
 
 - **Zeilenumbruch.** groff füllt eine Zeile nach der anderen und geht nie zurück. Passt das nächste Wort nicht, wird die Zeile
-  gedehnt, so breit die Lücken auch werden. mato, LaTeX und Typst umbrechen einen Absatz als Ganzes: Sie nehmen am Anfang eine etwas
+  gedehnt, so breit die Lücken auch werden. mato, LaTeX und Typst betrachten den ganzen Absatz: Sie nehmen am Anfang eine etwas
   schlechtere Zeile in Kauf, wenn das später eine schlechte erspart.
-- **Gedehnte Buchstaben.** mato, und LaTeX mit dem Paket microtype, machen Buchstaben um ein Haar breiter oder schmaler, zu wenig, um
-  aufzufallen. Die Abstände müssen sich dann weniger ändern. Typst ändert ohne weiteres Zutun nur die Abstände.
+- **Gedehnte Buchstaben.** mato, und LaTeX mit dem Paket microtype, machen Buchstaben minimal breiter oder schmaler, zu wenig, um
+  aufzufallen. Die Abstände müssen sich dann weniger ändern. Typst ändert in der Voreinstellung nur die Abstände.
 - **Ein gerader Rand.** Ein Trennstrich oder ein Komma am Zeilenende ist so leicht, dass der Rand dort eine Delle zu haben scheint. mato,
   microtype und Typst lassen es ein wenig hinausragen.
 - **Verbundene Buchstaben.** T und h sind in Alegreya ein Zeichen. mato, LuaLaTeX und Typst verwenden es; groff kennt nur die
@@ -46,7 +46,7 @@ mato und LuaLaTeX mit microtype liegen gleichauf: Ihre Zeilen sind gleich gleich
 Zeilen, mato etwas weniger Trennungen und weniger Absätze, die mit einem Wortrest enden. Dieser Vergleich
 hat mato dorthin geholfen. Bis Version 0.17 hatte es mehr weite Zeilen und doppelt so viele Trennungen; seitdem
 lässt es Abstände so weit schrumpfen wie TeX und dehnt die Buchstaben vor den Abständen. LuaLaTeX ohne microtype lässt einige Zeilen aus dem
-Rand ragen und bittet seinen Autor, sich darum zu kümmern. groffs Zeilen sind die losesten.
+Rand ragen und meldet sie, damit man sich darum kümmert. Die Zeilen von groff haben die größten Lücken.
 
 Typst trennt wenige Wörter, dafür hat jede sechste seiner Zeilen weite Abstände, weniger als halb so viele wie bei groff. Das sind seine Voreinstellungen;
 [Pandoc](https://pandoc.org) bekommt von ihm dieselben Seiten.
@@ -54,7 +54,7 @@ Typst trennt wenige Wörter, dafür hat jede sechste seiner Zeilen weite Abstän
 ## Die Fehlerpunkte
 
 Sie sind für diese Seite ausgedacht und fassen die Tabellenzeilen darüber in einer Zahl zusammen. Jede Blocksatzzeile
-bekommt die Schlechtigkeit, die TeX selbst ihr gäbe: 0, wenn ihre Abstände die der Schrift sind, 100, wenn sie um die
+bekommt so viele Punkte, wie TeX selbst ihr gäbe: 0, wenn ihre Abstände die der Schrift sind, 100, wenn sie um die
 Hälfte gewachsen oder um ein Drittel geschrumpft sind, achtmal so viel beim Doppelten davon. Ein Trennstrich am Zeilenende zählt 50, wie
 bei LaTeX. Drei Trennungen untereinander, ein Absatz, der mit einem Wortrest endet, eine Zeile, die hinausragt, und ein Wort allein in einer Zeile, die es nicht füllt, zählen je
 100. Die Summe wird durch die Zahl der Zeilen geteilt. mato und LuaLaTeX mit microtype sind so gut wie gleichauf; ihre Abstände
@@ -75,7 +75,7 @@ Noch einmal die vier Kapitel, in 46 mm breiten Zeilen. Der Absatz ist der von ob
 
 [[narrow]]
 
-LaTeX behält ohne weiteres Zutun gleichmäßige Abstände und bezahlt mit Zeilen, die hinausragen; sie überlässt es dem Autor.
+LaTeX hält in der Voreinstellung die Abstände gleichmäßig. Dafür ragen Zeilen hinaus, um die man sich selbst kümmern muss.
 Mit `\sloppy` haben 28 % seiner Zeilen
 Abstände über 200 %. Die anderen füllen jede Zeile. mato hat davon die kleinsten Lücken und trennt dafür die meisten Wörter.
 
@@ -104,18 +104,18 @@ Webadressen im Text, in 67 mm breiten Zeilen. LaTeX bekommt sie in `\url`, die a
 
 [[addresses]]
 
-mato, LaTeX und Typst umbrechen eine Adresse nach einem Schrägstrich oder Punkt, ohne Trennstrich, der wie ein Teil von ihr aussähe. groff, dem man nichts
+Bei mato, LaTeX und Typst geht eine Adresse nach einem Schrägstrich oder Punkt in der nächsten Zeile weiter, ohne Trennstrich, denn der sähe aus wie ein Teil von ihr. groff, dem man nichts
 davon sagt, setzt einen. Zwischen zwei Adressen gibt es wenig zu dehnen, deshalb hat auch mato hier weite Lücken. Typst macht es besser: Seine
 weitesten sind halb so breit. Auch LaTeX mit `\sloppy` ist etwas gleichmäßiger als mato.
 
-Für eine Zeile, die hinausragt, haben die Fehlerpunkte keinen fairen Preis; sie fehlen deshalb, wo es viele sind. Bei den deutschen Wörtern und den Adressen
+Für eine Zeile, die hinausragt, gibt es keine gerechte Punktzahl; wo viele Zeilen hinausragen, fehlen die Fehlerpunkte deshalb. Bei den deutschen Wörtern und den Adressen
 stehen sie für einen einzigen Absatz und sagen weniger als bei den Kapiteln.
 
 Diese Fälle haben auch zwei Fehler in mato gezeigt, die inzwischen behoben sind: Es hielt alle Zeilen mit sehr weiten Lücken für gleich schlecht, und es
-umbrach nicht nach einem Strich, der als `—` getippt ist.
+begann nach einem als `—` getippten Strich nie eine neue Zeile.
 
 ## Was das nicht zeigt
 
 - Abgesehen von den schweren Fällen ist das ein Text in einer Sprache, in bequemer Breite. mato wurde unter anderem an diesem Text abgestimmt, LaTeX nicht.
-- Wer sich auskennt, holt aus LaTeX, Typst und groff mehr heraus als diese schlichten Einstellungen.
+- Wer sich auskennt, holt aus LaTeX, Typst und groff mehr heraus als mit diesen einfachen Einstellungen.
 - Es geht nur um Absätze. Bei [Formeln](syntax.html#formulas) folgt mato den Regeln des TeXbooks und kennt, was LaTeX selbst und amsmath haben, aber nicht, was andere Pakete ergänzen.

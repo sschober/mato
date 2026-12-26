@@ -10,9 +10,8 @@ mato-html - schreibt ein Markdown-Dokument als Webseite
 
 ## BESCHREIBUNG
 
-**mato html** schreibt das Dokument als eine HTML-Seite auf die Standardausgabe. Die
-Seite trägt ihren Stil in sich: Dasselbe Stilblatt, das das PDF kleidet, kleidet auch
-sie. Bilder bleiben, wo sie sind, und heißen wie im Dokument.
+**mato html** schreibt das Dokument als eine HTML-Seite auf die Standardausgabe. Der
+Stil steht in der Seite selbst, und es ist dasselbe Stilblatt wie für das PDF. Bilder bleiben, wo sie sind, und heißen wie im Dokument.
 
 Was nur Papier hat, etwa Seitenzahlen, fällt weg; Notizen und
 Spalten setzt `mato html` dorthin, wo ein Browser sie zeigen kann.
@@ -35,8 +34,8 @@ Spalten setzt `mato html` dorthin, wo ein Browser sie zeigen kann.
   die Sprache, für Anführungszeichen und Silbentrennung.
 
 - `--justif`\
-  lässt die Seite ein Skript von cdn.jsdelivr.net laden, das ganze Absätze
-  umbricht wie im PDF. Ohne diese Option lädt die Seite nichts von anderen Servern.
+  lässt die Seite ein Skript von cdn.jsdelivr.net laden, das die Zeilen
+  so gleichmäßig verteilt wie im PDF. Ohne diese Option lädt die Seite nichts von anderen Servern.
 
 ## RÜCKGABEWERT
 

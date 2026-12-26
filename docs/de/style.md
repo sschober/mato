@@ -74,8 +74,8 @@ die letzte Angabe gewinnt.
 | `.note` | Randnotizen und Kapitelzeichen: `font` und seine Teile, `width`, `margin` (der linke Wert ist der Abstand zum Text) |
 | `.index` | `columns` des Registers |
 
-- `text-align` ist `justify` oder `left`. Linksbündiger Text wird so umbrochen,
-  dass der rechte Rand ruhig bleibt.
+- `text-align` ist `justify` oder `left`. Bei linksbündigem Text achtet mato
+  auf einen ruhigen rechten Rand.
 - `hyphens` ist `auto` oder `none`.
 - `quotes: "„" "“"` setzt deutsche Anführungszeichen in einen englischen Text, `quotes: "“" "”"`
   umgekehrt, `quotes: "«" "»"` französische.
@@ -117,7 +117,7 @@ werden vom System genommen, wenn sie da sind, aber nicht geladen.
 mato setzt jede Zeile auf ein Raster, damit die Zeilen gegenüberliegender Seiten auf gleicher Höhe stehen.
 Senkrechter Abstand zählt deshalb in ganzen Zeilen: `margin: 1lh 0 0` ist eine Leerzeile
 zwischen Absätzen, andere Werte werden auf Zeilen gerundet. Eine große Überschrift
-nimmt so viele Zeilen, wie sie braucht. Die Zeilenhöhe selbst wächst um ein Haar, bis
+nimmt so viele Zeilen, wie sie braucht. Die Zeilenhöhe selbst wächst minimal, bis
 die letzte Zeile einer vollen Seite genau auf dem unteren Rand sitzt.
 
 ## Seitenzahlen, Kopf- und Fußzeilen
@@ -248,9 +248,9 @@ Das sind matos eigene. Wo der Text hell auf dunkel steht, sind sie heller.
 
 ## Die Webseite
 
-`mato html` nimmt dasselbe Blatt in die Seite auf, zusätzlich zu seinem eigenen Grundstil.
+`mato html` nimmt dasselbe Blatt in die Seite auf, zusätzlich zu seinem eigenen, einfachen.
 Was nur für das Web gedacht ist, kommt in `@media screen { … }`; dort ist jedes CSS
-erlaubt, und das PDF sieht nicht hin. `@media print { … }` ist nur für das
+erlaubt, und das PDF beachtet es nicht. `@media print { … }` ist nur für das
 PDF. Auch `@font-face`-Regeln sind für das Web.
 
 Außerhalb von `@media screen` sagt mato, wenn es etwas nicht kennt:

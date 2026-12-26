@@ -11,8 +11,8 @@ mato - setzt Markdown als PDF
 
 ## BESCHREIBUNG
 
-**mato** setzt ein Markdown-Dokument wie ein Buch: Es umbricht jeden Absatz als Ganzes in
-Zeilen, trennt Silben, unterschneidet und schreibt das PDF selbst. Das PDF bekommt den
+**mato** setzt ein Markdown-Dokument wie ein Buch: mit gleichmäßigem
+Blocksatz, Silbentrennung und ausgeglichenen Buchstabenabständen. Das PDF schreibt es selbst. Es bekommt den
 Namen des Dokuments und liegt daneben.
 
 Das Dokument sagt, was die Dinge sind, ein Stilblatt sagt, wie sie aussehen. Es ist

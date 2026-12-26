@@ -79,11 +79,11 @@ Webseiten und E-Books schreibt Pandoc selbst:
   Zeichnungen und Formate für jede Art von Papier. Von LaTeXs Mathematik setzt mato, [was LaTeX selbst und amsmath haben](syntax.html#formulas). Wer das braucht, sollte nicht wegen des Bruchteils einer Sekunde
   darauf verzichten.
 - Pandoc hat andere Stärken. Es liest und schreibt Dutzende Formate, darunter Word, und mit LaTeX dahinter hat es dessen ganze
-  Mathematik und alle Pakete. Es hält sich enger an den CommonMark-Standard: Mit seinem Leser dafür liest es [[pandoc commonmark]] Beispiele richtig,
+  Mathematik und alle Pakete. Es hält sich enger an den CommonMark-Standard: In seinem CommonMark-Modus liest es [[pandoc commonmark]] Beispiele richtig,
   mato [[mato commonmark]], und Pandocs eigenes Markdown, das es liest, wenn man nichts anderes sagt, [[pandoc markdown]]. mato hat Randnotizen, Diagramme, ein Register, Verweise auf Abbildungen
   und Kästen für Hinweise (`> [!NOTE]`) eingebaut; Pandoc braucht dafür Filter, Vorlagen oder rohes LaTeX.
-- Wer sich auskennt, holt aus groff und LaTeX mehr heraus als diese schlichten Einstellungen.
-- groff liest Alegreya aus einer Beschreibung, die matos ältere Versionen dafür gemacht haben, mit allen Unterschneidungspaaren.
+- Wer sich auskennt, holt aus groff und LaTeX mehr heraus als mit diesen einfachen Einstellungen.
+- groff liest Alegreya aus einer Beschreibung, die matos ältere Versionen dafür gemacht haben, mit allen Angaben zu den Buchstabenabständen.
   Eine kürzere wäre schneller geladen.
 
 ## Selbst messen

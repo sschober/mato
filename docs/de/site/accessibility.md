@@ -47,7 +47,7 @@ Zelle mit dem Namen ihrer Spalte lesen. Diese Teile haben eine eigene Marke:
 | Absätze, Zitate | `P`, `BlockQuote` |
 | Listen, auch in Listen | `L`, mit Zeichen und Text jedes Punktes getrennt; das Kästchen einer Aufgabe wird als abgehakt oder offen vorgelesen |
 | Tabellen | `Table`, mit den Zellen der ersten Zeile als Spaltenköpfen und der Beschriftung |
-| Bilder und Diagramme | `Figure`, mit der Unterschrift als Bild in Worten; bei einem Diagramm auch mit dem, was darin steht |
+| Bilder und Diagramme | `Figure`, mit der Unterschrift als Bildbeschreibung, bei einem Diagramm auch mit dessen Beschriftungen |
 | Fußnoten und Randnotizen | `Note`, nach dem Absatz, zu dem sie gehören |
 | Code | `Code`, Zeile für Zeile, mit seiner Einrückung |
 | Links | `Link`, mit der Adresse oder dem Text des Links |

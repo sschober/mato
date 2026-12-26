@@ -59,7 +59,7 @@ Ein Dokument besteht aus Blöcken: Absätzen, Überschriften, Listen, Bildern un
 ### Absätze und Zeilenumbrüche
 
 Eine Leerzeile beginnt einen neuen Absatz. Ein einzelner Zeilenumbruch im Absatz
-heißt nur, dass die Quelle dort umbrochen ist; der Text läuft weiter.
+hat keine Wirkung; der Text läuft weiter.
 Eine Leerzeile direkt vor einer Überschrift beginnt keinen zusätzlichen Absatz.
 
 ### Überschriften
@@ -178,8 +178,8 @@ Eine Tabelle schreibt man mit Strichen zwischen den Spalten und einer Zeile aus 
 
 Die Zeile unter dem Kopf sagt, wie jede Spalte ausgerichtet ist: links, rechts oder mittig.
 Die Striche an den Zeilenenden können wegfallen; `\|` ist ein Strich in einer Zelle. Eine
-Tabelle ist so breit wie ihr Text. Ist er breiter als die Seite, wird der Text in den
-breiten Spalten umbrochen. Geht eine Tabelle auf der nächsten Seite weiter, wiederholt sie ihren Kopf.
+Tabelle ist so breit wie ihr Text. Ist er breiter als die Seite, verteilt sich der Text in den
+breiten Spalten auf mehrere Zeilen. Geht eine Tabelle auf der nächsten Seite weiter, wiederholt sie ihren Kopf.
 
 #### Zellen über mehrere Spalten oder Zeilen
 
@@ -222,7 +222,7 @@ wie er ist, samt Backticks, in der Codeschrift und um den
 Absatzeinzug eingerückt.
 
 Eine Zeile, die zu lang für die Seite ist, geht in der nächsten weiter, etwas mehr eingerückt
-und mit einem kleinen grauen Pfeil, der beim Kopieren des Codes nicht mitkommt. Umbrochen wird
+und mit einem kleinen grauen Pfeil, der beim Kopieren des Codes nicht mitkommt. Der Zeilenwechsel kommt
 an einem Leerzeichen, wenn es eines gibt, sonst nach einem Zeichen wie `/` oder `,`.
 Auf einer Webseite lässt sich der Block stattdessen verschieben.
 
@@ -234,7 +234,7 @@ Diese Sprachen kennt es, auch unter den üblichen Kurznamen wie `rs`, `py` oder 
 Rust, Python, JavaScript, TypeScript, Java, C, C++, Go, Shell-Skripte, SQL, JSON, YAML, TOML, HTML, XML, CSS, BibTeX, `diff` und
 Markdown mit matos eigenen Zeichen.
 
-Code in jeder anderen Sprache bleibt einfarbig, ebenso ein Block ohne Sprache. mato geht nach Wörtern und Zeichen und versteht
+Code in jeder anderen Sprache bleibt einfarbig, ebenso ein Block ohne Sprache. mato erkennt nur Wörter und Zeichen und versteht
 den Code nicht; Typen und Funktionsnamen haben deshalb keine Farbe. Das [Stilblatt](style.md#code-in-colors) kann die
 Farben ändern oder abschalten.
 
@@ -291,7 +291,7 @@ def mean(values):
 ```
 
 Hervorgehobene Zeilen zählen weiterhin ab der ersten Zeile des Blocks. Auf einer Webseite werden die Nummern nicht mitkopiert, und im
-PDF lassen Vorleseprogramme sie aus. Eine lange, umbrochene Zeile hat eine Nummer.
+PDF lassen Vorleseprogramme sie aus. Eine lange Zeile, die in der nächsten weitergeht, hat nur eine Nummer.
 
 ### Metadaten
 
@@ -611,7 +611,7 @@ $$x_{1,2} = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$/loesungen/
 ```
 
 Ein Dollarzeichen auf jeder Seite setzt die Formel in die Zeile, wo sie auch
-nach `=` oder `+` umbrochen werden kann. Zwei setzen sie auf eine eigene Zeile, in die Mitte und mit
+nach `=` oder `+` in die nächste Zeile übergehen kann. Zwei setzen sie auf eine eigene Zeile, in die Mitte und mit
 größeren Zeichen. Ein Geldbetrag ist keine Formel: Nach dem ersten `$` kommt kein Leerzeichen, vor dem
 letzten auch nicht und dahinter keine Ziffer. Wo das nicht reicht, schreibe `\$`.
 
@@ -673,7 +673,7 @@ Nach [(#)](#quadrat) …
 ```
 
 Eine Formel, die breiter ist als der Text, geht im PDF in der nächsten Zeile weiter, vor einem Vergleichszeichen oder einem Plus. Gibt es keine solche
-Stelle, wird sie kleiner, und mato sagt es, wenn es viel ist. `multline`, `split` und `aligned` umbrechen sie, wo du willst.
+Stelle, wird sie kleiner, und mato sagt es, wenn es viel ist. Mit `multline`, `split` und `aligned` bestimmst du selbst, wo eine neue Zeile beginnt.
 
 Andere Pakete gehören nicht dazu, etwa die für Chemie (`\ce`), Einheiten (`\SI`) und kommutative Diagramme (`tikzcd`). Einen Befehl, den mato
 nicht kennt, setzt es, wie er geschrieben ist, und nennt ihn. In einer Markdown-Tabelle schreibe `\mid` oder `\vert` für ein `|`.
@@ -731,7 +731,7 @@ mato kann Bücher und Artikel aus einer Datei zitieren, die sie beschreibt, und 
 bibliography: buecher.bib
 ---
 
-Ein Absatz wird als Ganzes umbrochen [@knuth1981, S. 1119], wie
+Den Zeilenumbruch bestimmt der ganze Absatz [@knuth1981, S. 1119], wie
 @bringhurst2012 empfiehlt [siehe auch @tschichold, Kap. 2; @ruder].
 
 # Literatur
@@ -817,9 +817,9 @@ Das sind die Zeichen innerhalb einer Textzeile: was du schreibst, was daraus wir
 | `%Initiale` | Initiale, zwei Zeilen tief | nur am Zeilenanfang; mit `%%I` drei Zeilen tief |
 | `[text](https://…)` | Link | die Adresse kann paarige Klammern enthalten; im PDF anklickbar, in der Linkfarbe |
 | `[text][name]`, `[name]` | Link | mit einer Zeile `[name]: https://…` irgendwo |
-| `<https://…>`, `https://…`, `<ich@example.com>` | Link | lange Adressen werden nach `/` und `.` umbrochen |
+| `<https://…>`, `https://…`, `<ich@example.com>` | Link | lange Adressen gehen nach `/` und `.` in der nächsten Zeile weiter |
 | zwei Leerzeichen oder `\` am Zeilenende, `<br>` | Zeilenumbruch | |
-| `\*` | das Zeichen selbst | für jedes Zeichen; nicht vor `(`, `%`, `~` und `-`: `\%` ist eine Trennstelle, `\~` ein Leerzeichen, das nicht umbricht, `\-` ein Minus |
+| `\*` | das Zeichen selbst | für jedes Zeichen; nicht vor `(`, `%`, `~` und `-`: `\%` ist eine Trennstelle, `\~` ein geschütztes Leerzeichen, an dem keine Zeile endet, `\-` ein Minus |
 | `&copy;`, `&#8364;` | ©, € | alle Namen, die HTML hat |
 | `[text](#name)` | interner Link | zur Überschrift mit diesem Anker, siehe [Überschriften](#headings) |
 | `[Seite #](#name)` | Seite 12 | die Seite dieser Überschrift, siehe [Inhalt und Seitenzahlen](#contents-and-page-numbers) |
@@ -837,8 +837,8 @@ Ein Emoji, ein Pfeil oder ein griechisches Wort, das der Schrift des Stils fehlt
 Schrift, die auf dem Rechner installiert ist: `🍅`, `⇒`, `λόγος`, `日本`. mato sucht zuerst in
 derselben Schriftfamilie, dann nach einer, die zum Text passt, und nimmt immer dieselbe.
 Emojis sind farbig, wo der Rechner eine Farbschrift dafür hat (Noto Color Emoji,
-Apple Color Emoji); Flaggen, Hauttöne und Familien sind ein Bild. Chinesischer und
-japanischer Text wird zwischen den Zeichen umbrochen.
+Apple Color Emoji); Flaggen, Hauttöne und Familien sind ein Bild. In chinesischem und
+japanischem Text kann nach jedem Zeichen eine neue Zeile beginnen.
 
 Ein Zeichen, das keine Schrift hat, fällt weg, und mato sagt es. Ebenso Arabisch, Hebräisch,
 Thai und die Schriften Indiens, deren Buchstaben sich verbinden, stapeln oder von rechts nach links laufen;
