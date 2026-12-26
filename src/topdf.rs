@@ -28,6 +28,9 @@ pub struct Job {
     pub no_style: bool,
     /// `en` or `de`, whatever the style sheet says
     pub lang: Option<String>,
+    /// photos with no more pixels to the inch than these (0: with all),
+    /// whatever the style sheet says
+    pub image_dpi: Option<u32>,
     /// the typography debug view: None off, Some(false) on, Some(true)
     /// with kerns (`typeset::typo_from_env` reads MATO_DEBUG_TYPO)
     pub typo: Option<bool>,
@@ -116,7 +119,8 @@ impl Job {
         config.lang = setup.lang;
         config.citations = setup.citations;
         config.numbering = setup.numbering;
-        let style = setup.style;
+        let mut style = setup.style;
+        style.image_dpi = self.image_dpi.unwrap_or(style.image_dpi);
         let mut typesetter = typeset::new(style)?;
         typesetter.typo = self.typo;
         let text = self.text()?;

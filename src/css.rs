@@ -220,6 +220,15 @@ fn block_end(s: &str) -> Option<usize> {
     None
 }
 
+/// `--image-dpi`: a number, with or without the unit; none: 0
+#[must_use]
+pub fn image_dpi(s: &str) -> Option<u32> {
+    if s == "none" {
+        return Some(0);
+    }
+    s.strip_suffix("dpi").unwrap_or(s).trim().parse().ok().filter(|n| (36..=2400).contains(n))
+}
+
 fn unquote(s: &str) -> &str {
     let s = s.trim();
     s.strip_prefix(['"', '\'']).and_then(|t| t.strip_suffix(['"', '\''])).unwrap_or(s)
@@ -790,6 +799,12 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     let mut numbering = Numbering::None;
     if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--math-font") {
         st.math_font = Some(v.trim().trim_matches(['"', '\'']).to_string());
+    }
+    if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--image-dpi") {
+        match image_dpi(unquote(v)) {
+            Some(dpi) => st.image_dpi = dpi,
+            None => warnings.push(format!("--image-dpi: 36 to 2400 or none, not '{v}'")),
+        }
     }
     if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--numbering") {
         match unquote(v) {
@@ -1431,6 +1446,9 @@ pub fn write(s: &Setup) -> String {
         }
         o.push_str(" }\n}\n\n");
     }
+    if st.image_dpi > 0 {
+        let _ = writeln!(o, ":root {{ --image-dpi: {}; }}\n", st.image_dpi);
+    }
     if st.columns > 1 {
         let _ = writeln!(o, "body {{ columns: {}; column-gap: {}; }}\n", st.columns, st.column_gap.map_or_else(|| "normal".into(), show_len));
     } else if let Some(g) = st.column_gap {
@@ -1468,6 +1486,8 @@ mod tests {
         let own = of("pre .keyword, pre  code .string { color: #123456; } pre .comment { color: inherit; } pre .marked { background: none; }");
         assert_eq!(own.code_colors[..4], [rgb("#123456"), rgb("#123456"), None, rgb(light[3])]);
         assert_eq!(own.code_marked, None);
+        assert_eq!([":root { --image-dpi: 300; }", ":root { --image-dpi: 150dpi; }", ":root { --image-dpi: none; }", ""].map(|s| of(s).image_dpi), [300, 150, 0, 0]);
+        assert_eq!(read(":root { --image-dpi: fine; }").warnings.len(), 1);
         assert!(of(":root { --code-colors: none; }").code_colors.iter().all(Option::is_none));
         assert_eq!(read(":root { --code-colors: blue; } pre .type { color: red; } pre .keyword { color: 7; }").warnings.len(), 3);
     }

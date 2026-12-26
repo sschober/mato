@@ -947,10 +947,10 @@ impl Parser<'_> {
         // none given: the style's, else the picture's own
         let size = match size {
             None => empty(),
-            Some(size) => match size.split_once('x') {
-                Some((w, h)) => image_size(lit(w.trim()), lit(h.trim())),
+            Some(size) => match crate::process::image_converter::size_parts(size) {
+                Some((w, h)) => image_size(lit(w), lit(h)),
                 None => {
-                    self.warn("image size needs the form WIDTHxHEIGHT");
+                    self.warn("image size needs the form WIDTHxHEIGHT, or a width such as 50% or 8cm");
                     image_size(lit("100"), lit("100"))
                 }
             },

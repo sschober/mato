@@ -71,6 +71,8 @@ struct Writer<'a> {
     warnings: Vec<String>,
     /// the emoji embedded, by font and glyph
     pictures: HashMap<(usize, usize), Option<Embedded>>,
+    /// the files embedded: their objects and sizes there
+    files: HashMap<String, (usize, [f64; 4])>,
     tags: Tags,
     /// the element of the text to come
     tag: usize,
@@ -114,12 +116,14 @@ fn written(src: &Document) -> Result<Writer<'_>, String> {
         outlines: Vec::new(),
         warnings: Vec::new(),
         pictures: HashMap::new(),
+        files: HashMap::new(),
         tags: Tags::new(&src.elements),
         tag: 0,
         fixed: false,
     };
+    let smaller = if src.image_dpi > 0 { w.smaller_pictures() } else { HashMap::new() };
     for p in &src.pages {
-        w.write_page(p);
+        w.write_page(p, &smaller);
     }
     let h = w.fp(src.height);
     w.set_y(h);
@@ -310,7 +314,51 @@ impl Writer<'_> {
         self.tags.place(tag, [x, high - y - h, x + w, high - y]);
     }
 
-    fn write_page(&mut self, p: &Page) {
+    /// the photos with fewer pixels, by the files they stand for: as many as
+    /// the largest place that each has needs
+    fn smaller_pictures(&mut self) -> HashMap<String, String> {
+        let mut widths: BTreeMap<&str, i32> = BTreeMap::new();
+        for m in self.src.pages.iter().flat_map(|p| &p.marks) {
+            if let Mark::Image { w, path: Pic::File(path), .. } = m {
+                if path.ends_with(crate::raster::SUFFIX) {
+                    let widest = widths.entry(path).or_insert(0);
+                    *widest = (*widest).max(*w);
+                }
+            }
+        }
+        let dpi = f64::from(self.src.image_dpi);
+        let all: Vec<(&str, u32)> = widths.into_iter().map(|(p, w)| (p, (f64::from(w) / f64::from(PT) / 72.0 * dpi).round() as u32)).collect();
+        let threads = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, 4);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let mut found = Vec::new();
+        std::thread::scope(|s| {
+            let work = || {
+                let mut out = Vec::new();
+                while let Some((p, w)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    out.push((*p, crate::raster::fit(p, *w)));
+                }
+                out
+            };
+            let others: Vec<_> = (1..threads.min(all.len())).map(|_| s.spawn(work)).collect();
+            found.extend(work());
+            for o in others {
+                found.extend(o.join().unwrap_or_default());
+            }
+        });
+        let mut out = HashMap::new();
+        for (p, r) in found {
+            match r {
+                Ok(Some(small)) => {
+                    out.insert(p.to_string(), small);
+                }
+                Ok(None) => {}
+                Err(e) => self.warnings.push(format!("image {p}: not made smaller ({e})")),
+            }
+        }
+        out
+    }
+
+    fn write_page(&mut self, p: &Page, smaller: &HashMap<String, String>) {
         let (w, h) = (self.fp(self.src.width).integer, self.fp(self.src.height).integer);
         self.page = self.out.add_page(w, h);
         self.page_fonts.clear();
@@ -351,8 +399,13 @@ impl Writer<'_> {
                     self.tag_graphics(*tag);
                     self.place(*tag, *x, *y, *w, *h);
                     let (w, h) = (self.fp(*w), self.fp(*h));
-                    match reader::embed_first_page(&mut self.out, path) {
+                    let path = smaller.get(path).unwrap_or(path);
+                    let known = self.files.get(path).copied();
+                    match known.map_or_else(|| reader::embed_first_page(&mut self.out, path), Ok) {
                         Ok((obj, b)) => {
+                            if known.is_none() {
+                                self.files.insert(path.clone(), (obj, b));
+                            }
                             let page = self.page();
                             let idx = page.xobjects.len();
                             page.xobjects.push(obj);

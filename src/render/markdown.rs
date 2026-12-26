@@ -619,7 +619,11 @@ impl Render for Renderer {
                 self.put(s)
             }
             Tree::Color(b_exp) => format!("\\{{{}}}", self.render(*b_exp)),
-            Tree::ImageSizeSpec(b1, b2) => format!("{}x{}", self.render(*b1), self.render(*b2)),
+            // (`50%` and `8cm` are a size alone)
+            Tree::ImageSizeSpec(b1, b2) => match (self.render(*b1), self.render(*b2)) {
+                (w, h) if h.is_empty() && w.ends_with(|c: char| c == '%' || c.is_ascii_alphabetic()) => w,
+                (w, h) => format!("{w}x{h}"),
+            },
             Tree::VSpace() => String::new(),
             // `%I` drops one line (level 2), `%%I` two, ...
             Tree::DropCap(c, level) => format!("{}{c}", "%".repeat(usize::from(level.max(2) - 1))),

@@ -18,7 +18,7 @@ mato, or nothing:
 | code by indentation | not known: put it between lines of three backticks or `~~~` |
 | HTML | text, but for `<br>` and `<!-- comments -->` |
 | an image within a link | not known |
-| pictures | PNG, JPEG, SVG and PDF in the PDF, no web addresses |
+| pictures | PNG, JPEG, WebP, GIF, SVG and PDF in the PDF, no web addresses |
 
 mato has besides: footnotes and margin notes where they are written, drop caps,
 small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` commands.
@@ -322,6 +322,7 @@ An image is written like a link with a `!` in front. The text in the brackets be
 ```markdown
 ![Caption](picture.jpg)
 ![Caption|200x120](drawing.svg)
+![Caption|50%](picture.jpg)
 ![Caption](picture.jpg "Title")
 ![Caption][harbour]
 
@@ -329,12 +330,25 @@ An image is written like a link with a `!` in front. The text in the brackets be
 ```
 
 The optional `|WIDTHxHEIGHT` gives the size in points; with one of the two, `|200x` or `|x120`, the picture keeps its
-proportions. Without a size a drawing is as large as in a browser, and a photo has its size at 144 dpi, both at most as wide
+proportions. A width can also stand alone, `|50%` of the line, or have a unit: `|8cm`, `|80mm`, `|3in`, `|300px`. Without a size a drawing is as large as in a browser, and a photo has its size at 144 dpi, both at most as wide
 as the line, unless the [style sheet](style.md) says otherwise. The image is centered, with the caption below it in small grey
 italics. When it does not fit on the page, it goes to the top of the next one
-and the text after it fills the page. mato embeds PNG, JPEG (upright,
-as the camera noted it), SVG and PDF (the first page); other formats leave the space empty, with a warning. HTML
-uses an `<img>`, which shows whatever the browser can.
+and the text after it fills the page. mato embeds PNG, JPEG and WebP (upright,
+as the camera noted it), GIF (the first picture), SVG and PDF (the first page); other formats leave the space empty, with a warning. HTML
+uses an `<img>`, which shows whatever the browser can, and follows sizes in percent or with a unit.
+
+Pictures on the same line of the source stand side by side, each with its caption:
+
+```markdown
+![The harbour](harbour.jpg) ![The tower](tower.jpg)
+```
+
+They are as high as each other and together as wide as the line. Many of them are divided into several rows. Sizes
+of their own are kept, as long as there is room. Written on lines of their own, pictures stand below each other.
+
+A photo goes into the PDF with all its pixels, and once, however often it is shown. `mato --image-dpi 300 doc.md`
+leaves it only as many as 300 to the inch need, which makes the PDF much smaller: 300 is enough for print, 150 for
+the screen. A [style sheet](style.md) can say the same. The picture's own file is left alone.
 
 The caption is also what a screen reader says instead of the picture. A picture without one is passed over, see
 [Accessibility](https://sschober.github.io/mato/accessibility.html).

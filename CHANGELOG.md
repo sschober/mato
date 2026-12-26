@@ -4,6 +4,17 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.24.0
+
+- [Pictures on the same line](https://sschober.github.io/mato/syntax.html#images) of the source stand side by side, as high as each other and each with its caption, in the PDF, on
+  web pages and in e-books. They stood below each other. Pictures on lines of their own still do.
+- `mato --image-dpi 300 doc.md`, or `--image-dpi: 300` in a style sheet, leaves photos only the pixels they need: a PDF with large
+  photos becomes a fraction of its size.
+- A picture shown several times is in the PDF once.
+- The size of a picture may be `|50%` of the line, or have a unit: `|8cm`, `|80mm`, `|3in`, `|300px`.
+- WebP and GIF pictures in the PDF.
+- For programs that use mato as a library: `Job` has an `image_dpi`.
+
 ## 0.23.0
 
 - A long text can be kept in [several files](https://sschober.github.io/mato/syntax.html#several-files): `//include chapter.md` puts one in. Numbers, links and the table of contents

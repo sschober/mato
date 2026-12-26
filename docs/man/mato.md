@@ -6,7 +6,7 @@ mato - typesets Markdown into PDF
 
 ## SYNOPSIS
 
-`mato` _FILE.md_ [`-o` _OUT.pdf_] [`-w`] [`--style` _STYLE_]... [`--no-style`] [`--lang` `en`|`de`]\
+`mato` _FILE.md_ [`-o` _OUT.pdf_] [`-w`] [`--style` _STYLE_]... [`--no-style`] [`--lang` `en`|`de`] [`--image-dpi` _N_]\
 `mato` _COMMAND_ [_ARGUMENT_]...
 
 ## DESCRIPTION
@@ -69,6 +69,10 @@ the hyphenation patterns.
 
 - `--no-style`\
   mato's defaults, whatever `style.css` there is.
+
+- `--image-dpi` _N_\
+  leave photos only as many pixels as _N_ to the inch need, 36 to 2400: 300 is enough for print, 150 for the screen.
+  Without it, or with `none`, they have all of theirs, unless the style sheet says otherwise.
 
 - `-l`, `--lang` `en`|`de`\
   the language, for hyphenation and quotation marks. Without it `lang` in the document, else the style

@@ -8,6 +8,44 @@ use crate::{
 
 use crate::Process;
 
+/// one side of a picture's size
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Side {
+    Points(f64),
+    /// of the line's width
+    Percent(f64),
+}
+
+/// `200` (points), `8cm`, `50%`
+#[must_use]
+pub fn side(s: &str) -> Option<Side> {
+    let s = s.trim();
+    let at = s.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(s.len());
+    let n = s[..at].parse::<f64>().ok().filter(|n| *n > 0.0)?;
+    Some(Side::Points(n * match s[at..].trim_start() {
+        "" | "pt" => 1.0,
+        "px" => 0.75,
+        "mm" => 72.0 / 25.4,
+        "cm" => 72.0 / 2.54,
+        "in" => 72.0,
+        "%" => return Some(Side::Percent(n)),
+        _ => return None,
+    }))
+}
+
+/// width and height in a picture's `|size`, where one may be missing; a
+/// width can stand alone. What is in them is not looked at.
+#[must_use]
+pub fn size_parts(s: &str) -> Option<(&str, &str)> {
+    let s = s.trim();
+    if side(s).is_some() {
+        return Some((s, ""));
+    }
+    // (the x of px is none)
+    let at = s.char_indices().find(|(i, c)| *c == 'x' && !(s[..*i].ends_with('p') && side(&s[..=*i]).is_some()))?.0;
+    Some((s[..at].trim(), s[at + 1..].trim()))
+}
+
 /// ImageConverter processor currently only transforms
 /// path information in the image expression.
 /// Ultimately, we want it to do conversion and caching.
@@ -162,6 +200,20 @@ mod tests {
         let result = run(&config, input);
         // Relative path should be prefixed with the source file's parent directory
         assert!(format!("{result:?}").contains("/docs/subdir/pic.png"));
+    }
+
+    #[test]
+    fn sizes() {
+        for (s, parts) in [
+            ("200x120", Some(("200", "120"))), ("200x", Some(("200", ""))), ("x120", Some(("", "120"))), ("50%", Some(("50%", ""))),
+            (" 8cm ", Some(("8cm", ""))), ("300px", Some(("300px", ""))), ("300pxx2in", Some(("300px", "2in"))), ("4cmx3cm", Some(("4cm", "3cm"))),
+            ("200", Some(("200", ""))), ("wide", None),
+        ] {
+            assert_eq!(super::size_parts(s), parts, "{s}");
+        }
+        assert_eq!(super::side("2in"), Some(super::Side::Points(144.0)));
+        assert_eq!(super::side("50%"), Some(super::Side::Percent(50.0)));
+        assert_eq!((super::side("0"), super::side("3 em"), super::side("")), (None, None, None));
     }
 
     #[test]

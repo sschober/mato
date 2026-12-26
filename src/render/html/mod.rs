@@ -8,6 +8,7 @@
 //! CSS: HTML has no page margin to place a note in.
 use std::fmt::Write as _;
 
+use crate::process::image_converter::{side, Side};
 use crate::highlight;
 use crate::config::Config;
 use crate::syntax::Align;
@@ -396,7 +397,84 @@ fn has_paragraphs(t: &Tree) -> bool {
     }
 }
 
+/// the width of a picture in CSS, when its size has a unit
+fn width_with_unit(size: &Tree) -> Option<String> {
+    let Tree::ImageSizeSpec(w, h) = size else { return None };
+    let (Tree::Literal(w), Tree::Literal(h)) = (&**w, &**h) else { return None };
+    let css = |s: &str| side(s).filter(|_| s.ends_with(|c: char| !c.is_ascii_digit())).map(css_side);
+    let (w, h) = (css(w), css(h).filter(|h| !h.ends_with('%')));
+    match (w, h) {
+        (Some(w), Some(h)) => Some(format!("width:{w};height:{h}")),
+        (Some(w), None) => Some(format!("width:{w}")),
+        (None, h) => h.map(|h| format!("height:{h}")),
+    }
+}
+
+fn css_side(s: Side) -> String {
+    match s {
+        Side::Points(n) => format!("{}pt", (n * 100.0).round() / 100.0),
+        Side::Percent(n) => format!("{n}%"),
+    }
+}
+
 impl Renderer<'_> {
+    /// the pictures side by side among the parts of `t`: the first part, how
+    /// many parts, and the style of each picture. They are as high as each
+    /// other, as in the PDF, where mato can read how large they are.
+    fn rows(&self, t: &Tree) -> Vec<(usize, usize, Vec<String>)> {
+        let parts = t.cat_parts();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < parts.len() {
+            let (pictures, n) = crate::typeset::side_by_side(&parts[i..]);
+            if pictures.len() > 1 {
+                let dir = crate::parent_dir(&self.config.source_file);
+                let shapes: Vec<Option<(f64, f64)>> = pictures.iter().map(|p| match p.path {
+                    Tree::Literal(p) => crate::raster::size(&dir.join(p)),
+                    Tree::Titled(p, _) => if let Tree::Literal(p) = &**p { crate::raster::size(&dir.join(p)) } else { None },
+                    _ => None,
+                }).collect();
+                let high = shapes.iter().flatten().map(|s| s.1).fold(0.0, f64::max);
+                let round = |v: f64| (v * 1000.0).round() / 1000.0;
+                let style = |(p, shape): (&crate::typeset::Picture, &Option<(f64, f64)>)| {
+                    let ratio = shape.map(|(w, h)| w / h);
+                    if let Tree::ImageSizeSpec(w, h) = p.size {
+                        let of = |t: &Tree| if let Tree::Literal(s) = t { side(s) } else { None };
+                        let width = of(w).or_else(|| match (of(h)?, ratio?) {
+                            (Side::Points(h), r) => Some(Side::Points(h * r)),
+                            _ => None,
+                        });
+                        if let Some(w) = width {
+                            return format!("flex:0 1 calc({} - 1em)", css_side(w));
+                        }
+                    }
+                    match ratio {
+                        Some(r) => format!("flex:{0} 1 {1}em;max-width:{2}px", round(r), round(r * 6.0), (r * high).round()),
+                        None => "flex:1 1 6em".into(),
+                    }
+                };
+                out.push((i, n, pictures.iter().zip(&shapes).map(style).collect()));
+            }
+            i += n;
+        }
+        out
+    }
+
+    /// pictures side by side, each in its style
+    fn row(&mut self, parts: impl Iterator<Item = Tree>, styles: Vec<String>) -> String {
+        let mut out = String::from("<div class=\"pictures\">");
+        let mut styles = styles.into_iter();
+        for p in parts {
+            // (between them are only spaces)
+            let figure = self.render_inner(p);
+            if figure.starts_with("<figure") {
+                let style = styles.next().unwrap_or_default();
+                out.push_str(&figure.replacen("<figure", &format!("<figure style=\"{style}\""), 1));
+            }
+        }
+        out + "</div>"
+    }
+
     /// a list's items: a list below one goes into it, and items that stand
     /// apart, or hold paragraphs, are paragraphs
     fn list_items(&mut self, items: Tree) -> String {
@@ -445,7 +523,14 @@ impl Renderer<'_> {
             Tree::Document(be) => {
                 let mut body = String::new();
                 let mut columns = false;
-                for part in be.into_cat_parts() {
+                let mut rows = self.rows(&be).into_iter().peekable();
+                let mut parts = be.into_cat_parts().into_iter().enumerate();
+                while let Some((i, part)) = parts.next() {
+                    if let Some((_, n, styles)) = rows.next_if(|(at, ..)| *at == i) {
+                        let row = std::iter::once(part).chain(parts.by_ref().take(n - 1).map(|(_, p)| p));
+                        body.push_str(&self.row(row, styles));
+                        continue;
+                    }
                     // the text after `//columns N` up to the next one or the
                     // end; one column, too, for a page that has several
                     match &part {
@@ -644,9 +729,14 @@ impl Renderer<'_> {
                 )
             }
             chain @ Tree::Cat(..) => {
+                let mut rows = self.rows(&chain).into_iter().peekable();
                 let mut out = String::new();
-                for p in chain.into_cat_parts() {
-                    out.push_str(&self.render_inner(p));
+                let mut parts = chain.into_cat_parts().into_iter().enumerate();
+                while let Some((i, p)) = parts.next() {
+                    match rows.next_if(|(at, ..)| *at == i) {
+                        Some((_, n, styles)) => out.push_str(&self.row(std::iter::once(p).chain(parts.by_ref().take(n - 1).map(|(_, p)| p)), styles)),
+                        None => out.push_str(&self.render_inner(p)),
+                    }
                 }
                 out
             }
@@ -775,16 +865,17 @@ impl Renderer<'_> {
                 }
                 String::new()
             }
-            Tree::ImageSizeSpec(_, _) => String::new(), // not applied in HTML MVP -- see module doc comment
-            Tree::Image(caption, path, _size) => {
+            Tree::ImageSizeSpec(_, _) => String::new(), // (part of the image)
+            Tree::Image(caption, path, size) => {
+                let style = width_with_unit(&size).map_or_else(String::new, |s| format!(" style=\"{s}\""));
                 let (path, title) = with_title(*path);
                 let path_str = self.render_inner(path).replace('"', "&quot;");
                 let caption_html = self.render_inner(*caption);
                 if caption_html.is_empty() {
-                    format!("<figure><img src=\"{path_str}\" alt=\"\"{title}></figure>")
+                    format!("<figure><img src=\"{path_str}\" alt=\"\"{title}{style}></figure>")
                 } else {
                     format!(
-                        "<figure><img src=\"{}\" alt=\"{}\"{title}><figcaption>{}</figcaption></figure>",
+                        "<figure><img src=\"{}\" alt=\"{}\"{title}{style}><figcaption>{}</figcaption></figure>",
                         path_str,
                         without_tags(&caption_html),
                         caption_html

@@ -15,6 +15,7 @@ pub mod preamble;
 use std::rc::Rc;
 
 use crate::highlight;
+use crate::process::image_converter::{side, Side};
 use crate::syntax::{Align, Table, Tree};
 use crate::{escapes, font};
 use hyph::Hyphenator;
@@ -92,6 +93,8 @@ pub struct PageStyle {
     pub image_width: Option<i32>,
     /// ... and how high at most
     pub image_height: Option<i32>,
+    /// photos have no more pixels to the inch than they need (`--image-dpi`; 0: all they have)
+    pub image_dpi: u32,
     /// how many columns the text is set in, the space between them (None:
     /// one and a half ems), and how many an index has
     pub columns: i32,
@@ -295,6 +298,7 @@ impl PageStyle {
             math_font: None,
             image_width: None,
             image_height: None,
+            image_dpi: 0,
             columns: 1,
             column_gap: None,
             index_columns: 2,
@@ -512,7 +516,32 @@ struct Image {
     /// a place links lead to
     name: Option<String>,
     tag: usize,
+    /// the pictures side by side that it is made of, each with where it
+    /// begins; it has no path and no caption itself
+    row: Vec<(i32, Image)>,
 }
+
+impl Image {
+    /// the lines of its caption, of a row the most
+    fn label_lines(&self) -> i32 {
+        self.row.iter().map(|(_, i)| i.label.len()).max().unwrap_or(self.label.len()) as i32
+    }
+
+    /// `width` wide, in its proportions
+    fn scale(&mut self, width: i32) {
+        let (from, to) = (i64::from(self.w.max(1)), i64::from(width));
+        let k = |v: i32| (i64::from(v) * to / from) as i32;
+        self.h = k(self.h);
+        for (x, i) in &mut self.row {
+            *x = k(*x);
+            i.scale(k(i.w));
+        }
+        self.w = width;
+    }
+}
+
+/// between pictures side by side
+const ROW_GAP: i32 = 12 * PT;
 
 /// the text after an image resumes on the first grid line at least `IMG_SHIM` plus one
 /// leading below the image (plus the label's leading), and the label's
@@ -929,6 +958,48 @@ fn plain_text(chars: &[InChar], german: bool) -> String {
     out.trim().to_string()
 }
 
+/// a picture as it is written
+pub(crate) struct Picture<'a> {
+    caption: &'a Tree,
+    pub path: &'a Tree,
+    pub size: &'a Tree,
+    name: Option<&'a str>,
+}
+
+/// is it a picture and nothing else?
+fn picture(t: &Tree) -> Option<Picture<'_>> {
+    match t {
+        Tree::Image(caption, path, size) => Some(Picture { caption, path, size, name: None }),
+        Tree::Figure(f) if matches!(f.caption, Tree::Empty()) => picture(&f.body).map(|p| Picture { name: Some(&f.name), ..p }),
+        Tree::HyperRef(b, _) | Tree::Source(b, _) => picture(b),
+        _ => None,
+    }
+}
+
+/// the pictures `parts` begins with that stand on one line, with nothing
+/// but spaces between them, and how many of the parts that is
+pub(crate) fn side_by_side<'a>(parts: &[&'a Tree]) -> (Vec<Picture<'a>>, usize) {
+    let mut out = Vec::new();
+    let mut taken = 1;
+    if parts.first().is_none_or(|p| picture(p).is_none()) {
+        return (out, taken);
+    }
+    for (i, p) in parts.iter().enumerate() {
+        match p {
+            Tree::Empty() => {}
+            Tree::Literal(s) if s.chars().all(|c| c == ' ' || c == '\t') => {}
+            p => match picture(p) {
+                Some(p) => {
+                    out.push(p);
+                    taken = i + 1;
+                }
+                None => break,
+            },
+        }
+    }
+    (out, taken)
+}
+
 /// does it begin with something that has a blank line above it?
 fn begins_apart(t: &Tree) -> bool {
     match t {
@@ -1281,9 +1352,8 @@ impl<'a> Collector<'a> {
     }
 
     /// an image node: the size in points (without one the picture's own),
-    /// the file as the image converter left it (SVG is PDF by now), the
-    /// caption as a label line
-    fn image(&mut self, caption: &Tree, path: &Tree, size_spec: &Tree) -> Image {
+    /// the file as the image converter left it (SVG is PDF by now)
+    fn image(&mut self, path: &Tree, size_spec: &Tree) -> Image {
         let text = |t: &Tree| {
             let mut v = Vec::new();
             plain(t, &mut v, &mut None);
@@ -1293,7 +1363,11 @@ impl<'a> Collector<'a> {
             Tree::ImageSizeSpec(a, b) => (text(a), text(b)),
             _ => (String::new(), String::new()),
         };
-        let pts = |v: &str| v.parse::<f64>().ok().filter(|v| *v > 0.0).map(|v| (v * PT as f64).round() as i32);
+        let of = f64::from(self.measure) / 100.0;
+        let pts = |v: &str, across: bool| match side(v)? {
+            Side::Points(n) => Some((n * f64::from(PT)).round() as i32),
+            Side::Percent(n) => across.then(|| (n * of).round() as i32),
+        };
         let file = text(path);
         // in points, a photo at 144 dpi; the SVG a PDF was made of knows
         // better than the PDF, which another program may have made
@@ -1325,7 +1399,7 @@ impl<'a> Collector<'a> {
         // height by width
         let ratio = || size().map_or(1.0, |(pw, ph)| ph / pw);
         let scaled = |v: i32, k: f64| (f64::from(v) * k).round() as i32;
-        let (shrinks, (w, h)) = match (pts(&w), pts(&h)) {
+        let (shrinks, (w, h)) = match (pts(&w, true), pts(&h, false)) {
             (Some(w), Some(h)) => (false, (w, h)),
             (Some(w), None) => (false, (w, scaled(w, ratio()))),
             (None, Some(h)) => (false, (scaled(h, 1.0 / ratio()), h)),
@@ -1335,7 +1409,7 @@ impl<'a> Collector<'a> {
             self.warnings.push(format!("image {file}: no such file, space left empty"));
             None
         } else if !file.to_lowercase().ends_with(".pdf") {
-            self.warnings.push(format!("image {file}: only PDF, SVG, PNG and JPEG can be embedded, space left empty"));
+            self.warnings.push(format!("image {file}: only PDF, SVG, PNG, JPEG, WebP and GIF can be embedded, space left empty"));
             None
         } else {
             match std::fs::canonicalize(&file) {
@@ -1346,21 +1420,104 @@ impl<'a> Collector<'a> {
                 }
             }
         };
-        let label = self.label(caption);
-        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0 };
-        self.caption(&mut img, label, caption);
-        img
+        Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new() }
     }
 
-    /// a caption: one line, or several where it is longer than the text's
-    fn label(&self, caption: &Tree) -> Vec<Line> {
+    /// a picture or several side by side, between paragraphs
+    fn pictures(&mut self, pictures: &[Picture], was_para_break: bool) {
+        self.end_para();
+        // like a code block
+        if was_para_break {
+            self.blocks.push(Block::Blank);
+        }
+        if let [p] = pictures {
+            let mut img = self.image(p.path, p.size);
+            let label = self.label(p.caption, self.measure);
+            self.caption(&mut img, label, p.caption);
+            self.blocks.push(Block::Image(img));
+        } else {
+            self.row(pictures);
+        }
+        self.after_heading = false;
+        self.eat_linebreak = true;
+        self.item = self.in_item.clone();
+        self.after_block = true;
+        self.cont_text = true;
+    }
+
+    /// pictures side by side: as high as each other and together at most as
+    /// wide as the line, unless they have sizes of their own; in several rows
+    /// where they would be too small
+    fn row(&mut self, pictures: &[Picture]) {
+        let mut all: Vec<Image> = pictures.iter().map(|p| self.image(p.path, p.size)).collect();
+        let sized = |i: usize| matches!(pictures[i].size, Tree::ImageSizeSpec(..));
+        let any_sized = (0..all.len()).any(sized);
+        let measure = self.measure;
+        let gaps = |n: usize| ROW_GAP * (n as i32 - 1);
+        // each as high as the highest, as its size is, or as the picture is
+        let high = all.iter().enumerate().filter(|(i, _)| !any_sized || sized(*i)).map(|(_, p)| p.h).max().unwrap_or(1).max(1);
+        for (i, p) in all.iter_mut().enumerate().filter(|(i, _)| !any_sized || !sized(*i)) {
+            debug_assert!(!sized(i));
+            p.w = (i64::from(p.w) * i64::from(high) / i64::from(p.h.max(1))).clamp(1, i64::from(i32::MAX / 64)) as i32;
+            p.h = high;
+        }
+        // how many in each row
+        let mut rows: Vec<usize> = vec![0];
+        let mut wide = 0i64;
+        for p in &all {
+            let n = rows[rows.len() - 1];
+            let with = wide + i64::from(p.w);
+            let fits = if any_sized {
+                with <= i64::from(measure)
+            } else {
+                // (no lower than an eighth of the line's width)
+                i64::from(measure - gaps(n + 1)) * i64::from(high) >= with * i64::from(high.min(measure / 8))
+            };
+            if n == 0 || fits {
+                *rows.last_mut().expect("a row") += 1;
+                wide = with;
+            } else {
+                rows.push(1);
+                wide = p.w.into();
+            }
+        }
+        if !any_sized {
+            // none alone in the last
+            let (n, k) = (all.len(), rows.len());
+            rows = (0..k).map(|i| n / k + usize::from(i < n % k)).collect();
+        }
+        let mut left = all.into_iter().zip(pictures);
+        for n in rows {
+            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new() };
+            let mut members: Vec<(Image, &Picture)> = left.by_ref().take(n).collect();
+            let wide: i64 = members.iter().map(|(p, _)| i64::from(p.w)).sum();
+            let room = i64::from((measure - gaps(n)).max(measure / 2));
+            let gap = if n > 1 { (measure - room as i32) / (n as i32 - 1) } else { 0 };
+            for (p, of) in &mut members {
+                if wide > room {
+                    p.scale((i64::from(p.w) * room / wide).max(1) as i32);
+                }
+                let label = self.label(of.caption, p.w);
+                self.caption(p, label, of.caption);
+                p.name = of.name.map(str::to_string);
+            }
+            for (p, _) in members {
+                let x = if row.row.is_empty() { 0 } else { row.w + gap };
+                (row.w, row.h) = (x + p.w, row.h.max(p.h));
+                row.row.push((x, p));
+            }
+            self.blocks.push(Block::Image(row));
+        }
+    }
+
+    /// a caption: one line, or several where it is longer than `ll`
+    fn label(&self, caption: &Tree, ll: i32) -> Vec<Line> {
         let mut chars = Vec::new();
         plain(caption, &mut chars, &mut None);
         if chars.iter().all(|c| matches!(c, InChar::Char(c) if c.is_whitespace())) {
             return Vec::new();
         }
         let st = self.style(Face::I, self.r.style.label_size());
-        let ll = self.measure;
         match self.r.plain_line(&chars, st) {
             Some(l) if l.width > ll => {
                 let mut b = self.r.para_builder();
@@ -1397,7 +1554,7 @@ impl<'a> Collector<'a> {
     /// a picture, a table or a diagram with its name and caption
     fn figure(&mut self, f: &crate::syntax::Figure, face: Face, size: i32) {
         self.walk(&f.body, face, size);
-        let lines = self.label(&f.caption);
+        let lines = self.label(&f.caption, self.measure);
         let its_name = Some(f.name.clone()).filter(|n| !n.is_empty());
         match self.blocks.pop() {
             Some(Block::Image(mut img)) => {
@@ -1675,8 +1832,18 @@ impl<'a> Collector<'a> {
         match t {
             Tree::Document(b) => self.walk(b, face, size),
             Tree::Cat(..) => {
-                for p in t.cat_parts() {
-                    self.walk(p, face, size);
+                let parts = t.cat_parts();
+                let mut i = 0;
+                while i < parts.len() {
+                    let row = side_by_side(&parts[i..]);
+                    if row.0.len() > 1 {
+                        let was_para_break = std::mem::take(&mut self.at_para_break);
+                        self.after_note = false;
+                        self.pictures(&row.0, was_para_break);
+                    } else {
+                        self.walk(parts[i], face, size);
+                    }
+                    i += row.1;
                 }
             }
             Tree::Paragraph() if !self.lists.is_empty() => {
@@ -1958,27 +2125,14 @@ impl<'a> Collector<'a> {
                 let says = path.iter().flat_map(|p| if let Pic::Drawing(d) = p { d.labels.iter() } else { [].iter() });
                 let says: Vec<String> = says.map(|l| self.r.line_text(&l.line)).collect();
                 self.structure.elements[tag].alt = Some(if says.is_empty() { "Diagram".to_string() } else { says.join(", ") });
-                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag }));
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new() }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
                 self.after_block = true;
                 self.cont_text = true;
             }
-            Tree::Image(caption, path, size_spec) => {
-                self.end_para();
-                // like a code block
-                if was_para_break {
-                    self.blocks.push(Block::Blank);
-                }
-                let img = self.image(caption, path, size_spec);
-                self.blocks.push(Block::Image(img));
-                self.after_heading = false;
-                self.eat_linebreak = true;
-                self.item = self.in_item.clone();
-                self.after_block = true;
-                self.cont_text = true;
-            }
+            Tree::Image(caption, path, size_spec) => self.pictures(&[Picture { caption, path, size: size_spec, name: None }], was_para_break),
             Tree::List(b, _) | Tree::OrderedList(b, ..) => {
                 self.end_para();
                 let outermost = self.lists.is_empty();
@@ -2369,6 +2523,8 @@ pub struct Document {
     pub elements: Vec<Element>,
     /// `en`, `de`
     pub lang: String,
+    /// see `PageStyle::image_dpi`
+    pub image_dpi: u32,
 }
 
 pub struct Page {
@@ -2811,7 +2967,7 @@ impl Pages {
 
     /// lines an image takes from its top grid line to the next text line
     fn image_lines(&self, img: &Image, shim: i32) -> i32 {
-        let label = img.label.len() as i32 * self.s.label_lead();
+        let label = img.label_lines() * self.s.label_lead();
         (img.h + shim + label + self.s.leading - 1) / self.s.leading + 1
     }
 
@@ -2822,7 +2978,7 @@ impl Pages {
 
     /// the height an image may have with its top on grid line `n`
     fn image_room(&self, img: &Image, n: i32) -> i32 {
-        let label = img.label.len() as i32 * self.s.label_lead();
+        let label = img.label_lines() * self.s.label_lead();
         // measured: it fits when the text after it, placed as after a
         // deferred float, could still take the page's last line
         let mut limit = self.s.grid(self.lpp());
@@ -2837,21 +2993,30 @@ impl Pages {
     fn image(&mut self, img: &Image, n: i32, shim: i32) -> i32 {
         let s = self.s.clone();
         let y = s.grid(n);
-        if let Some(name) = &img.name {
-            self.page().push(Mark::Bookmark { y: y - s.leading / 2, name: name.clone(), title: String::new(), level: 0 });
+        let left = s.left + (s.line_length() - img.w) / 2;
+        for (x, i) in &img.row {
+            self.draw(i, left + x, y, 2 * (left + x) + i.w);
         }
-        if let Some(path) = &img.path {
-            let x = s.left + (s.line_length() - img.w) / 2;
-            self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone(), tag: img.tag });
-        }
-        for (i, l) in img.label.iter().enumerate() {
-            let x = s.left + ((s.line_length() - l.width) / 2).max(0);
-            self.page().push(Mark::Line { y: y + img.h + LABEL_DROP + i as i32 * s.label_lead(), x, line: l.clone(), color: s.color("darkgrey") });
-        }
+        self.draw(img, left, y, 2 * s.left + s.line_length());
         let next = n + self.image_lines(img, shim);
         // the extra line below a float is lost at the bottom of the
         // page: the text still takes the last line (measured)
         if next == s.lines_per_page() + 1 { next - 1 } else { next }
+    }
+
+    /// a picture and its caption, centered at half of `middle`
+    fn draw(&mut self, img: &Image, x: i32, y: i32, middle: i32) {
+        let s = self.s.clone();
+        if let Some(name) = &img.name {
+            self.page().push(Mark::Bookmark { y: y - s.leading / 2, name: name.clone(), title: String::new(), level: 0 });
+        }
+        if let Some(path) = &img.path {
+            self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone(), tag: img.tag });
+        }
+        for (i, l) in img.label.iter().enumerate() {
+            let x = ((middle - l.width) / 2).max(s.left);
+            self.page().push(Mark::Line { y: y + img.h + LABEL_DROP + i as i32 * s.label_lead(), x, line: l.clone(), color: s.color("darkgrey") });
+        }
     }
 
     fn finish(mut self) -> Vec<Vec<Mark>> {
@@ -3511,8 +3676,7 @@ impl Renderer {
                     let room = p.image_room(img, p.n);
                     let mut img = img.clone();
                     if p.cols.is_some() && img.w > ll {
-                        img.h = (i64::from(img.h) * i64::from(ll) / i64::from(img.w)) as i32;
-                        img.w = ll;
+                        img.scale(ll);
                     }
                     if img.shrinks && img.h > room && img.h <= 2 * room {
                         img.w = (i64::from(img.w) * i64::from(room) / i64::from(img.h)) as i32;
@@ -4334,6 +4498,7 @@ impl Renderer {
             author: of("author"),
             elements,
             lang: if self.style.german_quotes { "de" } else { "en" }.to_string(),
+            image_dpi: self.style.image_dpi,
         }
     }
 
@@ -4985,6 +5150,41 @@ mod tests {
             .collect();
         assert!(colors.contains(&("blue".into(), Some((65535, 0, 0)))), "{colors:?}");
         assert!(colors.contains(&("Textmore.".into(), None)), "{colors:?}");
+    }
+
+    #[test]
+    fn pictures_side_by_side() {
+        let Some(mut r) = diary() else { return };
+        let dir = std::env::temp_dir().join(format!("mato-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, w, h) in [("wide", 3000, 2000), ("high", 2000, 3000)] {
+            let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}'><rect width='9' height='9'/></svg>");
+            std::fs::write(dir.join(format!("{name}.pdf")), crate::diagram::svg_to_pdf(&svg, None).unwrap()).unwrap();
+        }
+                let mut of = |text: &str| -> Vec<[i32; 4]> {
+            let d = prepared(&mut r, &text.replace("](wide", &format!("]({}/wide", dir.display())).replace("](high", &format!("]({}/high", dir.display())));
+            d.pages.iter().flat_map(|p| &p.marks).filter_map(|m| if let Mark::Image { y, x, w, h, path: Pic::File(_), .. } = m { Some([*x, *y, *w, *h]) } else { None }).collect()
+        };
+        // as high as each other, and together as wide as the line
+        let one = of("![a](wide.pdf)")[0];
+        let two = of("![a/a/](wide.pdf) [![b](high.pdf)](https://example.org)");
+        let ([x1, y1, w1, h1], [x2, y2, w2, h2]) = (two[0], two[1]);
+        assert!(y1 == y2 && (h1 - h2).abs() <= 1 && x1 == one[0] && (x2 + w2 - one[0] - one[2]).abs() <= 2 && x2 - x1 - w1 >= ROW_GAP, "{two:?} {one:?}");
+        // on lines of their own, or with text between: below each other
+        for text in ["![a](wide.pdf)\n![b](wide.pdf)", "![a](wide.pdf) and ![b](wide.pdf)"] {
+            let two = of(text);
+            assert!(two[0][1] < two[1][1] && two[0][2] == one[2], "{two:?}");
+        }
+        // two halves with the space between them
+        let halves = of("![a|50%](wide.pdf) ![b|50%](wide.pdf)");
+        assert!(halves[0][1] == halves[1][1] && halves[1][0] + halves[1][2] <= one[0] + one[2] + 1, "{halves:?}");
+        assert_eq!(of("![a|2in](wide.pdf)")[0][2], 144 * PT);
+        // too many for one row
+        let many = of(&"![a](wide.pdf) ".repeat(9));
+        let mut tops: Vec<i32> = many.iter().map(|m| m[1]).collect();
+        tops.dedup();
+        assert_eq!((many.len(), tops.len()), (9, 3), "{many:?}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

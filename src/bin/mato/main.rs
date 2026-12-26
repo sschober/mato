@@ -20,7 +20,7 @@ mod man;
 const USAGE: &str = "\
 mato - typesets Markdown into PDF
 
-usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de]
+usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de] [--image-dpi N]
        mato <command> [arguments]
 
   <file.md>         writes <file>.pdf next to it (-o: another name)
@@ -30,6 +30,7 @@ usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de
                     style.css next to the file, else ~/.config/mato/style.css,
                     else A4 with mato's fonts
   --no-style        mato's defaults, whatever style.css there is
+  --image-dpi 300   photos with no more pixels than that: smaller PDFs
   --lang en|de      hyphenation and quotes (default: the document's, the
                     style's, English)
 
@@ -144,6 +145,13 @@ fn pdf(args: &[String]) -> ExitCode {
                 Some(l @ ("en" | "de")) => job.lang = Some(l.into()),
                 l => {
                     eprintln!("mato: --lang wants en or de, not '{}'", l.unwrap_or(""));
+                    return ExitCode::from(2);
+                }
+            },
+            "--image-dpi" => match it.next().map(|n| (n, mato::css::image_dpi(n))) {
+                Some((_, Some(dpi))) => job.image_dpi = Some(dpi),
+                n => {
+                    eprintln!("mato: --image-dpi wants a number from 36 to 2400 or none, not '{}'", n.map_or("", |n| n.0));
                     return ExitCode::from(2);
                 }
             },
