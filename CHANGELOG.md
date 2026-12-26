@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.26.1
+
+- A picture with a size of its own is no longer higher than the page or slide: it ran off it, and is made smaller now.
+- The caption of a `|left` or `|right` picture that is wider than its column stays in the column, and a `|top` picture before a deck's first
+  heading no longer lies on the text.
+
 ## 0.26.0
 
 - Tables and diagrams can say [where they go](https://sschober.github.io/mato/syntax.html#numbered-figures-and-tables), as pictures do: `|top`, `|bottom`, `|page` or `|here` at the

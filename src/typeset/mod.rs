@@ -1481,7 +1481,7 @@ impl<'a> Collector<'a> {
             if spec(p.size).w.is_none() {
                 self.too_wide(&img);
             }
-            let label = self.label(p.caption, if img.place.beside() { img.w } else { self.measure });
+            let label = self.label(p.caption, if img.place.beside() { img.w.min(self.measure) } else { self.measure });
             self.caption(&mut img, label, p.caption);
             let beside = img.place.beside();
             self.blocks.push(Block::Image(img));
@@ -3572,7 +3572,8 @@ impl Renderer {
                     let heads = st.first_block || hs.new_page || p.n <= p.head_n + 1;
                     let serial = p.serial;
                     if hs.new_page {
-                        if st.first_block {
+                        // (a picture or a table can be at its top)
+                        if st.first_block && !p.page().iter().any(|m| matches!(m, Mark::Image { .. })) {
                             // every such page starts on the same line
                             (p.n, p.top_n) = (0, 0);
                         }
@@ -4099,6 +4100,13 @@ impl Renderer {
                     let mut place = img.place;
                     if place.beside() && !s.room_beside(ll, img.w) || p.cols.is_some() && place.elsewhere() {
                         place = Place::Flow;
+                    }
+                    // none is higher than the page, whatever size it says
+                    if !place.beside() {
+                        let high = s.grid(p.lpp()) - s.grid(if p.at_top() { p.n } else { 0 });
+                        if p.picture_height(&img) > high {
+                            p.fit_height(&mut img, high);
+                        }
                     }
                     match place {
                         Place::Flow | Place::Here => {}
@@ -6269,6 +6277,28 @@ mod tests {
         let plain = ys(&prepared(&mut r, &long("")));
         assert_eq!(ys(&prepared(&mut r, &long("|top"))), plain);
         assert!(r.warnings.len() == 1 && r.warnings[0].contains("'Prices' is too long"), "{:?}", r.warnings);
+    }
+
+    #[test]
+    fn no_picture_is_higher_than_the_page() {
+        let Some(mut r) = diary() else { return };
+        let dir = std::env::temp_dir().join(format!("mato-high-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.pdf");
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='400'><rect width='100' height='400'/></svg>";
+        std::fs::write(&file, crate::diagram::svg_to_pdf(svg, None).unwrap()).unwrap();
+        let file = file.display();
+        let bottom = r.style.grid(r.style.lines_per_page());
+        for above in ["", "Some text.\n\n"] {
+            for place in ["", "here ", "top ", "bottom ", "page ", "left "] {
+                let d = prepared(&mut r, &format!("{above}![Cap|{place}90%]({file})\n\nAfterwards.\n"));
+                let of = |m: &Mark| if let Mark::Image { y, w, h, path: Pic::File(_), .. } = m { Some((*y, *w, *h)) } else { None };
+                let (y, w, h) = d.pages.iter().flat_map(|p| &p.marks).find_map(of).unwrap();
+                assert!(y > 0 && y + h < bottom && line_y(&d, "Cap") <= bottom, "{above:?} {place:?} {y} {h} {bottom}");
+                assert!((h - 4 * w).abs() < 8, "{w} {h}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
