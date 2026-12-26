@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.25.1
+
+- Long footnotes on slides no longer run over the text, the pictures or each other: their lines are as far apart as their size needs,
+  what finds no room goes on over as many slides as it takes, and a new slide with a heading begins without the rest of the last one's.
+  The same goes for footnotes longer than a page.
+
 ## 0.25.0
 
 - [Where a picture goes](https://sschober.github.io/mato/syntax.html#images) can be said: `![Harbour|right 40%](harbour.jpg)` and `|left` let the text go on beside it, also on

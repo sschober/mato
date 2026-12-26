@@ -347,6 +347,12 @@ impl PageStyle {
         ((self.line_length() - self.column_gap() * (n - 1)) / n).max(self.size)
     }
 
+    /// line spacing of footnotes, which are two points smaller than the text
+    fn fn_lead(&self) -> i32 {
+        // (as large as on slides they need more)
+        if self.size > 12 * PT { self.size } else { 11 * PT }
+    }
+
     /// leading of an image label: a point smaller than the text, two
     /// points lead
     fn label_lead(&self) -> i32 {
@@ -2559,7 +2565,6 @@ pub struct Page {
 const TITLE_PAGE: [usize; 2] = [1, 2];
 
 /// footnote layout
-const FN_LEAD: i32 = 11 * PT;
 const FN_GAP: i32 = 3250;
 const FN_RULE: i32 = 48 * PT;
 /// more lines of footnotes than these do not take their line to the next page
@@ -2875,7 +2880,7 @@ impl Pages {
 
     /// y of the footnote rule when `lines` footnote lines are on the page
     fn rule_y(&self, lines: usize) -> i32 {
-        self.notes_bottom() - lines as i32 * FN_LEAD - FN_GAP
+        self.notes_bottom() - lines as i32 * self.s.fn_lead() - FN_GAP
     }
 
     /// does a body line fit on grid line `n`, with `extra` more footnote lines?
@@ -2884,14 +2889,14 @@ impl Pages {
         // footnotes, and clear of their rule
         // (more footnotes must not reach up to a picture beside the text either)
         let low = || self.wrap.filter(|w| extra > 0 && w.serial == self.serial).map_or(n, |w| n.max(w.end - 1));
-        n <= self.lpp() && self.foot_with(extra).is_none_or(|y| self.s.grid(low() + self.bottom_lines - 1) + self.s.leading + FN_LEAD - FN_GAP < y)
+        n <= self.lpp() && self.foot_with(extra).is_none_or(|y| self.s.grid(low() + self.bottom_lines - 1) + self.s.leading + self.s.fn_lead() - FN_GAP < y)
     }
 
     /// where the text has to end: the page bottom, or above the footnotes
     /// collected so far (see `fits`)
     fn trap(&self) -> i32 {
         let bottom = self.s.grid(self.lpp() - 1) + 1;
-        self.foot_with(0).map_or(bottom, |y| bottom.min(y - (1 + self.bottom_lines) * self.s.leading - FN_LEAD + FN_GAP))
+        self.foot_with(0).map_or(bottom, |y| bottom.min(y - (1 + self.bottom_lines) * self.s.leading - self.s.fn_lead() + FN_GAP))
     }
 
     /// the footnotes collected, with their rule
@@ -2903,7 +2908,7 @@ impl Pages {
         let (x, rule_y) = (self.s.left, self.rule_y(notes.len()));
         let mut marks = vec![Mark::Rule { y: rule_y, x, len: FN_RULE, thickness: 500 }];
         for (i, l) in notes.into_iter().enumerate() {
-            let y = rule_y + FN_GAP + (i as i32 + 1) * FN_LEAD;
+            let y = rule_y + FN_GAP + (i as i32 + 1) * self.s.fn_lead();
             marks.push(Mark::Line { y, x, line: l, color: None });
         }
         marks
@@ -2949,7 +2954,9 @@ impl Pages {
             let top = c.top;
             (self.n, self.top_n) = (top, top);
             // (columns that begin below other text can be too low for them)
-            if top == 0 || self.fits(top, self.deferred_notes.len()) {
+            if top == 0 {
+                self.waiting_notes();
+            } else if self.fits(top, self.deferred_notes.len()) {
                 self.notes = std::mem::take(&mut self.deferred_notes);
             }
             self.waiting_floats();
@@ -2966,7 +2973,7 @@ impl Pages {
         }
         self.n = 0;
         self.top_n = 0;
-        self.notes = std::mem::take(&mut self.deferred_notes);
+        self.waiting_notes();
         for (i, (x, l)) in std::mem::take(&mut self.left_carry).into_iter().enumerate() {
             let y = self.s.grid(i as i32);
             self.page().push(Mark::Line { y, x, line: l, color: None });
@@ -2988,6 +2995,22 @@ impl Pages {
         }
         self.waiting_floats();
         self.head_n = self.n;
+    }
+
+    /// the footnotes that found no room, at the bottom of a page or column just
+    /// begun: as many as leave room for a line of text
+    fn waiting_notes(&mut self) {
+        let all = self.deferred_notes.len();
+        if all == 0 {
+            return;
+        }
+        let mut k = (1..=all).rev().find(|k| self.fits(0, *k)).unwrap_or(1);
+        // no line alone on the next one
+        if k + 1 == all && k > 2 {
+            k -= 1;
+        }
+        let rest = self.deferred_notes.split_off(k);
+        self.notes = std::mem::replace(&mut self.deferred_notes, rest);
     }
 
     /// a picture for the bottom of the page, of this one if it has room
@@ -3093,7 +3116,7 @@ impl Pages {
             end <= p.s.grid(p.lpp()) && p.fits(p.n + p.beside_lines(img, p.n) - 1, 0)
         };
         if !fits(self, &self.beside[0]) {
-            while !fits(self, &self.beside[0]) && (!self.at_top() || !self.bottoms.is_empty()) {
+            while !fits(self, &self.beside[0]) && (!self.at_top() || !self.bottoms.is_empty() || !self.notes.is_empty()) {
                 if !must {
                     return false;
                 }
@@ -3145,7 +3168,7 @@ impl Pages {
     fn waiting_floats(&mut self) {
         let mut waiting = std::mem::take(&mut self.floats).into_iter();
         // (columns that begin below other text can be too low)
-        let mut must = self.bottoms.is_empty() && self.cols.as_ref().is_none_or(|c| c.top == 0);
+        let mut must = self.bottoms.is_empty() && self.notes.is_empty() && self.cols.as_ref().is_none_or(|c| c.top == 0);
         while let Some(f) = waiting.next() {
             let fits = match &f {
                 Float::Image(img) => self.image_fits(img, self.n),
@@ -3336,7 +3359,7 @@ impl Renderer {
         let (mut best, mut reserve) = (level(None, false), None);
         for again in 0..5 {
             let Some((Some(y), end)) = best.0.cols.as_ref().and_then(|c| c.pages.first().copied()) else { break };
-            let clear = sheet.grid(end - 2) + sheet.leading + FN_LEAD - FN_GAP < y;
+            let clear = sheet.grid(end - 2) + sheet.leading + sheet.fn_lead() - FN_GAP < y;
             if p.foot.is_none() || clear {
                 break;
             }
@@ -3392,7 +3415,12 @@ impl Renderer {
                 Block::Para { item, bars, .. } if bars.is_empty() && item.as_ref().is_none_or(|i| i.page.is_none()) => {}
                 Block::Image(i) if i.place != Place::Here => {}
                 Block::NewPage | Block::Columns(_) => p.clear(true),
-                Block::Heading { level, .. } => p.clear(s.headings[(*level as usize).min(2)].new_page),
+                Block::Heading { level, .. } => {
+                    let at = (p.serial, p.n);
+                    p.clear(s.headings[(*level as usize).min(2)].new_page);
+                    // (a picture is above it now)
+                    st.first_block &= at == (p.serial, p.n);
+                }
                 _ => p.clear(false),
             }
             match block {
@@ -3483,6 +3511,11 @@ impl Renderer {
                     let need = before + lines.len() as i32 * step + rule + hs.space_after + more;
                     if !p.at_top() && !p.fits(p.n + need - 1, 0) {
                         p.next_page();
+                    }
+                    // the rest of long footnotes comes before a new slide, or
+                    // a new chapter it leaves no room for
+                    while hs.new_page && (!p.at_page_top() || !p.notes.is_empty() && (s.lines_per_page() < 16 || !p.fits(p.n + need - 1, 0))) {
+                        p.page_break();
                     }
                     if !p.at_top() || st.first_block || hs.new_page {
                         p.n += before;
@@ -4002,7 +4035,7 @@ impl Renderer {
                     // so do those after it; on an empty page it goes in
                     // anyway
                     let waits = p.floats.iter().any(|f| matches!(f, Float::Image(_)));
-                    let fits = |p: &Pages| p.at_top() && p.low() == p.n && p.bottoms.is_empty() && p.cols.as_ref().is_none_or(|c| c.top == 0) || p.image_fits(img, p.low());
+                    let fits = |p: &Pages| p.at_top() && p.low() == p.n && p.bottoms.is_empty() && p.notes.is_empty() && p.cols.as_ref().is_none_or(|c| c.top == 0) || p.image_fits(img, p.low());
                     let mut goes = !waits && fits(p);
                     if goes && (p.wrap.is_some() || !p.beside.is_empty()) {
                         // below the one beside the text
@@ -5923,6 +5956,44 @@ mod tests {
                 if let Mark::Line { y: other, line, .. } = m {
                     assert!(line.glyphs.len() < 4 || *other == y && line.glyphs.len() == 12 || (*other < y && *other <= r.style.grid(r.style.lines_per_page())), "{h}: {other} and {y}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn long_footnotes_leave_the_text_alone() {
+        let words = "Eine Zeile Text, die zu lang ist und umbrochen wird. ".repeat(12);
+        // a slide, and a page
+        let slide = PageStyle { paper_width: 454_000, paper_height: 255_000, right: 54_000, bottom: 40_000, size: 16 * PT, leading: 20 * PT, ..PageStyle::diary() };
+        for (style, sheet) in [("slide", slide), ("page", PageStyle::diary())] {
+            let long = words.repeat(if style == "slide" { 3 } else { 14 });
+            for text in [
+                format!("{words}^({long})\n\n{words}\n\n# Neu\n\n{words}\n"),
+                format!("//columns 3\n\n{words}^({long})\n\n{words}\n"),
+            ] {
+                let Ok(mut r) = new(sheet.clone()) else { return };
+                let d = prepared(&mut r, &text);
+                let s = r.style.clone();
+                let mut notes = 0;
+                for (i, page) in d.pages.iter().enumerate() {
+                    // the lines of the notes and of the text, by where they begin
+                    let mut at: std::collections::BTreeMap<i32, Vec<(i32, i32)>> = Default::default();
+                    for m in &page.marks {
+                        if let Mark::Line { y, x, line, .. } = m {
+                            if let Some(size) = line.glyphs.iter().map(|(_, g)| g.size).max().filter(|_| line.glyphs.len() > 8) {
+                                at.entry(*x).or_default().push((*y, size));
+                                notes += usize::from(size == s.size - 2 * PT);
+                            }
+                        }
+                    }
+                    for lines in at.values_mut() {
+                        lines.sort_unstable();
+                        assert!(lines[0].0 >= s.grid(0) - s.leading, "{style} {i}: {lines:?}");
+                        assert!(lines.windows(2).all(|l| l[1].0 - l[0].0 >= l[1].1), "{style} {i}: {lines:?}");
+                    }
+                }
+                // all of it is there
+                assert!(notes > s.lines_per_page() as usize, "{style}: {notes}");
             }
         }
     }
