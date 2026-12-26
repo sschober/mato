@@ -4,6 +4,14 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.26.0
+
+- Tables and diagrams can say [where they go](https://sschober.github.io/mato/syntax.html#numbered-figures-and-tables), as pictures do: `|top`, `|bottom`, `|page` or `|here` at the
+  end of the caption, `: Prices/prices/|top`.
+- A place that has no effect is reported with its line, also by `mato lint`: `|top` in columns, or `|left 80%`, which leaves no room for text.
+- On web pages and in e-books a heading, a table or code begins below a picture with text beside it, as in the PDF.
+- Text in columns no longer runs over a picture at the bottom of the page when one of the columns has a footnote.
+
 ## 0.25.1
 
 - Long footnotes on slides no longer run over the text, the pictures or each other: their lines are as far apart as their size needs,

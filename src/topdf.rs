@@ -121,6 +121,7 @@ impl Job {
         config.numbering = setup.numbering;
         let mut style = setup.style;
         style.image_dpi = self.image_dpi.unwrap_or(style.image_dpi);
+        config.page = Some(crate::config::PageRef(std::rc::Rc::new(style.clone())));
         let mut typesetter = typeset::new(style)?;
         typesetter.typo = self.typo;
         let text = self.text()?;

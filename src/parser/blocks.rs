@@ -805,6 +805,10 @@ impl<'a> Parser<'a> {
             if line.trim().is_empty() || !line.contains('|') {
                 break;
             }
+            // (its caption, with a place: `: Prices|top`)
+            if n > 1 && line.starts_with(": ") && crate::process::image_converter::caption_place(line).is_some() {
+                break;
+            }
             if n == 1 {
                 align = delimiter(line).unwrap_or_default();
             } else {

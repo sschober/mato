@@ -1,6 +1,7 @@
 //! capture the essence of a markdown abstract syntax tree
 //!
 
+use crate::process::image_converter::Place;
 use std::fmt;
 
 /// what a quotation that begins with `[!NOTE]` or the like is, as on GitHub
@@ -188,6 +189,8 @@ pub struct Figure {
     pub number: String,
     /// "Figure 1"
     pub label: String,
+    /// where a table or a diagram goes; a picture has its own
+    pub place: Place,
 }
 
 /// a heading in the table of contents

@@ -9,3 +9,4 @@ pub mod image_converter;
 pub mod index;
 pub mod numbering;
 pub mod page_refs;
+pub mod placement;

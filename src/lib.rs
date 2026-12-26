@@ -212,6 +212,9 @@ pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     let texts = lint::Texts { text: input, included: &included };
     diagnostics.extend(lint::check_tree(&tree, texts));
     diagnostics.extend(lint::check_citations(&mut tree, texts, &config.source_file, || config.citations.in_notes()));
+    if let Some(page) = &config.page {
+        diagnostics.extend(lint::check_places(&tree, texts, || Some(page.0.clone())));
+    }
     lint::sort(&mut diagnostics, &included);
     // the parser goes on after a problem; tell the author where it was
     let name = if config.source_file.is_empty() { "<stdin>" } else { &config.source_file };

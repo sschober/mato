@@ -63,11 +63,38 @@ impl Place {
         })
     }
 
+    /// the word for it
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Flow => "",
+            Place::Here => "here",
+            Place::Top => "top",
+            Place::Bottom => "bottom",
+            Place::Page => "page",
+            Place::Left => "left",
+            Place::Right => "right",
+        }
+    }
+
     /// does the text go on beside it?
     #[must_use]
     pub fn beside(self) -> bool {
         matches!(self, Place::Left | Place::Right)
     }
+
+    /// does it go to a part of the page, or to a page, that is not where it is written?
+    #[must_use]
+    pub fn elsewhere(self) -> bool {
+        matches!(self, Place::Top | Place::Bottom | Place::Page)
+    }
+}
+
+/// the caption of a table or a diagram with a place at its end, `Prices|top`
+#[must_use]
+pub fn caption_place(s: &str) -> Option<(&str, Place)> {
+    let (text, word) = s.trim_end().rsplit_once('|')?;
+    Some((text, Place::named(word.trim())?))
 }
 
 /// what is written behind the `|` of a picture

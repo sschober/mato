@@ -379,7 +379,7 @@ fn without_tags(html: &str) -> String {
 }
 
 /// how many columns a `//columns N` line asks for
-fn columns_command(line: &str) -> Option<u8> {
+pub(crate) fn columns_command(line: &str) -> Option<u8> {
     let mut words = line.split_whitespace();
     let n = words.next().filter(|w| *w == "columns").map(|_| words.next())?;
     n.map_or(Some(2), |n| n.parse().ok()).filter(|n| (1..=6).contains(n))
@@ -419,6 +419,28 @@ fn placed(size: &Tree) -> (String, String) {
         Some(w) => (format!(" class=\"{class}\" style=\"width:{}\"", css_side(w)), up.map_or_else(String::new, |h| format!(" style=\"height:{}\"", css_side(h)))),
         None => (format!(" class=\"{class}\" style=\"max-width:40%\""), style),
     }
+}
+
+/// a heading, a table or code begins below a picture that has text beside
+/// it, as on paper; `beside`: is there one on the left, on the right?
+fn below(html: String, beside: &mut [bool; 2]) -> String {
+    let Some(tag) = html.strip_prefix('<') else { return html };
+    if tag.starts_with("figure") {
+        let start = &tag[..tag.find('>').unwrap_or(tag.len())];
+        beside[0] |= start.contains(" class=\"left\"");
+        beside[1] |= start.contains(" class=\"right\"");
+        return html;
+    }
+    let name = &tag[..tag.find([' ', '>']).unwrap_or(0)];
+    if *beside == [false; 2] || !matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "table" | "pre") {
+        return html;
+    }
+    let side = match std::mem::take(beside) {
+        [true, true] => "both",
+        [true, _] => "left",
+        _ => "right",
+    };
+    format!("<{name} style=\"clear:{side}\"{}", &tag[name.len()..])
 }
 
 fn css_side(s: Side) -> String {
@@ -532,6 +554,8 @@ impl Renderer<'_> {
             Tree::Document(be) => {
                 let mut body = String::new();
                 let mut columns = false;
+                // the pictures on the left and the right with text beside them
+                let mut beside = [false; 2];
                 let mut rows = self.rows(&be).into_iter().peekable();
                 let mut parts = be.into_cat_parts().into_iter().enumerate();
                 while let Some((i, part)) = parts.next() {
@@ -551,7 +575,10 @@ impl Renderer<'_> {
                             columns = true;
                             let _ = write!(body, "</p>\n<div class=\"columns\" style=\"--columns: {n}\">\n<p>");
                         }
-                        _ => body.push_str(&self.render_inner(part)),
+                        _ => {
+                            let html = self.render_inner(part);
+                            body.push_str(&below(html, &mut beside));
+                        }
                     }
                 }
                 if columns {
@@ -1232,6 +1259,23 @@ fn leading_color(t: &Tree) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_is_no_text_begins_below_a_picture_beside_it() {
+        use super::{new, Config};
+        use crate::Render;
+        let html = |text: &str| {
+            let config = Config::default();
+            let mut render: Box<dyn Render + '_> = Box::new(new(&config));
+            crate::transform(&mut render, &mut crate::create_html_chain(&config, true), &config, text)
+        };
+        let out = html("![a|right 30%](a.png)\n\nText.\n\n## One\n\n## Two\n");
+        assert_eq!(out.matches("style=\"clear:right\"").count(), 1, "{out}");
+        assert!(out.find("style=\"clear:right") < out.find(">One<"), "{out}");
+        assert!(html("![a/n/|left 30%](a.png)\n\nText.\n\n| a |\n|---|\n| b |\n").contains("<table style=\"clear:left\">"));
+        assert!(html("![a|left](a.png)\n\n![a|right](a.png)\n\n# One\n").contains("clear:both"));
+        assert!(!html("![a|30%](a.png)\n\nText.\n\n# One\n").contains("style=\"clear:"));
+    }
+
     #[test]
     fn code_in_colors_keeps_its_text() {
         let config = crate::config::Config::default();

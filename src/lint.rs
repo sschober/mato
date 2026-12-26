@@ -2,7 +2,9 @@
 //! but will not come out as the author meant
 
 use crate::parser::{Diagnostic, Included, Parsed, Parser};
-use crate::process::{anchors, bibliography, figures, index, numbering, page_refs};
+use crate::process::{anchors, bibliography, figures, index, numbering, page_refs, placement};
+use crate::typeset::PageStyle;
+use std::rc::Rc;
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
@@ -34,6 +36,13 @@ pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
             .and_then(|p| crate::css::Sheet::file(&p).ok())
             .and_then(|s| crate::css::read(&[s], None).ok())
             .is_some_and(|s| s.citations.in_notes())
+    }));
+    diags.extend(check_places(&tree, texts, || {
+        let sheets = match crate::locate(path, "style.css") {
+            Some(p) => vec![crate::css::Sheet::file(&p).ok()?],
+            None => Vec::new(),
+        };
+        crate::css::read(&sheets, None).ok().map(|s| std::rc::Rc::new(s.style))
     }));
     tree.dispose();
     sort(&mut diags, &included);
@@ -87,6 +96,28 @@ pub fn check_citations(tree: &mut Tree, texts: Texts, path: &str, in_notes: impl
     found.extend(page_refs::check(tree));
     found.extend(index::check(tree));
     found.into_iter().map(|(at, message)| texts.at(&at, "", message)).collect()
+}
+
+/// pictures, tables and diagrams that cannot go where they say; `page`: the
+/// page they are set on, which is read only if there is one
+#[must_use]
+pub fn check_places(tree: &Tree, texts: Texts, page: impl FnOnce() -> Option<Rc<PageStyle>>) -> Vec<Diagnostic> {
+    let placed = placement::placed(tree);
+    if placed.is_empty() {
+        return Vec::new();
+    }
+    let Some(page) = page() else { return Vec::new() };
+    let mut written: Vec<_> = texts.all().flat_map(|(file, text)| placement::written(text).into_iter().map(move |w| (file, w))).collect();
+    let mut out = Vec::new();
+    for p in placed {
+        // (the same one can be in a code block, too)
+        let at = written.iter().position(|(_, w)| p.is(w)).map(|i| written.remove(i));
+        if let Some(message) = p.problem(&page) {
+            let (file, line, col) = at.map_or((None, 1, 1), |(file, w)| (file.map(Into::into), w.line, w.col));
+            out.push(Diagnostic { line, col, message, file });
+        }
+    }
+    out
 }
 
 /// checks on a parsed tree; `texts` is its source, for positions

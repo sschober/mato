@@ -359,7 +359,9 @@ Where a picture goes can be said as well, with a word behind the `|`, alone or t
 - `top` and `bottom`: at the top or the bottom of this page if there is room, else of the next.
 - `page`: on a page of its own, after the one it is written on.
 
-`top`, `bottom` and `page` do nothing in [columns](#commands). Web pages and e-books have no pages: there only `left` and `right` count.
+`top`, `bottom` and `page` do nothing in [columns](#commands), and `left` and `right` nothing when the picture leaves no room for text;
+mato says so, with the line. Web pages and e-books have no pages: there only `left` and `right` count.
+Tables and diagrams can say [where they go](#numbered-figures-and-tables), too.
 
 A photo goes into the PDF with all its pixels, and once, however often it is shown. `mato --image-dpi 300 doc.md`
 leaves it only as many as 300 to the inch need, which makes the PDF much smaller: 300 is enough for print, 150 for
@@ -577,6 +579,10 @@ a colon and a space. The caption is set above the table, and with a name it has 
 number: “Table 1: Price of a sheet”. The same paragraph below a `pikchr` diagram
 is the diagram's caption; diagrams and pictures are counted together, tables by
 themselves. In a German text the words are “Abbildung” and “Tabelle”.
+
+A table or a diagram can go where a [picture](#images) can, except beside the text, with the word at the end of its
+caption, `: Price of a sheet/prices/|top`: `here`, `top`, `bottom` or `page`. Without a caption it is `: |top`.
+A table with footnotes, or one longer than a page, stays where it is written, with a warning.
 
 A `#` in a link to such a name is its number, on paper and on the web page:
 

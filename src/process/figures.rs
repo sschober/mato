@@ -2,11 +2,13 @@
 //! caption, `![A page/page/](page.svg)`, is "Figure 1: A page", and
 //! `[figure #](#page)` leads to it (see `page_refs`). A table and a
 //! diagram get their caption from a paragraph below them that starts with
-//! a colon: `: Prices/prices/`. Without a name there is no number.
+//! a colon: `: Prices/prices/`. Without a name there is no number. Behind it
+//! may stand where it goes, `: Prices/prices/|top`.
 
 use crate::config::Config;
 use crate::diagram;
 use crate::parser::split_heading_anchor;
+use crate::process::image_converter::{caption_place, Place};
 use crate::process::page_refs::merged;
 use crate::syntax::{lit, Figure, Tree};
 use crate::{m_trc, Process};
@@ -96,12 +98,13 @@ fn name_at_end(caption: &[&Tree], colon: bool) -> Option<String> {
     }
     let end = end?;
     let end = if colon && first { end.trim_start_matches(':').trim_start() } else { &end };
+    let end = caption_place(end).filter(|_| colon).map_or(end, |(text, _)| text);
     let (_, name) = split_heading_anchor(end.trim_end());
     (!name.is_empty()).then(|| name.to_string())
 }
 
 /// the text of a part of a caption if it is nothing else
-fn only_text(t: &Tree) -> Option<String> {
+pub(super) fn only_text(t: &Tree) -> Option<String> {
     match t.meant() {
         Tree::Literal(s) => Some(s.clone()),
         Tree::LineBreak() => Some(" ".into()),
@@ -174,18 +177,19 @@ impl Figures {
         }
         let (number, label) = self.number(false);
         let caption = labelled(&label, caption);
-        Tree::Figure(Box::new(Figure { body: Tree::Image(Box::new(caption), path, size), caption: Tree::Empty(), name, number, label }))
+        Tree::Figure(Box::new(Figure { body: Tree::Image(Box::new(caption), path, size), caption: Tree::Empty(), name, number, label, place: Place::Flow }))
     }
 
     #[inline(never)]
     fn captioned(&mut self, body: Tree, text: Tree) -> Tree {
-        let (mut caption, name) = split_name(without_colon(merged(on_one_line(text))));
+        let (caption, place) = split_place(without_colon(merged(on_one_line(text))));
+        let (mut caption, name) = split_name(caption);
         let (mut number, mut label) = (String::new(), String::new());
         if !name.is_empty() {
             (number, label) = self.number(matches!(body, Tree::Table(_)));
             caption = labelled(&label, caption);
         }
-        Tree::Figure(Box::new(Figure { body, caption, name, number, label }))
+        Tree::Figure(Box::new(Figure { body, caption, name, number, label, place }))
     }
 
     /// the next number, and what it is called
@@ -226,7 +230,7 @@ fn labelled(label: &str, caption: Tree) -> Tree {
     }
 }
 
-fn takes_caption(t: &Tree) -> bool {
+pub(super) fn takes_caption(t: &Tree) -> bool {
     match t {
         Tree::Table(_) | Tree::Diagram(_) => true,
         Tree::CodeBlock(kind, _) => diagram::is_diagram(kind),
@@ -236,7 +240,7 @@ fn takes_caption(t: &Tree) -> bool {
 
 /// the paragraph right after a table when it is its caption: where it
 /// starts and ends, among the `n` parts behind the table, which `part` gives
-fn caption_after<'a>(n: usize, part: impl Fn(usize) -> &'a Tree) -> Option<(usize, usize)> {
+pub(super) fn caption_after<'a>(n: usize, part: impl Fn(usize) -> &'a Tree) -> Option<(usize, usize)> {
     let from = (0..n).position(|i| !is_gap(part(i)))?;
     let Tree::Literal(s) = part(from).meant() else { return None };
     if !s.starts_with(": ") {
@@ -280,12 +284,21 @@ fn without_colon(t: Tree) -> Tree {
 
 /// a caption and the name at its end, as headings have it
 fn split_name(t: Tree) -> (Tree, String) {
+    split_end(t, |s| Some(split_heading_anchor(s.trim_end())).filter(|(_, n)| !n.is_empty()).map(|(text, n)| (text, n.to_string())))
+}
+
+/// a caption and the place behind it, `Prices/prices/|top`
+fn split_place(t: Tree) -> (Tree, Place) {
+    split_end(t, caption_place)
+}
+
+/// a caption without what `end` finds at the end of its text
+fn split_end<T: Default>(t: Tree, end: impl Fn(&str) -> Option<(&str, T)>) -> (Tree, T) {
     let mut parts = t.into_cat_parts();
-    let mut name = String::new();
+    let mut found = T::default();
     if let Some(Tree::Literal(s)) = parts.last_mut() {
-        let (text, n) = split_heading_anchor(s.trim_end());
-        if !n.is_empty() {
-            name = n.to_string();
+        if let Some((text, f)) = end(s) {
+            found = f;
             let text = text.trim_end().to_string();
             if text.is_empty() {
                 parts.pop();
@@ -294,7 +307,7 @@ fn split_name(t: Tree) -> (Tree, String) {
             }
         }
     }
-    (joined(parts.into_iter()), name)
+    (joined(parts.into_iter()), found)
 }
 
 #[cfg(test)]
@@ -389,6 +402,22 @@ mod tests {
         assert_eq!(of(&format!("{TABLE}\n: The *prices*\nof today/prices/\n\nText.\n"), false).len(), 1);
         assert_eq!(of(&format!("{TABLE}: Prices/p/\n\n{TABLE}\n: Plain\n\n{TABLE}\n: More/m/"), false), ["Table~1|p|Table~1: Prices", "||Plain", "Table~2|m|Table~2: More"]);
         assert_eq!(of(&format!("```pikchr\nbox\n```\n\n: A box/b/\n\n{TABLE}\n: T/t/\n"), true), ["Abbildung~1|b|Abbildung~1: A box", "Tabelle~1|t|Tabelle~1: T"]);
+    }
+
+    #[test]
+    fn a_place_is_no_part_of_the_caption() {
+        let places = |text: &str| {
+            let mut t = Figures { german: false, figures: 0, tables: 0, equations: 0, chapter: String::new() }.process(Parser::parse(text).resolve());
+            let mut out = Vec::new();
+            t.each_in_order(|t| if let Tree::Figure(f) = t { out.push(format!("{}|{}|{}", f.place.name(), f.name, plain(&f.caption)).replace('\u{a0}', "~")) });
+            out
+        };
+        assert_eq!(places(&format!("{TABLE}\n: The *prices*/p/|top\n")), ["top|p|Table~1: The prices"]);
+        assert_eq!(places(&format!("{TABLE}: Prices | bottom\n")), ["bottom||Prices"]);
+        assert_eq!(places(&format!("{TABLE}\n: *Prices*|page\n\n{TABLE}\n: |here\n")), ["page||Prices", "here||"]);
+        assert_eq!(places(&format!("{TABLE}\n: a|b\n\n{TABLE}\n: a\\|top\n")), ["||a|b", "||a|top"]);
+        assert_eq!(places("```pikchr\nbox\n```\n\n: B/b/|bottom\n"), ["bottom|b|Figure~1: B"]);
+        assert_eq!(names(&Parser::parse(&format!("{TABLE}\n: A/a/|top\n"))), ["a"]);
     }
 
     #[test]

@@ -347,6 +347,23 @@ impl PageStyle {
         ((self.line_length() - self.column_gap() * (n - 1)) / n).max(self.size)
     }
 
+    /// is there room for text beside a picture `w` wide, in a line of `ll`?
+    fn room_beside(&self, ll: i32, w: i32) -> bool {
+        ll - w - ROW_GAP >= 8 * self.size
+    }
+
+    /// is there room beside a picture that wide, in how many columns?
+    pub(crate) fn beside(&self, w: Side) -> u8 {
+        let has = |n: &u8| {
+            let ll = self.column_width((*n).into());
+            self.room_beside(ll, match w {
+                Side::Points(n) => (n * f64::from(PT)).round() as i32,
+                Side::Percent(n) => (n * f64::from(ll) / 100.0).round() as i32,
+            })
+        };
+        (1..=6).take_while(has).last().unwrap_or(0)
+    }
+
     /// line spacing of footnotes, which are two points smaller than the text
     fn fn_lead(&self) -> i32 {
         // (as large as on slides they need more)
@@ -433,7 +450,7 @@ enum Block {
     /// the end of an alert whose last part draws no bar of its own
     Bars(Vec<Bar>),
     /// `caption`: above it, like an image's; `name`: a place links lead to
-    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, spans: Vec<[usize; 4]>, caption: Vec<Line>, name: Option<String>, inset: i32 },
+    Table { tag: usize, align: Vec<Align>, rows: Vec<Vec<Tagged>>, spans: Vec<[usize; 4]>, caption: Vec<Line>, name: Option<String>, inset: i32, place: Place },
     /// a formula on a line of its own; `numbers`: "(1)", at the right edge,
     /// and `names` that links lead to, each so far below its baseline
     /// (i32::MIN: at the top)
@@ -526,6 +543,18 @@ struct Image {
     /// begins; it has no path and no caption itself
     row: Vec<(i32, Image)>,
     place: Place,
+    /// a table that goes elsewhere on the page, as a picture
+    table: Option<Box<SetTable>>,
+}
+
+/// a table as it stands at the top of a page
+#[derive(Clone)]
+struct SetTable {
+    marks: Vec<Mark>,
+    /// how many lines it takes with the blank one below
+    lines: i32,
+    /// its upper edge
+    top: i32,
 }
 
 impl Image {
@@ -640,6 +669,8 @@ pub struct Renderer {
     /// the typography debug view's notes from setting the pages (levers),
     /// printed with its summary
     typo_notes: std::cell::RefCell<Vec<String>>,
+    /// what could not go where it says
+    misplaced: std::cell::RefCell<Vec<String>>,
     /// the typography debug view: None off, Some(false) on, Some(true)
     /// with kerns; from MATO_DEBUG_TYPO unless set
     pub typo: Option<bool>,
@@ -690,7 +721,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), words: Default::default(), breaks: None, page_of: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), misplaced: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), words: Default::default(), breaks: None, page_of: Default::default(), warnings: Vec::new() })
 }
 
 /// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
@@ -865,7 +896,7 @@ fn literal_chars(s: &str) -> Vec<InChar> {
 /// no blank lines where an image or a table was that moved on; `blank`: where
 /// the last one ended. Returns the block to go on with.
 fn close_gap(p: &mut Pages, blank: (usize, i32), blocks: &[Block], next: usize) -> usize {
-    if blank == (p.serial, p.n) && p.n > p.top_n {
+    if blank == (p.serial, p.n) && p.n > p.top_n && p.cleared != blank {
         p.n -= 1;
     }
     next + blocks[next..].iter().take_while(|b| matches!(b, Block::Space | Block::Blank)).count()
@@ -1428,7 +1459,7 @@ impl<'a> Collector<'a> {
                 }
             }
         };
-        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place };
+        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, table: None };
         // the text beside it needs room, too
         if place.beside() && shrinks && img.w > self.measure * 2 / 5 {
             img.scale(self.measure * 2 / 5);
@@ -1446,6 +1477,10 @@ impl<'a> Collector<'a> {
         }
         if let [p] = pictures {
             let mut img = self.image(p.path, p.size);
+            // (`lint` knows where it is written, but only a width that is written)
+            if spec(p.size).w.is_none() {
+                self.too_wide(&img);
+            }
             let label = self.label(p.caption, if img.place.beside() { img.w } else { self.measure });
             self.caption(&mut img, label, p.caption);
             let beside = img.place.beside();
@@ -1515,7 +1550,7 @@ impl<'a> Collector<'a> {
         }
         let mut left = all.into_iter().zip(pictures);
         for n in rows {
-            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place };
+            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, table: None };
             let mut members: Vec<(Image, &Picture)> = left.by_ref().take(n).collect();
             let wide: i64 = members.iter().map(|(p, _)| i64::from(p.w)).sum();
             let room = i64::from((measure - gaps(n)).max(measure / 2));
@@ -1533,7 +1568,16 @@ impl<'a> Collector<'a> {
                 (row.w, row.h) = (x + p.w, row.h.max(p.h));
                 row.row.push((x, p));
             }
+            self.too_wide(&row);
             self.blocks.push(Block::Image(row));
+        }
+    }
+
+    /// says so when there is no room for text beside a picture that wants it
+    fn too_wide(&mut self, img: &Image) {
+        if img.place.beside() && !self.r.style.room_beside(self.measure, img.w) {
+            let what = if img.row.is_empty() { "a picture is" } else { "pictures on one line are" };
+            self.warnings.push(format!("{what} too wide for text beside, and set as without left or right"));
         }
     }
 
@@ -1587,11 +1631,14 @@ impl<'a> Collector<'a> {
             Some(Block::Image(mut img)) => {
                 self.caption(&mut img, lines, &f.caption);
                 img.name = its_name;
+                if !matches!(f.body, Tree::Image(..)) && !f.place.beside() {
+                    img.place = f.place;
+                }
                 self.blocks.push(Block::Image(img));
             }
             Some(Block::Table { tag, align, rows, spans, inset, .. }) => {
                 let caption = if lines.is_empty() { lines } else { tagged(lines, self.structure.caption(tag)) };
-                self.blocks.push(Block::Table { tag, align, rows, spans, caption, name: its_name, inset });
+                self.blocks.push(Block::Table { tag, align, rows, spans, caption, name: its_name, inset, place: f.place });
             }
             // a diagram shown as code
             other => {
@@ -1783,7 +1830,7 @@ impl<'a> Collector<'a> {
             );
         }
         self.structure.place_notes();
-        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, spans: t.spans.clone(), caption: Vec::new(), name: None, inset: self.quote_inset() });
+        self.blocks.push(Block::Table { tag, align: t.align.clone(), rows, spans: t.spans.clone(), caption: Vec::new(), name: None, inset: self.quote_inset(), place: Place::Flow });
     }
 
     fn open_list(&mut self, b: &Tree, number: Option<u32>, size: i32) {
@@ -2152,7 +2199,7 @@ impl<'a> Collector<'a> {
                 let says = path.iter().flat_map(|p| if let Pic::Drawing(d) = p { d.labels.iter() } else { [].iter() });
                 let says: Vec<String> = says.map(|l| self.r.line_text(&l.line)).collect();
                 self.structure.elements[tag].alt = Some(if says.is_empty() { "Diagram".to_string() } else { says.join(", ") });
-                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new(), place: Place::Flow }));
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new(), place: Place::Flow, table: None }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
@@ -2623,6 +2670,8 @@ struct Pages {
     /// pictures that wait for a paragraph to stand beside, and the one that does
     beside: Vec<Image>,
     wrap: Option<Wrap>,
+    /// the page or column and the line where the last one of them ended
+    cleared: (usize, i32),
 }
 
 /// the lines beside a picture
@@ -2741,7 +2790,7 @@ impl Pages {
             waiting_bottoms: Vec::new(),
             own_pages: Vec::new(),
             beside: Vec::new(),
-            wrap: None,
+            wrap: None, cleared: (0, 0),
         }
     }
 
@@ -3070,10 +3119,18 @@ impl Pages {
     /// a picture at the top of this page: what is there moves down, but not the
     /// headings that begin it. Gives it back if there is no room.
     fn at_page_head(&mut self, img: Image) -> Option<Image> {
-        if self.cols.is_some() || !self.floats.is_empty() || !self.image_fits(&img, self.low()) {
+        // a table's first line is no nearer to a heading's rule than below one in the text
+        let close = self.s.grid(self.head_n - 1) - self.s.leading / 2;
+        let below = close + self.s.leading;
+        let gap = i32::from(img.table.is_some() && self.page().iter_mut().any(|m| (close..=below).contains(m.y())));
+        let fits = match &img.table {
+            Some(t) => self.fits(self.low() + gap + t.lines - 1, 0),
+            None => self.image_fits(&img, self.low()),
+        };
+        if self.cols.is_some() || !self.floats.is_empty() || !fits {
             return Some(img);
         }
-        let lines = self.image_lines(&img, IMG_SHIM_DEFERRED);
+        let lines = img.table.as_ref().map_or_else(|| self.image_lines(&img, IMG_SHIM_DEFERRED), |t| gap + t.lines);
         let (from, down) = (self.s.grid(self.head_n - 1) + self.s.leading / 10, lines * self.s.leading);
         for m in self.page() {
             let y = m.y();
@@ -3087,7 +3144,12 @@ impl Pages {
         if let Some(w) = self.wrap.as_mut().filter(|w| w.serial == self.serial) {
             w.end += lines;
         }
-        self.image(&img, self.head_n, IMG_SHIM_DEFERRED);
+        match img.table {
+            Some(t) => self.table_marks(t.marks, self.s.grid(self.head_n + gap) - self.s.grid(0)),
+            None => {
+                self.image(&img, self.head_n, IMG_SHIM_DEFERRED);
+            }
+        }
         self.head_n += lines;
         self.n += lines;
         None
@@ -3147,6 +3209,7 @@ impl Pages {
         loop {
             if let Some(w) = self.wrap.take().filter(|w| w.serial == self.serial) {
                 self.n = self.n.max(w.end);
+                self.cleared = (w.serial, w.end);
             }
             if !self.place_beside(all) {
                 break;
@@ -3181,15 +3244,40 @@ impl Pages {
             must = false;
             match f {
                 Float::Image(img) => self.n = self.image(&img, self.n, IMG_SHIM_DEFERRED),
-                Float::Table(mut marks, lines) => {
-                    let down = self.s.grid(self.n) - self.s.grid(0);
-                    marks.iter_mut().for_each(|m| *m.y() += down);
-                    self.page().append(&mut marks);
+                Float::Table(marks, lines) => {
+                    self.table_marks(marks, self.s.grid(self.n) - self.s.grid(0));
                     self.n += lines;
                 }
             }
         }
         self.floats.extend(waiting);
+    }
+
+    /// a table that was set at the top of a page, so much lower
+    fn table_marks(&mut self, mut marks: Vec<Mark>, down: i32) {
+        marks.iter_mut().for_each(|m| *m.y() += down);
+        self.page().append(&mut marks);
+    }
+
+    /// a picture or a table that says where on the page it goes, or that it
+    /// wants one of its own
+    fn elsewhere(&mut self, img: Image) {
+        match img.place {
+            Place::Page if self.page().is_empty() && self.notes.is_empty() && self.deferred_notes.is_empty() && self.bottoms.is_empty() => {
+                // (what follows finds this page full)
+                self.alone(img);
+                self.n = self.s.lines_per_page() + 1;
+            }
+            Place::Page => self.own_pages.push(img),
+            Place::Bottom => self.at_bottom(img),
+            _ => {
+                let left = self.at_page_head(img);
+                self.floats.extend(left.map(|mut img| match img.table.take() {
+                    Some(t) => Float::Table(t.marks, t.lines),
+                    None => Float::Image(img),
+                }));
+            }
+        }
     }
 
     /// lines an image takes from its top grid line to the next text line
@@ -3229,6 +3317,11 @@ impl Pages {
 
     /// a picture or a row of them; the caption is centered at half of `middle`
     fn picture(&mut self, img: &Image, left: i32, y: i32, middle: i32) {
+        if let Some(t) = &img.table {
+            let down = y - t.top;
+            self.table_marks(t.marks.clone(), down);
+            return;
+        }
         for (x, i) in &img.row {
             self.draw(i, left + x, y, 2 * (left + x) + i.w);
         }
@@ -3313,7 +3406,7 @@ impl Renderer {
             p.n += if matches!(blocks.get(first), Some(Block::Heading { .. })) { 2 } else { 1 };
         }
         // what waits for the next page is as wide as the text above
-        while !p.deferred_notes.is_empty() || !p.floats.is_empty() || !p.at_top() && !p.fits(p.n + 1, 0) {
+        while !p.deferred_notes.is_empty() || !p.floats.is_empty() || !p.waiting_bottoms.is_empty() || !p.at_top() && !p.fits(p.n + 1, 0) {
             p.new_page();
         }
         p.flush_notes();
@@ -3355,17 +3448,18 @@ impl Renderer {
             level.unwrap_or_else(|| set(None, reserve, stay))
         };
         // the footnotes of the text above go above the columns' own, as wide
-        // as all of them: none may reach down beside the notes of another
+        // as all of them, and so do the pictures at the page's bottom: none may
+        // reach down beside the notes of another
         let (mut best, mut reserve) = (level(None, false), None);
         for again in 0..5 {
             let Some((Some(y), end)) = best.0.cols.as_ref().and_then(|c| c.pages.first().copied()) else { break };
-            let clear = sheet.grid(end - 2) + sheet.leading + sheet.fn_lead() - FN_GAP < y;
-            if p.foot.is_none() || clear {
+            let clear = sheet.grid(end - 2 + p.bottom_lines) + sheet.leading + sheet.fn_lead() - FN_GAP < y;
+            if p.foot.is_none() && p.bottoms.is_empty() || clear {
                 break;
             }
             reserve = Some(reserve.map_or(y, |r: i32| r.min(y)));
             // (it does not settle: they stay where they are)
-            best = if again < 4 { level(reserve, false) } else { level(None, true) };
+            best = if again < 4 || !p.bottoms.is_empty() { level(reserve, false) } else { level(None, true) };
         }
         (*p, *st) = best;
         for (page, marks) in p.pages.iter_mut().zip(done.drain(..)) {
@@ -3401,7 +3495,8 @@ impl Renderer {
             next += 1;
             // a document that starts with a paragraph, a code block or an
             // image starts a line lower, one with a list does not
-            if st.first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Table { .. } | Block::Rule)
+            if st.first_block && matches!(block, Block::Para { item: None, .. } | Block::Code { .. } | Block::Rule)
+                || st.first_block && matches!(block, Block::Table { place, .. } if !place.elsewhere())
                 || st.first_block && matches!(block, Block::Image(i) if matches!(i.place, Place::Flow | Place::Here))
             {
                 p.n += 1;
@@ -3414,6 +3509,7 @@ impl Renderer {
                 Block::Space | Block::Blank | Block::LeftNote(_) | Block::Skip(_) | Block::Need(_) | Block::Bars(_) => {}
                 Block::Para { item, bars, .. } if bars.is_empty() && item.as_ref().is_none_or(|i| i.page.is_none()) => {}
                 Block::Image(i) if i.place != Place::Here => {}
+                Block::Table { place, .. } if place.elsewhere() => {}
                 Block::NewPage | Block::Columns(_) => p.clear(true),
                 Block::Heading { level, .. } => {
                     let at = (p.serial, p.n);
@@ -3632,8 +3728,8 @@ impl Renderer {
                     // between the items of a list, nor at the top of a page
                     if s.para_space > 0 && !p.at_top() && !joined {
                         // (a picture beside the text or elsewhere on the page is not between them)
-                        let gap = |b: &&Block| matches!(b, Block::Space | Block::Blank) || matches!(b, Block::Image(i) if i.place != Place::Flow && i.place != Place::Here);
-                        let moved = blocks[..bi].iter().rev().take_while(gap).any(|b| matches!(b, Block::Image(_)));
+                        let gap = |b: &&Block| matches!(b, Block::Space | Block::Blank) || matches!(b, Block::Image(i) if i.place != Place::Flow && i.place != Place::Here) || matches!(b, Block::Table { place, .. } if place.elsewhere());
+                        let moved = blocks[..bi].iter().rev().take_while(gap).any(|b| matches!(b, Block::Image(_) | Block::Table { .. }));
                         let above = if moved { blocks[..bi].iter().rev().find(|b| !gap(b)) } else { blocks[..bi].last() };
                         if let Some(Block::Para { item: prev_item, .. }) = above {
                             if !(prev_item.is_some() && item.is_some()) {
@@ -3971,12 +4067,17 @@ impl Renderer {
                     p.page().push(mark);
                     p.n += 1;
                 }
-                Block::Table { align, rows, spans, caption, name, inset, .. } => {
+                Block::Table { align, rows, spans, caption, name, inset, place, .. } => {
                     if std::mem::take(&mut st.rule_space) {
                         p.n -= 1;
                     }
                     let waiting = p.floats.len();
-                    self.set_table(p, &mut breaker, (align, *inset), (rows, spans), footnotes, (caption, name.as_deref()));
+                    if let Some(table) = self.set_table(p, &mut breaker, (align, *inset), (rows, spans), footnotes, (caption, name.as_deref()), (*place, st.first_block)) {
+                        next = close_gap(p, blank, blocks, next);
+                        p.elsewhere(table);
+                        st.first_block &= p.n <= s.lines_per_page();
+                        continue;
+                    }
                     if p.floats.len() > waiting {
                         next = close_gap(p, blank, blocks, next);
                     }
@@ -3996,7 +4097,7 @@ impl Renderer {
                         img.h = room;
                     }
                     let mut place = img.place;
-                    if place.beside() && ll - img.w - ROW_GAP < 8 * s.size || p.cols.is_some() && matches!(place, Place::Top | Place::Bottom | Place::Page) {
+                    if place.beside() && !s.room_beside(ll, img.w) || p.cols.is_some() && place.elsewhere() {
                         place = Place::Flow;
                     }
                     match place {
@@ -4006,24 +4107,10 @@ impl Renderer {
                             p.beside.push(img);
                             continue;
                         }
-                        Place::Page if p.page().is_empty() && p.notes.is_empty() && p.deferred_notes.is_empty() && p.bottoms.is_empty() => {
-                            // (what follows finds this page full)
-                            p.alone(img);
-                            p.n = s.lines_per_page() + 1;
-                            next = close_gap(p, blank, blocks, next);
-                            st.first_block = false;
-                            continue;
-                        }
                         _ => {
                             next = close_gap(p, blank, blocks, next);
-                            match place {
-                                Place::Page => p.own_pages.push(img),
-                                Place::Bottom => p.at_bottom(img),
-                                _ => {
-                                    let left = p.at_page_head(img);
-                                    p.floats.extend(left.map(Float::Image));
-                                }
-                            }
+                            p.elsewhere(img);
+                            st.first_block &= p.n <= s.lines_per_page();
                             continue;
                         }
                     }
@@ -4361,15 +4448,16 @@ impl Renderer {
 
     /// a table on the line grid, with a rule above, below and under its
     /// head: as wide as its text, or as the line with the wide columns
-    /// broken; the head again on every page
-    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, (align, inset): (&[Align], i32), (rows, spans): (&[Vec<Tagged>], &[[usize; 4]]), footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>)) {
+    /// broken; the head again on every page. One that goes elsewhere on a page
+    /// is given back instead; `first`: nothing is above it
+    fn set_table(&self, p: &mut Pages, breaker: &mut Breaker, (align, inset): (&[Align], i32), (rows, spans): (&[Vec<Tagged>], &[[usize; 4]]), footnotes: &[Tagged], (caption, name): (&[Line], Option<&str>), (place, first): (Place, bool)) -> Option<Image> {
         let s = p.s.clone();
         let s = &*s;
         let ll = s.line_length() - inset;
         let gap = s.size * 3 / 2;
         let cols = align.len() as i32;
         if cols == 0 {
-            return;
+            return None;
         }
         let mut widths = vec![0; align.len()];
         let natural = |breaker: &mut Breaker, cell: &Tagged| breaker.break_ragged(&cell.items, 40 * ll).iter().map(|l| l.x0 + l.width).max().unwrap_or(0);
@@ -4431,12 +4519,40 @@ impl Renderer {
         let all = above + set.iter().map(|r| height(r)).sum::<i32>();
         let waits = p.floats.iter().any(|f| matches!(f, Float::Table(..)));
         let notes = rows.iter().flatten().flat_map(|c| &c.items).any(|i| matches!(i, Item::Mark(_)));
-        if name.is_some() && !notes && !p.at_top() && (waits || !p.fits(p.n + all - 1, 0)) && all < s.lines_per_page() {
+        if place.elsewhere() && p.cols.is_none() && !notes {
             let mut own = Pages::new(p.s.clone());
             (own.n, own.top_n) = (0, 0);
-            self.set_table(&mut own, breaker, (align, inset), (rows, spans), footnotes, (caption, name));
+            if all < s.lines_per_page() - 3 {
+                self.set_table(&mut own, breaker, (align, inset), (rows, spans), footnotes, (caption, name), (Place::Flow, false));
+            }
+            let (lines, marks) = (own.n + 1, own.pages.swap_remove(0));
+            let top = s.grid(0) - if caption.is_empty() { s.size * 11 / 10 } else { s.leading / 3 + s.size };
+            let bottom = marks.iter().filter_map(|m| if let Mark::Image { y, h, .. } = m { Some(y + h) } else { None }).max().unwrap_or(top);
+            // (formulas can make it higher)
+            if !marks.is_empty() && own.pages.is_empty() && bottom - top < (s.lines_per_page() - 3) * s.leading {
+                let table = Some(Box::new(SetTable { marks, lines, top }));
+                return Some(Image { shrinks: false, path: None, w: ll, h: bottom - top, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, table });
+            }
+            let what = caption.first().map_or_else(|| "a table".into(), |l| format!("table '{}'", self.line_text(l)));
+            self.misplaced.borrow_mut().push(format!("{what} is too long to go elsewhere on a page, it stays where it is written"));
+        }
+        if place.elsewhere() {
+            // an ordinary one after all
+            p.clear(false);
+            p.n += i32::from(first);
+        }
+        if place == Place::Here && !p.at_top() && all < s.lines_per_page() {
+            let marked = rows.iter().flatten().flat_map(|c| &c.items).filter_map(|i| if let Item::Mark(m) = i { Some(*m) } else { None });
+            let extra = marked.map(|m| breaker.break_greedy(&footnotes[m].items, ll).len()).sum();
+            if !p.fits(p.n + all - 1, extra) {
+                p.next_page();
+            }
+        } else if name.is_some() && !notes && !p.at_top() && (waits || !p.fits(p.n + all - 1, 0)) && all < s.lines_per_page() {
+            let mut own = Pages::new(p.s.clone());
+            (own.n, own.top_n) = (0, 0);
+            self.set_table(&mut own, breaker, (align, inset), (rows, spans), footnotes, (caption, name), (Place::Flow, false));
             p.floats.push(Float::Table(own.pages.swap_remove(0), own.n + 1));
-            return;
+            return None;
         }
         // the head and two rows stay together
         let need: i32 = above + set.iter().take(3).map(|r| height(r)).sum::<i32>();
@@ -4526,6 +4642,7 @@ impl Renderer {
         }
         let y = grid(p, p.n - 1) + below + if set.len() > 1 { drop } else { 0 };
         p.page().push(self.bar(x0, y, total, PT * 4 / 5));
+        None
     }
 
     /// a destination a line above every named place in the text
@@ -4920,6 +5037,7 @@ impl Renderer {
         let meta = std::mem::take(&mut c.meta);
         let (pages, sections) = self.set_pages(&blocks, &footnotes);
         *self.stats.borrow_mut() = line_stats(&pages);
+        warnings.append(&mut self.misplaced.borrow_mut());
         warnings.sort();
         warnings.dedup();
         self.warnings = warnings;
@@ -6120,6 +6238,53 @@ mod tests {
         // without a number it stays, and is divided
         let d = prepared(&mut r, &text(""));
         assert_eq!([page_with(&d, "row1"), page_with(&d, "row8")], [0, 1]);
+    }
+
+    #[test]
+    fn tables_with_a_place() {
+        let Some(mut r) = diary() else { return };
+        let full = r.style.lines_per_page() as usize;
+        let rows = |n: usize| (1..=n).map(|n| format!("| row{n} | x |\n")).collect::<String>();
+        let table = |place: &str| format!("| Kind | Word |\n|---|---|\n{}\n: Prices/p/|{place}\n\n", rows(6));
+        // above the text before it, and that a blank line below it
+        let d = prepared(&mut r, &(verse("a", 5) + &table("top") + &verse("b", 5)));
+        assert!(line_y(&d, "Table") < line_y(&d, "row6") && line_y(&d, "row6") < line_y(&d, "a1x"));
+        let gap = line_y(&d, "a1x") - line_y(&d, "row6");
+        assert!((r.style.leading..=2 * r.style.leading).contains(&gap), "{gap}");
+        assert_eq!(line_y(&d, "b1x") - line_y(&d, "a5x"), r.style.leading);
+        // below the text after it
+        let d = prepared(&mut r, &(verse("a", 5) + &table("bottom") + &verse("b", 5)));
+        assert!(d.pages.len() == 1 && line_y(&d, "Table") > line_y(&d, "b5x") + 5 * r.style.leading);
+        // on the next page while the text fills this one; `here` takes it along
+        for (place, b) in [("top", 0), ("bottom", 0), ("here", 1)] {
+            let d = prepared(&mut r, &(verse("a", full - 4) + &table(place) + &verse("b", 2) + &verse("c", 20)));
+            assert_eq!([page_with(&d, "b1x"), page_with(&d, "row1"), page_with(&d, "row6"), page_with(&d, "c20x")], [b, 1, 1, 1], "{place}");
+        }
+        let d = prepared(&mut r, &(verse("a", 5) + &table("page") + &verse("b", 5)));
+        assert_eq!((d.pages.len(), page_with(&d, "row1"), page_with(&d, "b5x")), (2, 1, 0));
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        // too long: as without a place, and it says so
+        let long = |place: &str| verse("a", 5) + &format!("| Kind | Word |\n|---|---|\n{}\n: Prices{place}\n\n", rows(full + 5)) + &verse("b", 5);
+        let ys = |d: &Document| [line_y(d, "row1"), line_y(d, "b5x")];
+        let plain = ys(&prepared(&mut r, &long("")));
+        assert_eq!(ys(&prepared(&mut r, &long("|top"))), plain);
+        assert!(r.warnings.len() == 1 && r.warnings[0].contains("'Prices' is too long"), "{:?}", r.warnings);
+    }
+
+    #[test]
+    fn columns_end_above_what_is_at_the_bottom() {
+        let Some(mut r) = diary() else { return };
+        let words = "Some words that go on and on beside it or not, as it may be. ";
+        let table = format!("| Kind | Word |\n|---|---|\n{}\n: Prices|bottom\n\n", (1..=8).map(|n| format!("| row{n} | x |\n")).collect::<String>());
+        // (the second column's footnote moves the table up, beside the first)
+        for n in 2..9 {
+            let text = format!("{}\n\n", words.repeat(6));
+            let d = prepared(&mut r, &format!("{table}//columns 2\n\n{}{words}^({})\n\n{}", text.repeat(n), words.repeat(9), text.repeat(3)));
+            let top = line_y(&d, "Prices");
+            let p = page_with(&d, "row1");
+            let last = d.pages[p].marks.iter().filter_map(|m| if let Mark::Line { y, line, .. } = m { Some((*y, line.width)) } else { None }).filter(|(y, w)| *w > 60_000 && *y > top && *y < line_y(&d, "row8")).count();
+            assert_eq!(last, 0, "{n}");
+        }
     }
 
     #[test]

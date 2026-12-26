@@ -1,3 +1,5 @@
+use crate::typeset::PageStyle;
+use std::rc::Rc;
 use std::path::Path;
 
 /// captures configuration parsed from command line arguments
@@ -20,6 +22,9 @@ pub struct Config {
     /// the web page's style sheet; None: the one next to the source
     pub css: Option<String>,
     pub citations: Citations,
+    /// the page, where there is one: pictures that find no room as they
+    /// want it are reported
+    pub page: Option<PageRef>,
     pub numbering: Numbering,
     /// code in colors, unless a style sheet says `--code-colors: none`
     pub code_colors: bool,
@@ -28,6 +33,19 @@ pub struct Config {
     /// a web page loads the Justif script from a public server
     pub justif: bool,
 }
+
+/// the page a document is set on
+#[derive(Debug, Clone)]
+pub struct PageRef(pub Rc<PageStyle>);
+
+/// (the same one, not one like it)
+impl PartialEq for PageRef {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for PageRef {}
 
 /// how works are cited, `--citations` in a style sheet
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,6 +92,7 @@ impl Config {
             skip_preamble: false,
             css: None,
             citations: Citations::AuthorYear,
+            page: None,
             numbering: Numbering::None,
             code_colors: true,
             code_css: String::new(),
