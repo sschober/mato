@@ -19,6 +19,7 @@ mod html;
 mod lint;
 mod man;
 mod new;
+mod serve;
 
 const USAGE: &str = "\
 mato - typesets Markdown into PDF
@@ -50,6 +51,8 @@ commands:
   epub <file.md>    the document as an e-book, <file>.epub (-o: another name)
   fmt <file.md>     the file in canonical form on stdout (--width N)
   lint [file...]    reports unclosed markup and other mistakes
+  serve <file.md>   the pages in a browser, again after every save; --lan for
+                    a phone or tablet in the same network
   edit <file.md>    an editor beside a live preview (WezTerm or Alacritty)
   man <file.md>     the file as a man page on stdout (-o file); man install
                     installs mato's own
@@ -117,6 +120,7 @@ fn main() -> ExitCode {
         "styles" | "style" => styles(&args[1..]),
         "new" => new::cli(&args[1..]),
         "completions" => completions::cli(&args[1..]),
+        "serve" => serve::cli(&args[1..]),
         "html" => html::cli(&args[1..]),
         "epub" => epub::cli(&args[1..]),
         "man" => man::cli(&args[1..]),

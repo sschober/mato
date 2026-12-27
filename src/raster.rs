@@ -41,8 +41,14 @@ pub fn to_pdf(path: &str) -> Result<String, String> {
     Ok(out.to_string_lossy().into_owned())
 }
 
+/// the picture that `made`, a PDF, was made of in this run
+#[must_use]
+pub fn source(made: &Path) -> Option<PathBuf> {
+    SOURCES.lock().ok().and_then(|all| all.as_ref()?.get(made.file_name()?).cloned())
+}
+
 /// was `made` written after `source`?
-fn newer(made: &Path, source: &Path) -> bool {
+pub(crate) fn newer(made: &Path, source: &Path) -> bool {
     let time = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
     time(made).zip(time(source)).is_some_and(|(m, s)| m > s)
 }
@@ -102,8 +108,7 @@ fn encoded(p: &DynamicImage, photo: bool, quality: u8) -> Result<Vec<u8>, String
 /// wide; None: it is not much finer than that, and stays
 pub fn fit(made: &str, width: u32) -> Result<Option<String>, String> {
     let made = Path::new(made);
-    let known = SOURCES.lock().ok().and_then(|all| all.as_ref()?.get(made.file_name()?).cloned());
-    let (Some(source), true) = (known, width > 0) else { return Ok(None) };
+    let (Some(source), true) = (source(made), width > 0) else { return Ok(None) };
     let data = std::fs::read(&source).map_err(|e| e.to_string())?;
     let is_webp = data.starts_with(b"RIFF");
     let (across, turn) = if is_webp {

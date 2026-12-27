@@ -134,8 +134,19 @@ impl Job {
         css::read(&[], lang)
     }
 
-    fn set(&self) -> Result<Output, String> {
-        let mut result = Output::default();
+    /// the document's pages as pictures for a browser
+    pub fn preview(&self, by: &mut crate::preview::Previewer) -> Result<(crate::preview::Preview, Output), String> {
+        guarded(&self.input, || {
+            let mut result = Output::default();
+            let (doc, _) = self.typeset(&mut result)?;
+            result.warnings = join_missing(std::mem::take(&mut result.warnings));
+            Ok((by.preview(&doc), result))
+        })
+    }
+
+    /// the document with everything in its place, and what set it; what is odd
+    /// about it goes into `result`
+    fn typeset(&self, result: &mut Output) -> Result<(typeset::Document, typeset::Renderer), String> {
         let mut config = Config::default();
         config.source_file = self.input.clone();
         config.includes = true;
@@ -165,6 +176,12 @@ impl Job {
         }
         result.typography = typesetter.typography.take();
         result.warnings.append(&mut typesetter.warnings);
+        Ok((doc, typesetter))
+    }
+
+    fn set(&self) -> Result<Output, String> {
+        let mut result = Output::default();
+        let (doc, typesetter) = self.typeset(&mut result)?;
         let (bytes, warnings) = if self.last { pdf::write_last(&doc)? } else { pdf::write(&doc)? };
         if self.last {
             std::mem::forget((doc, typesetter));

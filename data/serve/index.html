@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mato</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <span id="name"></span>
+  <span id="page" title="Page"></span>
+  <button id="changed" hidden></button>
+  <button id="notes" aria-expanded="false" aria-controls="list" hidden></button>
+  <span class="gap"></span>
+  <button id="smaller" title="Smaller pages" aria-label="Smaller pages">−</button>
+  <button id="larger" title="Larger pages" aria-label="Larger pages">+</button>
+  <a href="doc.pdf" target="_blank" rel="noopener">PDF</a>
+</header>
+<ul id="list" hidden></ul>
+<p id="status" role="status" hidden></p>
+<main></main>
+</body>
+</html>

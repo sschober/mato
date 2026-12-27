@@ -9,12 +9,13 @@ const USAGE: &str = "usage: mato completions fish|bash|zsh
     mato completions zsh  > a file _mato in a directory of $fpath";
 
 /// the commands, what they do, and the words that can follow
-pub const COMMANDS: [(&str, &str, &str); 14] = [
+pub const COMMANDS: [(&str, &str, &str); 15] = [
     ("html", "write a web page", "-o --watch --style --no-style --lang --justif --help"),
     ("epub", "write an e-book", "-o --style --lang --help"),
     ("new", "begin a document", "--style --lang --help"),
     ("lint", "report mistakes in the markup", "--help"),
     ("fmt", "print the canonical form", "--width --help"),
+    ("serve", "show the pages in a browser", "--lan --open --port --style --no-style --lang --help"),
     ("edit", "edit beside a live preview", "--help"),
     ("styles", "list the page styles", "list show samples convert --help"),
     ("fonts", "list or install fonts", "list install --help"),
@@ -38,6 +39,9 @@ fn about(option: &str) -> &'static str {
         "--image-dpi" => "photos with fewer pixels",
         "--lang" => "language",
         "--justif" => "script for better lines",
+        "--lan" => "for others in the network",
+        "--open" => "open the browser",
+        "--port" => "port to listen at",
         "--width" => "columns to fill",
         "--version" => "print the version",
         "--help" => "print a summary",
@@ -84,6 +88,7 @@ fn fish() -> String {
                 "--lang" => writeln!(s, "complete -c mato -n '{when}' -s l -l lang -x -a '{LANGS}' -d '{about}'"),
                 "--image-dpi" => writeln!(s, "complete -c mato -n '{when}' -l image-dpi -x -a '150 300 none' -d '{about}'"),
                 "--width" => writeln!(s, "complete -c mato -n '{when}' -l width -x -d '{about}'"),
+                "--port" => writeln!(s, "complete -c mato -n '{when}' -s p -l port -x -d '{about}'"),
                 w if w.starts_with("--") => writeln!(s, "complete -c mato -n '{when}' -l {} -d '{about}'", &w[2..]),
                 w => writeln!(s, "complete -c mato -n '{when}' -a {w}"),
             };

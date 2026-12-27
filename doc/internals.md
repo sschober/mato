@@ -138,6 +138,9 @@ editor with a preview beside it, in WezTerm (with `termpdf.py`) or Alacritty:
 
 ![WYSIWYG editing](WYSIWYG-editing.png)
 
+`mato serve doc.md` needs neither: `src/preview.rs` draws the pages as SVG from the same `typeset::Document` that
+`src/pdf` writes, and `src/bin/mato/serve.rs` gives them to a browser, which asks for the pages near its window only.
+
 ## Tests
 
 `cargo test` runs

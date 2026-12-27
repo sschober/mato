@@ -37,6 +37,7 @@ pub mod opts;
 pub mod otf;
 pub mod parser;
 pub mod pdf;
+pub mod preview;
 pub mod process;
 pub mod raster;
 

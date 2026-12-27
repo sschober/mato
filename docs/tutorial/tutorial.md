@@ -36,6 +36,7 @@ Besides setting documents, `mato` has a few commands:
 - `mato new` writes a short document to begin with: `mato new talk --style slides`.
 - `mato lint` checks a document without setting it.
 - `mato fmt` writes it back in a normalized form.
+- `mato serve` shows the pages in a browser while you write.
 - `mato edit` opens an editor next to a live PDF preview.
 - `mato styles` lists the page styles, `mato fonts` the fonts.
 - `mato man` writes a man page.

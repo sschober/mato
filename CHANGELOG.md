@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.30.0
+
+- `mato serve doc.md` shows the pages in a browser and sets them again after every save, at the place where they were; `--lan` shows them on a phone or tablet, too.
+  Nothing has to be installed for it. See [mato-serve](https://sschober.github.io/mato/man/mato-serve.html).
+
 ## 0.29.0
 
 - [Letters](https://sschober.github.io/mato/syntax.html#letters): `to: ...` in a document in the style `letter` puts the address into the window of the envelope (DIN 5008), with the sender,
