@@ -35,6 +35,8 @@ week on a Mac (`mac.yml`), if it has one free.
 3. `git tag v0.14.0 && git push origin v0.14.0`, with the new version.
 
 4. On a Mac: `.github/mac.sh v0.14.0`. Add the files it makes to the release.
+5. For package managers: `.github/packages.sh 0.14.0 DIR` writes the files for the AUR and a
+   Homebrew tap with the release's checksums; `cargo publish` puts the crate `matoset` on crates.io.
 
 The tag starts `.github/workflows/release.yml`: it runs the tests, builds `mato`
 for Linux and publishes the release with the changelog's text. Without a Mac,

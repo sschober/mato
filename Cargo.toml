@@ -11,6 +11,8 @@ readme = "README.md"
 keywords = ["markdown", "pdf", "typesetting", "typography", "hyphenation"]
 categories = ["command-line-utilities", "text-processing"]
 default-run = "mato"
+# what the program is made of, not its documentation and tests
+include = ["/src/", "/data/", "/styles/", "/docs/man/*.md", "/docs/syntax.md", "/docs/showcase.md", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [lib]
 name = "mato"
