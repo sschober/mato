@@ -4,6 +4,16 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.28.0
+
+- `mato new letter.md --style letter` writes a short document to begin with: a letter, slides, a book or a plain text, in English, German or French.
+- A document can name [its style](https://sschober.github.io/mato/syntax.html#meta-data-block): `style: letter` at its beginning.
+- `mato completions fish` (or `bash`, `zsh`) prints what the shell needs to complete commands, options and styles.
+- Slips are recognized: `'//tocc' is no command (is '//toc' meant?)`, also in options, commands, style sheets and the document's `title:`, `author:`, ...
+- Unknown `//` commands and missing pictures are reported once, with their line, also by `mato lint`.
+- After a wrong command line, one line says what is wrong, not the whole help.
+- For programs that use mato as a library: `topdf::Output::problems` has what `mato lint` reports, which went to standard error before.
+
 ## 0.27.0
 
 - [French](https://sschober.github.io/mato/syntax.html#meta-data-block): `lang: fr` in the document, `--lang fr` or `--lang: fr` in a style sheet sets a text with French

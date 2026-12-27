@@ -1304,9 +1304,9 @@ impl<'a> Collector<'a> {
             }
             "keep" | ".ne" | ".NEED" => Block::Need(arg.and_then(lines).map_or(1, |n| n.ceil() as i32)),
             _ => {
-                // the hyphenation already treats umlauts as letters
-                if name != ".hcode" {
-                    self.warnings.push(format!("'//{line}' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography, include), left out"));
+                // (one mato does not know is reported by `lint`)
+                if crate::lint::COMMANDS.contains(&name) {
+                    self.warnings.push(format!("'//{line}' not understood, left out"));
                 }
                 // a command between two paragraphs is a blank line
                 if was_para_break {
@@ -1455,10 +1455,9 @@ impl<'a> Collector<'a> {
             (None, None) => fit().or_else(own).map_or((false, (100 * PT, 100 * PT)), |size| (true, size)),
         };
         let path = if !std::path::Path::new(&file).exists() {
-            self.warnings.push(format!("image {file}: no such file, space left empty"));
+            // (`lint` says so, with its line)
             None
         } else if !file.to_lowercase().ends_with(".pdf") {
-            self.warnings.push(format!("image {file}: only PDF, SVG, PNG, JPEG, WebP and GIF can be embedded, space left empty"));
             None
         } else {
             match std::fs::canonicalize(&file) {
@@ -5809,7 +5808,7 @@ mod tests {
             assert_eq!((page, y), (1, s.grid(line)), "{c}");
         }
         r.typeset(&doc(".ft B"));
-        assert_eq!(r.warnings, ["'//.ft B' is no command (pagebreak, space, keep, columns, toc, figures, tables, index, bibliography, include), left out"]);
+        assert!(r.warnings.is_empty(), "`lint` reports it: {:?}", r.warnings);
     }
 
     #[test]

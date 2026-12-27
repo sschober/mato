@@ -195,7 +195,9 @@ impl ImageConverter<'_> {
                 m_dbg!("resolved path: {}", resolved_path);
                 let resolved_path = if crate::raster::is_raster(&resolved_path) {
                     crate::raster::to_pdf(&resolved_path).unwrap_or_else(|e| {
-                        eprintln!("mato: image {resolved_path}: {e}");
+                        if Path::new(&resolved_path).exists() {
+                            eprintln!("mato: image {resolved_path}: {e}");
+                        }
                         resolved_path
                     })
                 } else {
@@ -236,7 +238,9 @@ impl ImageConverter<'_> {
                 .and_then(|pdf| std::fs::write(&pdf_path, pdf).map_err(|e| format!("cannot write {}: {e}", pdf_path.display())));
             if let Err(e) = made {
                 // its space stays empty
-                eprintln!("mato: image {path}: {e}");
+                if svg_path.exists() {
+                    eprintln!("mato: image {path}: {e}");
+                }
                 return path.to_string();
             }
         } else {

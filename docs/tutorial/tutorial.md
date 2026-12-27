@@ -33,6 +33,7 @@ there.
 Besides setting documents, `mato` has a few commands:
 
 - `mato html` writes an HTML page, `mato epub` an e-book.
+- `mato new` writes a short document to begin with: `mato new talk --style slides`.
 - `mato lint` checks a document without setting it.
 - `mato fmt` writes it back in a normalized form.
 - `mato edit` opens an editor next to a live PDF preview.

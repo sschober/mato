@@ -382,7 +382,7 @@ mod tests {
             let p = of(text);
             assert!(p.len() == 1 && p[0].contains("in a list, a quotation"), "{p:?}");
         }
-        assert!(of("```\n//include gone.md\n```\n\n<!--\n//include gone.md\n-->\n\n//includes\n").is_empty());
+        assert!(of("```\n//include gone.md\n```\n\n<!--\n//include gone.md\n-->\n").is_empty());
     }
 
     #[test]

@@ -18,6 +18,8 @@ It finds
 - marks that are opened and never closed: `_`, `*`, `"`, `{`, `^(`, `>(`, `[`, a backquote and `\{`,
 - pictures without a proper description or target,
 - `---` lines that do not enclose a meta data block,
+- `//` commands mato does not know, and misspelt keys in the meta data,
+- pictures that are not there,
 - large initials that are not at the start of a paragraph,
 - links to a heading that is not there,
 - citations of works that are not in the bibliography,

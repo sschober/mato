@@ -42,6 +42,7 @@ pub mod raster;
 
 pub mod render;
 pub mod styles;
+pub mod suggest;
 pub mod syntax;
 pub mod alacritty_cli;
 pub mod term_cli;
@@ -205,6 +206,15 @@ pub fn transform<P: Process>(r: &mut Box<dyn Render + '_>, p: &mut P, config: &C
 /// the syntax tree of a text, gone through the chain; what is odd about
 /// its markup is reported on stderr
 pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
+    let (tree, problems) = prepare_quietly(p, config, input);
+    for problem in problems {
+        eprintln!("{problem}");
+    }
+    tree
+}
+
+/// the same, with what is odd as lines, `file:line:column: warning: ...`
+pub fn prepare_quietly<P: Process>(p: &mut P, config: &Config, input: &str) -> (Tree, Vec<String>) {
     m_trc!("parsing...");
     let Parsed { mut tree, mut diagnostics, included } = if config.includes {
         Parser::parse_file(input, &config.source_file)
@@ -215,16 +225,16 @@ pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     let texts = lint::Texts { text: input, included: &included };
     diagnostics.extend(lint::check_tree(&tree, texts));
     diagnostics.extend(lint::check_citations(&mut tree, texts, &config.source_file, || config.citations.in_notes()));
+    if config.includes {
+        diagnostics.extend(lint::check_pictures(&tree, texts, &config.source_file, config.page.is_some()));
+    }
     if let Some(page) = &config.page {
         diagnostics.extend(lint::check_places(&tree, texts, || Some(page.0.clone())));
     }
     lint::sort(&mut diagnostics, &included);
     // the parser goes on after a problem; tell the author where it was
     let name = if config.source_file.is_empty() { "<stdin>" } else { &config.source_file };
-    for d in &diagnostics {
-        let name = d.file.as_deref().unwrap_or(name);
-        eprintln!("{name}:{}:{}: warning: {}", d.line, d.col, d.message);
-    }
+    let problems = diagnostics.iter().map(|d| d.line_in(name)).collect();
     m_trc!("parsed: {:?}", tree);
     tree = p.process(tree);
     m_trc!("{:?}", config);
@@ -236,7 +246,7 @@ pub fn prepare<P: Process>(p: &mut P, config: &Config, input: &str) -> Tree {
     } else {
         m_trc!("processed:\n{:?}", tree);
     }
-    tree
+    (tree, problems)
 }
 
 /// A processor processes the AST in some way

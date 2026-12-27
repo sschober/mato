@@ -13,7 +13,7 @@ use crate::lang::Lang;
 use crate::config::Config;
 use crate::css::{self, Sheet};
 use crate::render::html;
-use crate::{create_default_chain, create_html_chain, pdf, prepare, transform, typeset, Render};
+use crate::{create_default_chain, create_html_chain, pdf, prepare_quietly, transform, typeset, Render};
 
 #[derive(Debug, Clone, Default)]
 pub struct Job {
@@ -47,6 +47,8 @@ pub struct Job {
 pub struct Output {
     /// the PDF, when there was no `pdf_out`
     pub pdf: Option<Vec<u8>>,
+    /// what is odd about the document, `file:line:column: warning: ...`
+    pub problems: Vec<String>,
     /// warnings: about the style sheet, characters a font does not have,
     /// pictures that cannot be embedded
     pub warnings: Vec<String>,
@@ -76,16 +78,39 @@ impl Job {
     /// (a `lang` in the document's meta data goes before the style's, `self.lang`
     /// before both)
     pub fn setup(&self) -> Result<css::Setup, String> {
-        let own = if self.lang.is_none() { self.text().ok().and_then(|t| language(&t)) } else { None };
+        let text = if self.lang.is_none() || self.styles.is_empty() { self.text().unwrap_or_default() } else { String::new() };
+        self.setup_of(&text)
+    }
+
+    /// the same for a document with this text
+    pub fn setup_of(&self, text: &str) -> Result<css::Setup, String> {
+        let own = if self.lang.is_none() { language(text) } else { None };
+        let styled = self.styled(text);
+        let job = styled.as_ref().unwrap_or(self);
         match own {
-            Some(Err(l)) => {
-                let mut setup = self.setup_in(None)?;
-                setup.warnings.push(unknown_language(&l));
-                Ok(setup)
-            }
-            Some(Ok(l)) => self.setup_in(Some(l)),
-            None => self.setup_in(self.lang.as_deref()),
+            // (`lint` says so)
+            Some(Err(_)) => job.setup_in(None),
+            Some(Ok(l)) => job.setup_in(Some(l)),
+            None => job.setup_in(self.lang.as_deref()),
         }
+    }
+
+    /// the job with the style the document names (`style: letter`, or a style
+    /// sheet next to it), which counts unless there is one on the command line
+    fn styled(&self, text: &str) -> Option<Job> {
+        if !self.styles.is_empty() || self.no_style {
+            return None;
+        }
+        let name = meta(text, "style")?;
+        let style = if crate::styles::get(&name).is_some() {
+            name
+        } else if name.ends_with(".css") {
+            crate::parent_dir(&self.input).join(name).to_string_lossy().into_owned()
+        } else {
+            // (`lint` says that there is none)
+            return None;
+        };
+        Some(Job { styles: vec![style], ..self.clone() })
     }
 
     fn setup_in(&self, lang: Option<&str>) -> Result<css::Setup, String> {
@@ -127,7 +152,8 @@ impl Job {
         let mut typesetter = typeset::new(style)?;
         typesetter.typo = self.typo;
         let text = self.text()?;
-        let tree = prepare(&mut create_default_chain(&config, true), &config, &text);
+        let (tree, problems) = prepare_quietly(&mut create_default_chain(&config, true), &config, &text);
+        result.problems = problems;
         let mut doc = typesetter.typeset(&tree);
         if !lang.is_empty() {
             doc.lang = lang;
@@ -163,7 +189,10 @@ impl Job {
     #[must_use]
     pub fn sources(&self) -> Vec<String> {
         let mut all = vec![self.input.clone()];
-        if let Ok(text) = self.text() {
+        let text = self.text();
+        let styled = text.as_ref().ok().and_then(|t| self.styled(t));
+        let styles = &styled.as_ref().unwrap_or(self).styles;
+        if let Ok(text) = text {
             let crate::parser::Parsed { mut tree, included, .. } = crate::parser::Parser::parse_file(&text, &self.input);
             for file in included {
                 if !all.contains(&file.path) {
@@ -173,8 +202,8 @@ impl Job {
             all.extend(crate::process::bibliography::files(&mut tree, &self.input).into_iter().map(|p| p.to_string_lossy().into_owned()));
             tree.dispose();
         }
-        let sheets: Vec<PathBuf> = if !self.styles.is_empty() {
-            self.styles.iter().filter(|s| crate::styles::get(s).is_none()).map(PathBuf::from).collect()
+        let sheets: Vec<PathBuf> = if !styles.is_empty() {
+            styles.iter().filter(|s| crate::styles::get(s).is_none()).map(PathBuf::from).collect()
         } else if self.no_style {
             Vec::new()
         } else {
@@ -227,12 +256,15 @@ impl Job {
             }
             config.skip_preamble = self.no_style;
             config.justif = self.justif;
-            if !self.styles.is_empty() {
-                let css: Result<Vec<String>, String> = self.styles.iter().map(|s| css::inline_imports(&Sheet::named(s)?)).collect();
+            let text = self.text()?;
+            let styled = self.styled(&text);
+            let styles = &styled.as_ref().unwrap_or(self).styles;
+            if !styles.is_empty() {
+                let css: Result<Vec<String>, String> = styles.iter().map(|s| css::inline_imports(&Sheet::named(s)?)).collect();
                 config.css = Some(css?.join("\n"));
             }
             let mut render: Box<dyn Render + '_> = Box::new(html::new(&config));
-            Ok(transform(&mut render, &mut create_html_chain(&config, true), &config, &self.text()?))
+            Ok(transform(&mut render, &mut create_html_chain(&config, true), &config, &text))
         })
     }
 
@@ -245,13 +277,18 @@ impl Job {
 /// `de-AT`), as its `Lang::code`; Err: one that mato does not know
 #[must_use]
 pub fn language(text: &str) -> Option<Result<&'static str, String>> {
+    let value = meta(text, "lang")?;
+    Some(Lang::of(&value).map(Lang::code).ok_or(value))
+}
+
+/// the value of a key in the meta data at a text's beginning
+fn meta(text: &str, key: &str) -> Option<String> {
     let head = text.strip_prefix("---")?;
     let block = &text[..3 + head.find("\n---")? + 4];
     let tree = crate::parser::Parser::parse(block);
-    let value = typeset::meta_data(&tree).into_iter().find(|(k, _)| k == "lang").map(|(_, v)| v.trim().trim_matches(['"', '\'']).trim().to_string());
+    let value = typeset::meta_data(&tree).into_iter().find(|(k, _)| k == key).map(|(_, v)| v.trim().trim_matches(['"', '\'']).trim().to_string());
     tree.dispose();
-    let value = value.filter(|v| !v.is_empty())?;
-    Some(Lang::of(&value).map(Lang::code).ok_or(value))
+    value.filter(|v| !v.is_empty())
 }
 
 /// what mato says to it
@@ -365,7 +402,7 @@ mod tests {
         let french = job("---\nlang: fr\n---\n", None);
         assert_eq!((french.lang.as_str(), french.style.quotes, french.warnings), ("fr", Lang::Fr, vec![]));
         let other = job("---\nlang: xx\n---\n", None);
-        assert_eq!((other.lang.as_str(), other.warnings), ("en", vec![unknown_language("xx")]));
+        assert_eq!((other.lang.as_str(), other.warnings), ("en", Vec::new()));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

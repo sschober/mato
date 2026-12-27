@@ -8,6 +8,15 @@ use std::rc::Rc;
 use crate::syntax::Tree;
 use std::collections::BTreeSet;
 
+/// the names of the `//` commands
+pub const COMMANDS: [&str; 10] = ["pagebreak", "space", "keep", "columns", "toc", "figures", "tables", "index", "bibliography", "include"];
+
+/// ... and those they had once, which are read, too (`.hcode` has no effect)
+const OLD_COMMANDS: [&str; 9] = [".NEWPAGE", ".bp", ".SP", ".sp", ".ALD", ".SPACE", ".ne", ".NEED", ".hcode"];
+
+/// the keys mato reads in a document's meta data
+pub const KEYS: [&str; 9] = ["title", "author", "lang", "style", "bibliography", "cover", "date", "source", "manual"];
+
 /// all problems in `text`: parser diagnostics plus tree checks, by position
 #[must_use]
 pub fn lint(text: &str) -> Vec<Diagnostic> {
@@ -26,24 +35,15 @@ pub fn lint_file(text: &str, path: &str) -> Vec<Diagnostic> {
     };
     let texts = Texts { text, included: &included };
     diags.extend(check_tree(&tree, texts));
-    if let Some(Err(l)) = crate::topdf::language(text) {
-        let line = text.lines().position(|t| t.to_lowercase().starts_with("lang")).map_or(1, |n| n + 1);
-        diags.push(Diagnostic { line, col: 1, message: crate::topdf::unknown_language(&l), file: None });
+    if !path.is_empty() {
+        diags.extend(check_pictures(&tree, texts, path, true));
     }
+    let setup = || crate::topdf::Job { input: path.into(), ..Default::default() }.setup_of(text).ok();
     diags.extend(check_citations(&mut tree, texts, path, || {
         // (the style sheet is read only if it matters)
-        crate::locate(path, "style.css")
-            .and_then(|p| crate::css::Sheet::file(&p).ok())
-            .and_then(|s| crate::css::read(&[s], None).ok())
-            .is_some_and(|s| s.citations.in_notes())
+        setup().is_some_and(|s| s.citations.in_notes())
     }));
-    diags.extend(check_places(&tree, texts, || {
-        let sheets = match crate::locate(path, "style.css") {
-            Some(p) => vec![crate::css::Sheet::file(&p).ok()?],
-            None => Vec::new(),
-        };
-        crate::css::read(&sheets, None).ok().map(|s| std::rc::Rc::new(s.style))
-    }));
+    diags.extend(check_places(&tree, texts, || setup().map(|s| std::rc::Rc::new(s.style))));
     tree.dispose();
     sort(&mut diags, &included);
     diags
@@ -80,6 +80,16 @@ impl<'a> Texts<'a> {
             || Diagnostic { line: 1, col: 1, message: message.clone(), file: None },
             |(file, line, col)| Diagnostic { line, col, message: message.clone(), file: file.map(Into::into) },
         )
+    }
+
+    /// a problem with a line that begins with `needle`
+    fn at_line(self, needle: &str, message: String) -> Diagnostic {
+        for (file, text) in self.all() {
+            if let Some((n, l)) = text.lines().enumerate().find(|(_, l)| l.trim_start().starts_with(needle)) {
+                return Diagnostic { line: n + 1, col: l.len() - l.trim_start().len() + 1, message, file: file.map(Into::into) };
+            }
+        }
+        self.at(needle, "", message)
     }
 
     fn find(self, needle: &str, not_after: &str) -> Option<(Option<&'a str>, usize, usize)> {
@@ -120,6 +130,44 @@ pub fn check_places(tree: &Tree, texts: Texts, page: impl FnOnce() -> Option<Rc<
     out
 }
 
+/// pictures that are not there; `pdf`: or that mato cannot put into one, while a
+/// browser may. `path`: the document, from where they are looked for
+#[must_use]
+pub fn check_pictures(tree: &Tree, texts: Texts, path: &str, pdf: bool) -> Vec<Diagnostic> {
+    let mut w = Walk::default();
+    w.walk(tree, false);
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for p in w.pictures.iter().filter(|p| seen.insert(p.as_str())) {
+        let remote = p.contains("://") || p.starts_with("data:");
+        if !pdf && (remote || p.starts_with('/')) {
+            continue;
+        }
+        let file = crate::parent_dir(path).join(p);
+        let lower = p.to_lowercase();
+        let problem = if remote {
+            "mato loads none from the web"
+        } else if !file.exists() {
+            "no such file"
+        } else if pdf && !lower.ends_with(".pdf") && !lower.ends_with(".svg") && !crate::raster::is_raster(p) {
+            "only PDF, SVG, PNG, JPEG, WebP and GIF can be embedded"
+        } else {
+            continue;
+        };
+        // (written in <>, in a reference's definition, or in an included
+        // file, from where its path is another)
+        let name = p.rsplit('/').next().unwrap_or(p);
+        let ways = [format!("]({p}"), format!("](<{p}"), p.clone(), name.to_string()];
+        let needle = ways.iter().find(|n| texts.find(n, "").is_some()).unwrap_or(&ways[0]);
+        let mut d = texts.at(needle, "", format!("picture {p}: {problem}, {}", if pdf { "its space stays empty" } else { "left out by the browser" }));
+        if needle.starts_with("](") {
+            d.col += needle.len() - p.len();
+        }
+        out.push(d);
+    }
+    out
+}
+
 /// checks on a parsed tree; `texts` is its source, for positions
 #[must_use]
 pub fn check_tree(tree: &Tree, texts: Texts) -> Vec<Diagnostic> {
@@ -137,6 +185,32 @@ pub fn check_tree(tree: &Tree, texts: Texts) -> Vec<Diagnostic> {
     for target in &w.refs {
         if anchors::resolve(target, |n| anchors.contains(n)).is_none() {
             diags.push(texts.at(&format!("(#{target})"), "", format!("link to unknown anchor '#{target}' (a heading's is its text in lower case with hyphens, or as in '# Title/{target}/'; a figure's stands at the end of its caption, '![Caption/{target}/](…)')")));
+        }
+    }
+    for line in &w.commands {
+        let name = line.split_whitespace().next().unwrap_or("");
+        if !COMMANDS.contains(&name) && !OLD_COMMANDS.contains(&name) {
+            let hint = crate::suggest::nearest(name, COMMANDS).map_or_else(|| COMMANDS.join(", "), |k| format!("is '//{k}' meant?"));
+            diags.push(texts.at_line(&format!("//{line}"), format!("'//{line}' is no command ({hint}), left out")));
+        }
+    }
+    for (key, value) in &w.keys {
+        let word = key.trim().to_lowercase();
+        let value = value.trim().trim_matches(['"', '\'']).trim();
+        let unknown = match word.as_str() {
+            "lang" if !value.is_empty() && crate::lang::Lang::of(value).is_none() => Some(crate::topdf::unknown_language(value)),
+            // (a style sheet is looked for next to the document, not here)
+            "style" if !value.is_empty() && !value.ends_with(".css") && crate::styles::get(value).is_none() => Some(crate::styles::unknown(value)),
+            _ => None,
+        };
+        diags.extend(unknown.map(|m| texts.at_line(&format!("{key}:"), m)));
+        let meant = match word.as_str() {
+            "language" | "sprache" | "langue" => Some("lang"),
+            _ if KEYS.contains(&word.as_str()) => None,
+            _ => crate::suggest::nearest(&word, KEYS),
+        };
+        if let Some(k) = meant {
+            diags.push(texts.at_line(&format!("{key}:"), format!("mato does not know '{word}' (is '{k}' meant?)")));
         }
     }
     // diagrams Pikchr cannot draw: the position inside the block, counted
@@ -189,6 +263,12 @@ struct Walk {
     stray_colors: Vec<String>,
     /// the source of every diagram block, in order
     diagrams: Vec<String>,
+    /// the `//` lines
+    commands: Vec<String>,
+    /// the keys and values of the meta data
+    keys: Vec<(String, String)>,
+    /// the paths of the pictures
+    pictures: Vec<String>,
 }
 
 impl Walk {
@@ -225,7 +305,13 @@ impl Walk {
                 self.walk(a, in_mark);
                 self.walk(b, in_mark);
             }
+            Tree::PassThrough(line) => self.commands.push(line.clone()),
+            Tree::MetaDataItem(key, value) => self.keys.push((key.clone(), value.clone())),
             Tree::Image(a, b, c) => {
+                let path = if let Tree::Titled(p, _) = &**b { p } else { b };
+                if let Tree::Literal(p) = &**path {
+                    self.pictures.push(p.clone());
+                }
                 self.walk(a, in_mark);
                 self.walk(b, in_mark);
                 self.walk(c, in_mark);
@@ -315,5 +401,17 @@ mod tests {
         let d = lint("x [y](#nope)\n\n_open\n\n*open\n");
         let lines: Vec<usize> = d.iter().map(|d| d.line).collect();
         assert_eq!(lines, vec![1, 3, 5]);
+    }
+
+    #[test]
+    fn slips_and_what_is_not_there() {
+        let d = |t: &str| super::lint_file(t, "x.md").iter().map(|d| format!("{}:{} {}", d.line, d.col, d.message)).collect::<Vec<_>>();
+        assert_eq!(d("a\n\n//tocc\n"), ["3:1 '//tocc' is no command (is '//toc' meant?), left out"]);
+        assert!(d("a\n\n//.ft B\n")[0].contains("(pagebreak, space,"));
+        assert_eq!(d("---\nTitel: x\ndate: y\nsubject: z\n---\n\na\n"), ["2:1 mato does not know 'titel' (is 'title' meant?)"]);
+        assert!(d("---\nstyle: lettre\n---\n\na\n")[0].starts_with("2:1 no style 'lettre'") && d("---\nstyle: letter\n---\n\na\n").is_empty());
+        assert_eq!(d("a ![b](no.png) ![c](no.png)\n"), ["1:8 picture no.png: no such file, its space stays empty"]);
+        assert!(d("![b](https://example.org/a.png)\n")[0].contains("none from the web"));
+        assert!(d("a\n\n//space 2\n\n//.SP 1v\n\nb\n").is_empty());
     }
 }

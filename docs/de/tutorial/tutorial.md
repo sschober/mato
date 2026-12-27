@@ -34,6 +34,7 @@ da ist.
 Neben dem Setzen von Dokumenten hat `mato` ein paar Befehle:
 
 - `mato html` schreibt eine Webseite, `mato epub` ein E-Book.
+- `mato new` legt ein kurzes Dokument zum Anfangen an: `mato new vortrag --style slides`.
 - `mato lint` prüft ein Dokument, ohne es zu setzen.
 - `mato fmt` schreibt es in einheitlicher Form neu.
 - `mato edit` öffnet einen Editor neben einer laufenden PDF-Vorschau.

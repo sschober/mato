@@ -13,7 +13,7 @@ pub fn cli(argv: Vec<String>) {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!("usage: mato lint [FILE...]   (no FILE or '-': stdin)\n");
         println!("Reports unclosed markup (_ * \" {{ ^( >( [ ` \\{{), broken images, '---' lines");
-        println!("that are no meta data block, stray drop caps, links to unknown #anchors,");
+        println!("that are no meta data block, unknown // commands, missing pictures, stray drop caps, links to unknown #anchors,");
         println!("citations of works not in the bibliography and colors outside a chapter mark.");
         println!("Exit status: 0 clean, 1 warnings, 2 unreadable file.");
         return;
@@ -43,8 +43,7 @@ pub fn cli(argv: Vec<String>) {
         };
         let name = if file == "-" { "<stdin>" } else { file };
         for d in lint_file(&text, if file == "-" { "" } else { file }) {
-            let name = d.file.as_deref().unwrap_or(name);
-            println!("{name}:{}:{}: warning: {}", d.line, d.col, d.message);
+            println!("{}", d.line_in(name));
             if status == 0 {
                 status = 1;
             }

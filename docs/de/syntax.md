@@ -308,10 +308,13 @@ lang: de
 Der Block ist eine Zeile `---`, dann Zeilen `schlüssel: wert`, dann eine schließende
 Zeile `---`. `title` und `author` werden zu den Eigenschaften des PDFs,
 `title` auch zum Titel der Webseite. Manche Stile setzen beide auf eine Titelseite. In einem E-Book
-(`mato epub`) nennt `cover: bild.jpg` das Bild für den Umschlag. Andere Schlüssel bleiben unbeachtet.
+(`mato epub`) nennt `cover: bild.jpg` das Bild für den Umschlag. Andere Schlüssel bleiben unbeachtet, aber was nach einem Tippfehler aussieht (`titel`), wird gemeldet.
 
 `lang` ist die Sprache, `en`, `de` oder `fr` (auch `de-AT` ist Deutsch). Sie entscheidet über Silbentrennung, Anführungszeichen und die Wörter, die mato ergänzt.
 Sie geht dem `--lang` des Stilblatts vor, aber nicht dem `--lang` auf der Kommandozeile.
+
+`style` ist der [Seitenstil](style.md) des Dokuments: `style: letter` oder ein Stilblatt daneben, `style: meins.css`. Er ersetzt
+das `style.css`, das mato sonst fände, aber nicht ein `--style` auf der Kommandozeile.
 
 Ein französischer Text (`lang: fr`) bekommt auch französische Abstände, im PDF, auf Webseiten und in E-Books, ob man sie tippt oder nicht:
 einen schmalen vor `;`, `!` und `?`, einen breiten vor `:` und innerhalb von « », und an keinem endet eine Zeile. Aus `"Oui!"` wird
@@ -860,6 +863,8 @@ entry.md:12:7: warning: unclosed italic '_', taken as text
 - Links auf einen `#anker`, den keine Überschrift hat
 - ein `\{farbe}` außerhalb eines Kapitelzeichens oder einer Randnotiz (es wirkt nur an deren Anfang)
 - ein `[^name]` ohne seinen Text
+- `//`-Befehle, die mato nicht kennt, mit dem, der wahrscheinlich gemeint ist
+- Bilder, die es nicht gibt
 - Zitate von Werken, die nicht in der `.bib`-Datei stehen, und unlesbare Einträge darin
 - eine Initiale mit `%`, auf die kein Buchstabe folgt
 

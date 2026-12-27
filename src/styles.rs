@@ -54,7 +54,7 @@ const GONE: [(&str, &str); 4] = [("notes", "modern"), ("swiss", "modern"), ("tec
 pub fn unknown(name: &str) -> String {
     match GONE.iter().find(|(old, _)| *old == name) {
         Some((_, new)) => format!("the style '{name}' is gone since mato 0.11, '{new}' comes nearest"),
-        None => format!("no style '{name}': neither a file nor one of {}", names()),
+        None => format!("no style '{name}': neither a file nor one of {}{}", names(), crate::suggest::hint(name, listed().map(|s| s.name))),
     }
 }
 

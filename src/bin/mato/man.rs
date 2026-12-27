@@ -18,7 +18,7 @@ macro_rules! pages {
 }
 /// mato's man pages; all of section 1
 const PAGES: &[(&str, &str)] =
-    pages!("mato" "mato-check" "mato-edit" "mato-epub" "mato-fmt" "mato-fonts" "mato-html" "mato-lint" "mato-man" "mato-styles");
+    pages!("mato" "mato-check" "mato-completions" "mato-edit" "mato-epub" "mato-fmt" "mato-fonts" "mato-html" "mato-lint" "mato-man" "mato-new" "mato-styles");
 
 pub fn cli(args: &[String]) -> ExitCode {
     if args.iter().any(|a| a == "-h" || a == "--help") {
@@ -50,7 +50,7 @@ pub fn cli(args: &[String]) -> ExitCode {
                 Some(o) => out = Some(o),
                 None => return usage("-o wants a file"),
             },
-            a if a.starts_with('-') => return usage(&format!("unknown option '{a}'")),
+            a if a.starts_with('-') => return crate::unknown_option("man", a, USAGE),
             _ if input.is_some() => return usage("one file at a time"),
             _ => input = Some(a),
         }
@@ -96,6 +96,5 @@ fn install(dir: PathBuf) -> Result<(), String> {
 }
 
 fn usage(e: &str) -> ExitCode {
-    eprintln!("mato: {e}\n\n{USAGE}");
-    ExitCode::from(2)
+    crate::bad("man", e)
 }

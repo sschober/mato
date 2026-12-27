@@ -10,6 +10,7 @@ use mato::topdf::Job;
 use mato::watch;
 
 mod check;
+mod completions;
 mod edit;
 mod epub;
 mod fmt;
@@ -17,6 +18,7 @@ mod fonts;
 mod html;
 mod lint;
 mod man;
+mod new;
 
 const USAGE: &str = "\
 mato - typesets Markdown into PDF
@@ -36,6 +38,7 @@ usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de
                     style's, English)
 
 commands:
+  new <file.md>     a document to begin with: --style letter, slides, book, ...
   styles            lists the page styles; styles show NAME prints one as a
                     style.css to start from; styles samples [DIR] sets a
                     sample page in each (DIR/NAME.pdf); styles convert
@@ -50,6 +53,7 @@ commands:
   edit <file.md>    an editor beside a live preview (WezTerm or Alacritty)
   man <file.md>     the file as a man page on stdout (-o file); man install
                     installs mato's own
+  completions SHELL what fish, bash or zsh needs to complete all this
   help, version
 
 Each command takes -h.";
@@ -111,6 +115,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "styles" | "style" => styles(&args[1..]),
+        "new" => new::cli(&args[1..]),
+        "completions" => completions::cli(&args[1..]),
         "html" => html::cli(&args[1..]),
         "epub" => epub::cli(&args[1..]),
         "man" => man::cli(&args[1..]),
@@ -123,6 +129,39 @@ fn main() -> ExitCode {
         "pdf" => pdf(&args[1..]),
         _ => pdf(&args),
     }
+}
+
+/// a command line that is wrong: what is, and where to read more
+fn bad(command: &str, message: &str) -> ExitCode {
+    let (space, command) = if command.is_empty() { ("", "") } else { (" ", command) };
+    eprintln!("mato: {message}; see 'mato{space}{command} -h'");
+    ExitCode::from(2)
+}
+
+/// ... an option that is none of those in `usage`
+fn unknown_option(command: &str, option: &str, usage: &str) -> ExitCode {
+    let known = usage.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).filter(|w| w.starts_with("--") && w.len() > 2);
+    bad(command, &format!("unknown option '{option}'{}", mato::suggest::hint(option, known)))
+}
+
+/// ... a word that is no command, or a file that is not there
+fn no_such(input: &str) -> ExitCode {
+    let path = std::path::Path::new(input);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if path.extension().is_none() && !input.contains('/') {
+        let hint = mato::suggest::hint(input, completions::COMMANDS.iter().map(|c| c.0));
+        if !hint.is_empty() {
+            return bad("", &format!("no command '{input}'{hint}"));
+        }
+    }
+    let near: Vec<String> = std::fs::read_dir(mato::parent_dir(input).join("."))
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|f| f.ends_with(".md") || f.ends_with(".markdown"))
+        .collect();
+    let hint = if near.iter().any(|f| *f == format!("{name}.md")) { format!(" (is '{name}.md' meant?)") } else { mato::suggest::hint(&name, near.iter().map(String::as_str)) };
+    bad("", &format!("'{input}' is neither a file nor a command{hint}"))
 }
 
 /// `mato <file.md>`: the PDF
@@ -160,23 +199,17 @@ fn pdf(args: &[String]) -> ExitCode {
             "--debug-typo" => job.typo = Some(false),
             "--debug-typo=kern" => job.typo = Some(true),
             a if a.starts_with('-') && a.len() > 1 => {
-                eprintln!("mato: unknown option '{a}'\n\n{USAGE}");
-                return ExitCode::from(2);
+                return unknown_option("", a, USAGE);
             }
-            _ if input.is_some() => {
-                eprintln!("mato: one file at a time ('{a}')\n\n{USAGE}");
-                return ExitCode::from(2);
-            }
+            _ if input.is_some() => return bad("", &format!("one file at a time ('{a}')")),
             _ => input = Some(a.clone()),
         }
     }
     let Some(input) = input else {
-        eprintln!("mato: no markdown file given\n\n{USAGE}");
-        return ExitCode::from(2);
+        return bad("", "no markdown file given");
     };
     if !std::path::Path::new(&input).is_file() {
-        eprintln!("mato: '{input}' is neither a file nor a command (mato help)");
-        return ExitCode::from(2);
+        return no_such(&input);
     }
     for st in &job.styles {
         if let Err(e) = mato::css::Sheet::named(st) {
@@ -192,6 +225,9 @@ fn pdf(args: &[String]) -> ExitCode {
     let run = |job: &Job| -> Result<(), String> {
         let start = Instant::now();
         let o = job.run()?;
+        for p in &o.problems {
+            eprintln!("{p}");
+        }
         for w in &o.warnings {
             eprintln!("mato: {w}");
         }

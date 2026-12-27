@@ -18,6 +18,8 @@ Es findet
 - Zeichen, die geöffnet und nie geschlossen werden: `_`, `*`, `"`, `{`, `^(`, `>(`, `[`, einen Backtick und `\{`,
 - Bilder ohne richtige Beschreibung oder ohne Ziel,
 - `---`-Zeilen, die keine Metadaten umschließen,
+- `//`-Befehle, die mato nicht kennt, und Tippfehler in den Metadaten,
+- Bilder, die es nicht gibt,
 - Initialen, die nicht am Anfang eines Absatzes stehen,
 - Links auf eine Überschrift, die es nicht gibt,
 - Zitate von Werken, die nicht in der Literaturdatei stehen,

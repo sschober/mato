@@ -28,7 +28,7 @@ pub fn cli(argv: Vec<String>) {
         Some("list") => match args.next().as_deref() {
             None => return list(),
             Some("-h" | "--help") => return println!("{USAGE}"),
-            Some(a) => die(&format!("unknown argument '{a}'\n{USAGE}")),
+            Some(a) => die(&format!("unknown argument '{a}'{}; see 'mato fonts -h'", mato::suggest::hint(a, ["install", "list"]))),
         },
         Some("-h" | "--help") => return println!("{USAGE}"),
         _ => die(USAGE),
@@ -45,7 +45,7 @@ pub fn cli(argv: Vec<String>) {
             "--no-download" => o.download = false,
             "--data" => o.data_src = PathBuf::from(args.next().unwrap_or_else(|| die("--data needs a directory"))),
             "-h" | "--help" => return println!("{USAGE}"),
-            _ => die(&format!("unknown argument '{a}'\n{USAGE}")),
+            _ => die(&format!("unknown argument '{a}'{}; see 'mato fonts -h'", mato::suggest::hint(&a, ["install", "list"]))),
         }
     }
     match mato::fontinstall::install(&o, &mut |l| println!("{l}")) {

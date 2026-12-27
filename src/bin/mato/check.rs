@@ -24,7 +24,7 @@ pub fn cli(argv: Vec<String>) {
         if a == "-h" || a == "--help" {
             return println!("{USAGE}");
         }
-        eprintln!("mato check: unknown argument '{a}'\n{USAGE}");
+        eprintln!("mato: check takes no '{a}'; 'mato lint {a}' checks a document");
         std::process::exit(2);
     }
     let mut ok = true;

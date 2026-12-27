@@ -8,6 +8,15 @@
   "## EXIT STATUS": "f3ca8d90a172",
   "## SEE ALSO": "e70f626fd412"
  },
+ "man/mato-completions.md": {
+  "# mato-completions(1)": "0d94fcf67b52",
+  "## NAME": "5845c355f35e",
+  "## SYNOPSIS": "1222bd5ab13b",
+  "## DESCRIPTION": "97350704d331",
+  "## OPTIONS": "e34823e6fb2b",
+  "## EXAMPLES": "eaec6fb82893",
+  "## SEE ALSO": "eb168f51bc9f"
+ },
  "man/mato-edit.md": {
   "# mato-edit(1)": "848a55b4eccf",
   "## NAME": "5bbd2c847063",
@@ -61,7 +70,7 @@
   "# mato-lint(1)": "59ac2db45842",
   "## NAME": "fc7a6ce25b38",
   "## SYNOPSIS": "95de0fa03d82",
-  "## DESCRIPTION": "9c6b84cb2fb2",
+  "## DESCRIPTION": "2fbfcce11c10",
   "## OPTIONS": "e34823e6fb2b",
   "## EXIT STATUS": "a6682d72ef7a",
   "## SEE ALSO": "46fe7badb060"
@@ -77,6 +86,15 @@
   "## EXAMPLES": "5ec5ef7306b2",
   "## SEE ALSO": "fcbac0323351"
  },
+ "man/mato-new.md": {
+  "# mato-new(1)": "e3c62bd894fb",
+  "## NAME": "7b5f6065cc6f",
+  "## SYNOPSIS": "e5cb0bd78056",
+  "## DESCRIPTION": "b6192ee0bc29",
+  "## OPTIONS": "2536d1fffbee",
+  "## EXAMPLES": "f68fe42d1845",
+  "## SEE ALSO": "5f168a1c9a53"
+ },
  "man/mato-styles.md": {
   "# mato-styles(1)": "6f12e351ff7d",
   "## NAME": "883841a91ac4",
@@ -91,13 +109,13 @@
   "## NAME": "6d957a1890b5",
   "## SYNOPSIS": "8fda1c3194c1",
   "## DESCRIPTION": "a3e96bfe518e",
-  "## COMMANDS": "472f04ee9a6f",
-  "## OPTIONS": "91dd719bf64f",
+  "## COMMANDS": "e254b64a69c4",
+  "## OPTIONS": "001b1876d9e8",
   "## EXIT STATUS": "f78da0fd3258",
   "## ENVIRONMENT": "485f20b0644f",
   "## FILES": "11bd132177e0",
   "## EXAMPLES": "7dda31c7646f",
-  "## SEE ALSO": "eab003d0659a"
+  "## SEE ALSO": "6a2c5e4d2a16"
  },
  "site/accessibility.md": {
   "# Accessibility": "80e1d176095f",
@@ -165,7 +183,7 @@
   "#### Code in colors": "7ebbeffd2472",
   "#### Lines that stand out": "ca247e09c18c",
   "#### Numbered lines": "eedeb22b0b39",
-  "### Meta data block": "aca09b8f9ece",
+  "### Meta data block": "879f74e9c5c8",
   "### Images": "8fe287747140",
   "### Chapter marks": "965221cc1177",
   "### Commands": "8e96ef78f33e",
@@ -180,12 +198,12 @@
   "#### Sources in notes": "68c8b2edd442",
   "## Inline markup": "233a1494f739",
   "### Characters the font does not have": "0aa13b580e79",
-  "## Errors": "6a4d40577bf5"
+  "## Errors": "ee88903f2eca"
  },
  "tutorial/tutorial.md": {
   "": "4eb800786b1c",
   "# A mato tutorial": "e613a8cad472",
-  "## The mato command": "4d0e889fa726",
+  "## The mato command": "726b74411ee7",
   "## A first document": "a6f8b3c9a101",
   "## Marking up text": "492922fd0f65",
   "## Headings and links": "037412794f33",

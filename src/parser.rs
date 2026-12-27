@@ -156,6 +156,14 @@ pub struct Diagnostic {
     pub file: Option<String>,
 }
 
+impl Diagnostic {
+    /// as editors and `grep -n` have it; `name`: the document's file
+    #[must_use]
+    pub fn line_in(&self, name: &str) -> String {
+        format!("{}:{}:{}: warning: {}", self.file.as_deref().unwrap_or(name), self.line, self.col, self.message)
+    }
+}
+
 impl std::fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}: {}", self.line, self.col, self.message)

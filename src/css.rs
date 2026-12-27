@@ -53,6 +53,9 @@ const PARTS: usize = KINDS + 1;
 /// the margin boxes mato knows, `top` first, left to right
 const BOXES: [&str; 6] = ["@top-left", "@top-center", "@top-right", "@bottom-left", "@bottom-center", "@bottom-right"];
 
+/// ... and what else a style sheet can speak of, besides the parts of code
+const SELECTORS: [&str; 16] = [":root", "@page", "body", "p", "h1", "h2", "h3", "code", "a", "img", "pre", "li::marker", ".title-page", ".section-page", ".note", ".index"];
+
 /// what the style sheets set
 pub struct Setup {
     pub style: PageStyle,
@@ -309,10 +312,13 @@ impl Reader {
     }
 
     fn block(&mut self, sheet: &Sheet, head: &str, body: &str, line: usize, at: &str) {
-        let known = |s: &&str| matches!(*s, ":root" | "@page" | "body" | "p" | "h1" | "h2" | "h3" | "code" | "a" | "img" | "pre" | "li::marker" | ".title-page" | ".section-page" | ".note" | ".index") || BOXES.contains(s) || code_part(s).is_some();
+        let known = |s: &&str| SELECTORS.contains(s) || BOXES.contains(s) || code_part(s).is_some();
         let selectors: Vec<&str> = split_outside(head, &[',']);
         for s in selectors.iter().filter(|s| !known(s)) {
-            self.warnings.push(format!("{at}: '{s}' means nothing in the PDF (for the web alone: @media screen {{ … }})"));
+            self.warnings.push(match crate::suggest::nearest(s, SELECTORS.into_iter().chain(BOXES)) {
+                Some(k) => format!("{at}: '{s}' means nothing in the PDF (is '{k}' meant?)"),
+                None => format!("{at}: '{s}' means nothing in the PDF (for the web alone: @media screen {{ … }})"),
+            });
         }
         let mut pos = 0;
         while pos < body.len() {
@@ -1214,8 +1220,35 @@ fn content(v: &str) -> Option<Vec<Content>> {
         .collect()
 }
 
+/// what a style sheet can say about something, for hints
+fn properties(selector: &str) -> &'static [&'static str] {
+    match selector {
+        "@page" => &["size", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "background", "background-color"],
+        "body" => &["font", "font-size", "font-family", "line-height", "text-align", "hyphens", "quotes", "columns", "column-count", "column-gap", "color"],
+        "p" => &["text-align", "hyphens", "text-indent", "orphans", "widows", "margin", "margin-top", "margin-bottom"],
+        "h1" | "h2" | "h3" => &[
+            "font", "font-family", "font-size", "font-weight", "font-style", "color", "text-transform", "letter-spacing", "margin-top", "margin-bottom", "break-before", "column-span",
+            "border-bottom",
+        ],
+        "code" => &["font", "font-family", "font-weight", "font-size"],
+        "a" | "li::marker" => &["color"],
+        "img" => &["width", "max-height"],
+        "pre" => &["color", "background", "background-color"],
+        ".title-page" | ".section-page" => &["display", "font-size", "width", "color", "background", "background-color"],
+        ".note" => &["font", "font-family", "font-weight", "font-style", "font-size", "width", "margin"],
+        ".index" => &["columns", "column-count"],
+        b if BOXES.contains(&b) => &["content", "font-size", "color"],
+        _ if code_part(selector).is_some() => &["color"],
+        _ => &[],
+    }
+}
+
 fn unsupported(d: &Decl, warnings: &mut Vec<String>) {
-    warnings.push(format!("{}: '{}' of {} does nothing in the PDF (for the web alone: @media screen {{ … }})", d.at, d.prop, d.selector));
+    let what = format!("{}: '{}' of {} does nothing in the PDF", d.at, d.prop, d.selector);
+    warnings.push(match crate::suggest::nearest(&d.prop, properties(&d.selector).iter().copied()) {
+        Some(p) => format!("{what} (is '{p}' meant?)"),
+        None => format!("{what} (for the web alone: @media screen {{ … }})"),
+    });
 }
 
 /// `A4`, `A4 landscape`, `210mm 297mm`
@@ -1646,5 +1679,22 @@ mod tests {
         }
         assert_eq!(found.len(), 4, "{found:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn slips_are_told() {
+        let warnings = |css: &str| read(&[Sheet { name: "s.css".into(), text: css.into(), ..Sheet::named("letter").unwrap() }], None).unwrap().warnings;
+        let w = warnings("body { colr: red }\n.nots { color: red }\nh1 { text-decoration: underline }\n");
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(w.iter().any(|w| w.contains("'colr' of body does nothing in the PDF (is 'color' meant?)")), "{w:?}");
+        assert!(w.iter().any(|w| w.contains("(is '.note' meant?)")) && w.iter().any(|w| w.contains("@media screen")), "{w:?}");
+        // what hints name is something mato reads
+        for s in SELECTORS.into_iter().chain(BOXES) {
+            for p in properties(s) {
+                let css = if s.starts_with('@') && s != "@page" { format!("@page {{ {s} {{ {p}: ??; }} }}") } else { format!("{s} {{ {p}: ??; }}") };
+                let w = warnings(&css);
+                assert!(!w.iter().any(|w| w.contains("does nothing")), "{s} {p}: {w:?}");
+            }
+        }
     }
 }

@@ -310,10 +310,13 @@ lang: en
 The block is a `---` line, then `key: value` lines, then a closing
 `---` line. `title` and `author` become the PDF's document properties, and
 `title` the title of the HTML page. Some styles set them on a title page. In an e-book
-(`mato epub`), `cover: picture.jpg` names the picture for its cover. Other keys are left alone.
+(`mato epub`), `cover: picture.jpg` names the picture for its cover. Other keys are left alone, but one that looks like a slip (`titel`) is reported.
 
 `lang` is the language, `en`, `de` or `fr` (`de-AT` is German, too). It decides on hyphenation, quotation marks and the words mato adds,
 and goes before the `--lang` of the style sheet, but not before `--lang` on the command line.
+
+`style` is the document's [page style](style.md): `style: letter`, or a style sheet next to it, `style: mine.css`. It takes the place
+of the `style.css` mato would find, but not of a `--style` on the command line.
 
 A French text (`lang: fr`) also gets French spaces, in the PDF, on web pages and in e-books, whether they are typed or not:
 a narrow one before `;`, `!` and `?`, a wide one before `:` and inside « », and none of them ends a line. `"Oui!"` becomes
@@ -862,6 +865,8 @@ entry.md:12:7: warning: unclosed italic '_', taken as text
 - links to an `#anchor` that no heading has
 - a `\{color}` outside a chapter mark or margin note (it only works at their start)
 - a `[^name]` without its text
+- `//` commands mato does not know, with the one that is probably meant
+- pictures that are not there
 - citations of works that are not in the `.bib` file, and entries in it that cannot be read
 - a `%` drop cap that is not followed by a letter
 

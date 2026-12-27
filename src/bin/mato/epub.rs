@@ -31,7 +31,7 @@ pub fn cli(args: &[String]) -> ExitCode {
                 Some(l) if Lang::of(l).is_some() => job.lang = Some(l.into()),
                 _ => return usage("--lang wants en, de or fr"),
             },
-            a if a.starts_with('-') => return usage(&format!("unknown option '{a}'")),
+            a if a.starts_with('-') => return crate::unknown_option("epub", a, USAGE),
             _ if !job.input.is_empty() => return usage("one file at a time"),
             _ => job.input.clone_from(a),
         }
@@ -56,6 +56,5 @@ pub fn cli(args: &[String]) -> ExitCode {
 }
 
 fn usage(e: &str) -> ExitCode {
-    eprintln!("mato: {e}\n\n{USAGE}");
-    ExitCode::from(2)
+    crate::bad("epub", e)
 }

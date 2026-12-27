@@ -27,7 +27,7 @@ pub fn cli(args: &[String]) -> ExitCode {
             "--justif" => job.justif = true,
             "--style" | "-s" => job.styles.extend(it.next().cloned()),
             "--lang" | "-l" => job.lang = it.next().cloned(),
-            a if a.starts_with('-') => return usage(&format!("unknown option '{a}'")),
+            a if a.starts_with('-') => return crate::unknown_option("html", a, USAGE),
             _ if !job.input.is_empty() => return usage("one file at a time"),
             _ => job.input.clone_from(a),
         }
@@ -70,6 +70,5 @@ pub fn cli(args: &[String]) -> ExitCode {
 }
 
 fn usage(e: &str) -> ExitCode {
-    eprintln!("mato: {e}\n\n{USAGE}");
-    ExitCode::from(2)
+    crate::bad("html", e)
 }
