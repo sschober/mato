@@ -442,21 +442,25 @@ mod tests {
     use super::*;
     use crate::topdf::Job;
 
-    fn of(text: &str) -> Preview {
+    /// (None: mato's fonts are not installed)
+    fn of(text: &str) -> Option<Preview> {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!("mato-preview-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.md");
         std::fs::write(&file, text).unwrap();
         let job = Job { input: file.display().to_string(), no_style: true, ..Job::default() };
-        let p = job.preview(&mut Previewer::default()).unwrap().0;
+        let p = job.preview(&mut Previewer::default());
         std::fs::remove_dir_all(&dir).unwrap();
-        p
+        match p {
+            Err(e) if e.contains("mato fonts install") => None,
+            p => Some(p.unwrap().0),
+        }
     }
 
     #[test]
     fn what_a_page_has() {
-        let p = of("# One\n\nSee [there](#two), [a <site>](https://example.org/?a=1&b=2) and [no](javascript:alert(1)). x < y & z $\\frac{a}{b}$\n\n# Two\n\nEnd.\n");
+        let Some(p) = of("# One\n\nSee [there](#two), [a <site>](https://example.org/?a=1&b=2) and [no](javascript:alert(1)). x < y & z $\\frac{a}{b}$\n\n# Two\n\nEnd.\n") else { return };
         let all: String = p.pages.iter().map(|p| p.svg.as_str()).collect();
         assert!(all.contains("href=\"https://example.org/?a=1&amp;b=2\" target=\"_blank\""), "{all}");
         assert!(all.contains("<a href=\"#"), "{all}");
@@ -470,7 +474,7 @@ mod tests {
     #[test]
     fn only_a_page_that_changed_has_another_name() {
         let text = |s: &str| format!("One.\n\n***\n\n{}\n\n{s}\n", "Many words go here. ".repeat(900));
-        let (a, b) = (of(&text("End.")), of(&text("Finis.")));
+        let (Some(a), Some(b)) = (of(&text("End.")), of(&text("Finis."))) else { return };
         assert!(a.pages.len() > 2 && a.pages.len() == b.pages.len());
         let changed: Vec<bool> = a.pages.iter().zip(&b.pages).map(|(a, b)| a.name != b.name).collect();
         assert_eq!(changed.iter().filter(|c| **c).count(), 1, "{changed:?}");
