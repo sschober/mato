@@ -9,4 +9,8 @@ h1, h2 { font-weight: bold; }
 h1 { border-bottom: none; }
 h3 { font-style: italic; font-weight: normal; }
 
+/* the head of a letter (DIN 5008) for a document with `to:` at its beginning;
+   top: 27mm is form A */
+.address { display: block; top: 45mm; left: 25mm; }
+
 .note { font: 9pt "Source Serif 4"; }
