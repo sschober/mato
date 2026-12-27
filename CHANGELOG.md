@@ -7,12 +7,12 @@ lists the changes that matter to users.
 ## 0.31.0
 
 - `mato lsp`, a language server: Neovim, Helix, Emacs, Kate and other editors show mato's warnings as you type, complete links, citations, pictures,
-  commands and meta data, and go to what they name. [How to set it up](https://sschober.github.io/mato/man/mato-lsp.html).
+  commands and meta data, and go to what they name. [How to set it up](https://sschober.github.io/mato/commands.html#mato-lsp).
 
 ## 0.30.0
 
 - `mato serve doc.md` shows the pages in a browser and sets them again after every save, at the place where they were; `--lan` shows them on a phone or tablet, too.
-  Nothing has to be installed for it. See [mato-serve](https://sschober.github.io/mato/man/mato-serve.html).
+  Nothing has to be installed for it. See [mato-serve](https://sschober.github.io/mato/commands.html#mato-serve).
 
 ## 0.29.0
 
