@@ -37,7 +37,7 @@ pub(super) fn flanks(text: &str, from: usize, to: usize) -> (bool, bool) {
 }
 
 /// does a block of its own start with this line of a paragraph?
-fn starts_block(line: &str, in_list: bool) -> bool {
+pub(super) fn starts_block(line: &str, in_list: bool) -> bool {
     let l = line.trim_start();
     let hashes = l.bytes().take_while(|c| *c == b'#').count();
     match blocks::numbered(l) {
@@ -50,7 +50,7 @@ fn starts_block(line: &str, in_list: bool) -> bool {
 }
 
 /// `<https://…>` at `from`: where it ends
-fn address_end(input: &[u8], from: usize) -> Option<usize> {
+pub(super) fn address_end(input: &[u8], from: usize) -> Option<usize> {
     let rest = &input[from + 1..input.len().min(from + 2000)];
     let scheme = rest.iter().position(|c| !(c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-')))?;
     if scheme < 2 || rest[scheme] != b':' {

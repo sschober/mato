@@ -75,4 +75,20 @@ impl Lang {
             Lang::Fr | Lang::Es | Lang::It => ("“", "”"),
         }
     }
+
+    /// what stands before and after a quotation that is in `depth` others
+    #[must_use]
+    pub fn quotes_at(self, depth: usize) -> (&'static str, &'static str) {
+        if depth % 2 == 0 { self.quotes() } else { self.inner_quotes() }
+    }
+
+    /// what `'` is where it stands before or after a quotation
+    #[must_use]
+    pub fn single_quote(self, opens: bool) -> char {
+        match (self, opens) {
+            (Lang::De, true) => '‚',
+            (Lang::De, false) | (_, true) => '‘',
+            _ => '’',
+        }
+    }
 }

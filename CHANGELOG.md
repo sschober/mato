@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.31.1
+
+- A quotation within another gets the marks it should have: `"a "b" c"` is “a ‘b’ c”, in German „a ‚b‘ c“, in French « a “b” c ».
+- `'a'` in single marks opens with the right one, ‘a’ or ‚a‘; the `'` of `don't`, `'tis` and `the dogs' bowl` stays an apostrophe.
+
 ## 0.31.0
 
 - `mato lsp`, a language server: Neovim, Helix, Emacs, Kate and other editors show mato's warnings as you type, complete links, citations, pictures,

@@ -139,6 +139,7 @@ fn push_plain(t: &Tree, out: &mut String) {
         | Tree::Source(b, _) | Tree::Cite(b, _) | Tree::DocRef(_, b) | Tree::HyperRef(b, _) | Tree::IndexMark(b, _) => push_plain(b, out),
         Tree::Math(m) => out.push_str(&m.tex),
         Tree::EnDash => out.push_str("--"),
+        Tree::SingleQuote(_) => out.push('\''),
         Tree::EmDash => out.push_str("---"),
         _ => {}
     }

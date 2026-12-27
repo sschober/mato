@@ -635,7 +635,7 @@ impl<'a> Parser<'a> {
 
     /// the text of a heading: its marks count, if it has any
     pub(super) fn heading_text(&mut self, text: &str, line: usize, col: usize) -> Tree {
-        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~', '$']) || text.contains("#(") {
+        if text.contains(['`', '*', '_', '[', '<', '&', '\\', '~', '$']) || text.contains("#(") || super::quotes::any_single(text) {
             self.sub(text, Part::Inline, line, col, 0)
         } else {
             lit(text)
@@ -1120,6 +1120,7 @@ impl<'a> Parser<'a> {
             b'<' => self.byte(1) == Some(b'(') || self.angle().is_some(),
             b'~' => self.delimited("~~").is_some(),
             b'$' => self.math_at(self.current_position).is_some(),
+            b'\'' => self.ahead.single_quote(self.text, self.current_position).is_some(),
             _ => true,
         }
     }
@@ -1465,6 +1466,11 @@ impl<'a> Parser<'a> {
             }
             b'~' => self.parse_delimited("~~", Tree::Strike, link),
             b'$' => self.parse_math(break_chars),
+            b'\'' => {
+                let opens = self.ahead.single_quote(self.text, start)?;
+                self.advance();
+                Some(Tree::SingleQuote(opens))
+            }
             b'&' => {
                 let (c, n) = entity(self.slice(start, self.input_len))?;
                 self.go_to(start + n);

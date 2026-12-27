@@ -74,6 +74,8 @@ document.fonts.ready.then(() => {
 pub struct Renderer<'a> {
     footnotes: Vec<String>,
     footnote_counter: usize,
+    /// inside so many quotations
+    quoted: usize,
     title: Option<String>,
     author: Option<String>,
     /// the other keys of the meta data
@@ -88,6 +90,7 @@ pub fn new(config: &Config) -> Renderer<'_> {
     Renderer {
         footnotes: Vec::new(),
         footnote_counter: 0,
+        quoted: 0,
         title: None,
         author: None,
         meta: Vec::new(),
@@ -553,6 +556,15 @@ impl Renderer<'_> {
         if italic { format!("<em>{text}</em>") } else { text }
     }
 
+    /// a text of its own within another, such as a note: what is quoted
+    /// there is not within the quotation around it
+    fn apart(&mut self, t: Tree) -> String {
+        let quoted = std::mem::take(&mut self.quoted);
+        let text = self.render_inner(t);
+        self.quoted = quoted;
+        text
+    }
+
     fn render_inner(&mut self, exp: Tree) -> String {
         match exp {
             Tree::Document(be) => {
@@ -697,13 +709,20 @@ impl Renderer<'_> {
                 escape_html(&c.to_string())
             ),
             Tree::Quote(b) => {
-                let (open, close) = match self.config.quotes { Lang::En => ("&ldquo;", "&rdquo;"), Lang::De => ("&bdquo;", "&ldquo;"), l => l.quotes() };
-                format!("{open}{}{close}", self.render_inner(*b))
+                let (open, close) = match self.config.quotes {
+                    Lang::En if self.quoted == 0 => ("&ldquo;", "&rdquo;"),
+                    Lang::De if self.quoted == 0 => ("&bdquo;", "&ldquo;"),
+                    l => l.quotes_at(self.quoted),
+                };
+                self.quoted += 1;
+                let text = self.render_inner(*b);
+                self.quoted -= 1;
+                format!("{open}{text}{close}")
             }
             Tree::Footnote(b) => {
                 self.footnote_counter += 1;
                 let n = self.footnote_counter;
-                let body = self.render_inner(*b);
+                let body = self.apart(*b);
                 self.footnotes.push(body);
                 format!(
                     "<sup class=\"footnote-ref\" id=\"fnref-{n}\"><a href=\"#fn-{n}\">{n}</a></sup>"
@@ -736,11 +755,11 @@ impl Renderer<'_> {
             // tag either way, so it renders identically.
             // a color at the start of a note colors it, as in the PDF
             Tree::LeftSidenote(b) => {
-                format!("<span class=\"note left-label\">{}</span>", self.render_inner(*b))
+                format!("<span class=\"note left-label\">{}</span>", self.apart(*b))
             }
             Tree::RightSidenote(b) => {
                 let color = leading_color(&b);
-                let content = self.render_inner(*b);
+                let content = self.apart(*b);
                 match color {
                     Some(name) => format!(
                         "<span class=\"note sidenote\" style=\"color:var(--{})\">{content}</span>",
@@ -936,6 +955,7 @@ impl Renderer<'_> {
             Tree::Empty() => String::new(),
             Tree::EmDash => "&mdash;".to_string(),
             Tree::EnDash => "&ndash;".to_string(),
+            Tree::SingleQuote(opens) => self.config.quotes.single_quote(opens).to_string(),
             // a page has no page breaks
             Tree::PassThrough(_) => String::new(),
         }

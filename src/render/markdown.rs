@@ -634,6 +634,7 @@ impl Render for Renderer {
             // as written: a typed dash is another character to the parser
             Tree::EmDash => self.put("---".to_owned()),
             Tree::EnDash => self.put("--".to_owned()),
+            Tree::SingleQuote(_) => self.put("'".to_owned()),
             Tree::PassThrough(s) => format!("//{s}"),
             // only the renderers' chain draws diagrams; `mato fmt` keeps the block
             Tree::Diagram(_) => String::new(),

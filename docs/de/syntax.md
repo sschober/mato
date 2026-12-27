@@ -838,7 +838,7 @@ Das sind die Zeichen innerhalb einer Textzeile: was du schreibst, was daraus wir
 | `~~gestrichen~~` | durchgestrichen | |
 | `{Kapitälchen}` | Kapitälchen | Großbuchstaben bleiben, Kleinbuchstaben werden Kapitälchen; ein Wort aus zwei oder mehr Großbuchstaben ohne kleine (`{USB}`, `{USB-C}`) wird ganz zu Kapitälchen. Braucht eine Schrift mit `.sc`-Glyphen |
 | `` `code` `` | Codeschrift | der Inhalt wird nicht ausgewertet; zwei Backslashes werden einer; zwischen doppelten Backticks kann ein Backtick stehen |
-| `"zitiert"` | typografische Anführungszeichen | |
+| `"zitiert"`, `'zitiert'` | typografische Anführungszeichen | die der Sprache; ein Zitat in einem anderen bekommt die jeweils andere Art: `"a "b" c"` wird zu „a ‚b‘ c“. Das `'` in `geht's` und `'rum` bleibt ein Apostroph |
 | `$x^2$`, `$$x^2$$` | Formel | wie in LaTeX, siehe [Formeln](#formulas) |
 | `--` / `---` | Halbgeviertstrich – / Geviertstrich — | |
 | `wort^(Text der Fußnote)` | Fußnote | direkt hinter das Wort schreiben, ohne Leerzeichen |

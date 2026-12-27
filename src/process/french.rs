@@ -1,11 +1,11 @@
 //! French typography: a narrow space before `;`, `!` and `?`, a wide one
 //! before `:` and inside « », none of which breaks a line, whether they are
 //! typed or not; no line ends between a number or a title and what it
-//! belongs to; quotations within others get “ ”.
+//! belongs to.
 
 use crate::config::Config;
 use crate::lang::Lang;
-use crate::syntax::{lit, Tree};
+use crate::syntax::Tree;
 use crate::Process;
 
 const WIDE: char = '\u{a0}';
@@ -15,25 +15,20 @@ const NARROW: char = '\u{202f}';
 pub struct French {
     /// the spaces
     text: bool,
-    /// the quotation marks, which the style sheet can change: a language with
-    /// « », whose quotations within others get “ ” (Spanish and Italian, too)
-    quotes: Option<Lang>,
     /// the last character so far in the paragraph
     last: char,
-    /// how many quotations are open
-    depth: usize,
 }
 
 pub fn new(config: &Config) -> Box<dyn Process> {
-    Box::new(French { text: Lang::of(&config.lang) == Some(Lang::Fr), quotes: Some(config.quotes).filter(|l| matches!(l, Lang::Fr | Lang::Es | Lang::It)), last: ' ', depth: 0 })
+    Box::new(French { text: Lang::of(&config.lang) == Some(Lang::Fr), last: ' ' })
 }
 
 impl Process for French {
     fn process(&mut self, t: Tree) -> Tree {
-        if !self.text && self.quotes.is_none() {
+        if !self.text {
             return t;
         }
-        (self.last, self.depth) = (' ', 0);
+        self.last = ' ';
         self.walk(t)
     }
 }
@@ -54,7 +49,7 @@ impl French {
                 let first = parts.next().map_or(Tree::Empty(), |p| self.walk(p));
                 parts.fold(first, |all, p| all.cat(self.walk(p)))
             }
-            Tree::Literal(s) if self.text => {
+            Tree::Literal(s) => {
                 let s = spaced(&s, self.last);
                 self.last = s.chars().next_back().unwrap_or(self.last);
                 Tree::Literal(s)
@@ -63,14 +58,15 @@ impl French {
                 self.last = s.chars().next_back().unwrap_or(self.last);
                 t
             }
-            Tree::Quote(b) if self.quotes.is_some() => {
-                let (open, close) = self.quotes.unwrap_or_default().inner_quotes();
+            Tree::Quote(b) => {
                 self.last = ' ';
-                self.depth += 1;
                 let b = self.walk(*b);
-                self.depth -= 1;
                 self.last = '»';
-                if self.depth == 0 { Tree::Quote(Box::new(b)) } else { lit(open).cat(b).cat(lit(close)) }
+                Tree::Quote(Box::new(b))
+            }
+            Tree::SingleQuote(opens) => {
+                self.last = if opens { ' ' } else { '’' };
+                t
             }
             Tree::HyperRef(b, to) => {
                 // (an address stays as it is)
@@ -92,9 +88,9 @@ impl French {
             Tree::CodeBlock(..) | Tree::PassThrough(_) | Tree::MetaDataBlock(_) | Tree::ImageSizeSpec(..) | Tree::Color(_) | Tree::ChapterMark(_) => t,
             // a text of its own within another
             Tree::Footnote(_) | Tree::RightSidenote(_) | Tree::LeftSidenote(_) => {
-                let outer = (std::mem::replace(&mut self.last, ' '), std::mem::take(&mut self.depth));
+                let outer = std::mem::replace(&mut self.last, ' ');
                 self.inside(&mut t);
-                (self.last, self.depth) = outer;
+                self.last = outer;
                 t
             }
             Tree::Bold(_) | Tree::Italic(_) | Tree::BoldItalic(_) | Tree::SmallCaps(_) | Tree::Strike(_) | Tree::Source(..) | Tree::Titled(..)

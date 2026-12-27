@@ -839,7 +839,7 @@ These are the marks within a line of text: what you write, what becomes of it, a
 | `~~struck~~` | struck through | |
 | `{Small Caps}` | small caps | capitals stay capitals, lowercase letters become small capitals; a word of two or more capitals and no lowercase letter (`{USB}`, `{USB-C}`) becomes small capitals throughout. Needs a font with `.sc` glyphs |
 | `` `code` `` | code font | contents are not parsed; two backslashes become one; between double backticks it may hold a backtick |
-| `"quoted"` | typographic quotes | |
+| `"quoted"`, `'quoted'` | typographic quotes | those of the language; a quotation within another gets the other kind: `"a "b" c"` is “a ‘b’ c”. The `'` in `don't` and `'tis` stays an apostrophe |
 | `$x^2$`, `$$x^2$$` | formula | as in LaTeX, see [Formulas](#formulas) |
 | `--` / `---` | en dash – / em dash — | |
 | `word^(footnote text)` | footnote | write it right after the word, without a space |

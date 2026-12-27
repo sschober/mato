@@ -182,6 +182,7 @@ pub fn entry(t: &Tree) -> Tree {
         Tree::EmDash => Tree::EmDash,
         Tree::Math(m) => Tree::Math(m.clone()),
         Tree::EnDash => Tree::EnDash,
+        Tree::SingleQuote(o) => Tree::SingleQuote(*o),
         Tree::LineBreak() | Tree::HardBreak => lit(" "),
         _ => Tree::Empty(),
     }

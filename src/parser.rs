@@ -9,6 +9,7 @@ use std::str;
 pub(crate) mod blocks;
 mod emphasis;
 mod include;
+mod quotes;
 pub use include::{Included, Parsed};
 use blocks::{Defs, Part};
 
@@ -29,6 +30,8 @@ struct Lookahead {
     comment_end: Option<usize>,
     /// the marks of emphasis that belong together; made on first use
     emphasis: OnceCell<emphasis::Pairs>,
+    /// the quotation marks that are not plain; made on first use
+    quotes: OnceCell<quotes::Marks>,
 }
 
 impl std::fmt::Debug for Lookahead {
@@ -56,7 +59,7 @@ impl Lookahead {
             balance.push(b);
         }
         let comment_end = memchr::memmem::rfind(input, b"-->");
-        Lookahead { emphasis: OnceCell::new(), comment_end, blanks, occurs: RefCell::new(HashMap::new()), balance, closers }
+        Lookahead { emphasis: OnceCell::new(), quotes: OnceCell::new(), comment_end, blanks, occurs: RefCell::new(HashMap::new()), balance, closers }
     }
 
     /// the first paragraph end at or after `from`, else the input's end
@@ -68,6 +71,18 @@ impl Lookahead {
     /// the marks of emphasis that open at `pos`: how many, and where they close
     fn pair(&self, text: &str, pos: usize) -> Option<(usize, usize)> {
         self.emphasis.get_or_init(|| emphasis::pairs(text)).get(&pos).copied()
+    }
+
+    /// does the `"` at `pos` open a quotation within another?
+    fn nested_quote(&self, text: &str, pos: usize) -> bool {
+        quotes::opens(text, pos) && self.quotes.get_or_init(|| quotes::marks(text)).nested.contains(&pos)
+    }
+
+    /// is the `'` at `pos` a quotation mark, and does it open?
+    fn single_quote(&self, text: &str, pos: usize) -> Option<bool> {
+        // (one that closes has an opening one before it)
+        let marks = if quotes::opens(text, pos) { self.quotes.get_or_init(|| quotes::marks(text)) } else { self.quotes.get()? };
+        marks.single.get(&pos).copied()
     }
 
     /// is there a `c` from `from` to the end of its paragraph (the first
@@ -643,7 +658,7 @@ impl Parser<'_> {
     /// running text up to the next markup character or one of `break_chars`;
     /// `!`, `\\`, `<` and `~` only end it where they mean something
     fn parse_text(&mut self, break_chars: &[u8]) -> Tree {
-        let mut stops = b"-_*#\"^`&[{>\n!\\<~$".to_vec();
+        let mut stops = b"-_*#\"^`&[{>\n!\\<~$'".to_vec();
         stops.extend_from_slice(break_chars);
         if break_chars.contains(&b')') {
             stops.push(b'('); // nested pairs, see parse_nested_parens
@@ -656,7 +671,7 @@ impl Parser<'_> {
                 self.advance();
             }
             let soft = (self.current_char == b'!' && !self.peek(1, b'['))
-                || (matches!(self.current_char, b'\\' | b'<' | b'~' | b'$') && !self.is_mark());
+                || (matches!(self.current_char, b'\\' | b'<' | b'~' | b'$' | b'\'') && !self.is_mark());
             if self.at_end() || !soft || break_chars.contains(&self.current_char) {
                 break;
             }
@@ -1103,7 +1118,7 @@ impl Parser<'_> {
         // we start with "nothing", as rust has no null values
         let mut expression = Tree::Empty();
         // main parsing loop. note that this function might be called recursivly.
-        while !self.at_end() && !break_chars.contains(&self.current_char) {
+        while !self.at_end() && (!break_chars.contains(&self.current_char) || self.current_char == b'"' && self.ahead.nested_quote(self.text, self.current_position)) {
             let start = self.current_position;
             // a block, where blocks may start, else a mark in the line
             let more = if break_chars.is_empty() && self.line_start() { self.parse_line_start() } else { None };

@@ -26,6 +26,8 @@ pub struct Renderer {
     font: &'static str,
     /// inside so many list items
     items: usize,
+    /// ... and quotations
+    quoted: usize,
     /// in "NAME", which `whatis` reads: the dash must be a minus there
     in_name: bool,
     tables: bool,
@@ -160,7 +162,14 @@ impl Renderer {
             Tree::Math(m) if m.display => format!("{}{}{}{}{}", request(".PP"), request(".RS 4"), escape(&line(&m.tex), exact), request(".RE"), request(".PP")),
             Tree::Math(m) => escape(&line(&m.tex), exact),
             Tree::SmallCaps(t) => text_of(*t).to_uppercase(),
-            Tree::Quote(t) => format!("\\(lq{}\\(rq", self.tree(*t)),
+            Tree::Quote(t) => {
+                let (open, close) = if self.quoted % 2 == 0 { ("\\(lq", "\\(rq") } else { ("\\(oq", "\\(cq") };
+                self.quoted += 1;
+                let text = self.tree(*t);
+                self.quoted -= 1;
+                format!("{open}{text}{close}")
+            }
+            Tree::SingleQuote(opens) => if opens { "\\(oq" } else { "\\(cq" }.into(),
             Tree::EmDash => "\\(em".into(),
             Tree::EnDash => "\\(en".into(),
             Tree::LineBreak() => "\n".into(),
@@ -357,6 +366,7 @@ fn text_of(t: Tree) -> String {
         Tree::Math(m) => m.tex,
         Tree::EmDash => "\u{2014}".into(),
         Tree::EnDash => "\u{2013}".into(),
+        Tree::SingleQuote(opens) => if opens { "\u{2018}" } else { "\u{2019}" }.into(),
         Tree::Quote(t) => format!("\u{201c}{}\u{201d}", text_of(*t)),
         Tree::Bold(t) | Tree::Italic(t) | Tree::BoldItalic(t) | Tree::SmallCaps(t) | Tree::InlineCode(t) | Tree::Source(t, _) | Tree::Titled(t, _) => text_of(*t),
         _ => String::new(),

@@ -128,6 +128,8 @@ pub enum Tree {
     EmDash,
     /// typographic en dash (--)
     EnDash,
+    /// a `'` that is a quotation mark, not an apostrophe: does it open?
+    SingleQuote(bool),
     /// a `//` line: a command to the typesetter (`//pagebreak`)
     PassThrough(String),
     /// a numbered list: its level and first number
@@ -592,6 +594,7 @@ impl fmt::Display for Tree {
             Tree::Empty() => write!(f, "{} [label=\"\"]", address_of(self)),
             Tree::EmDash => write!(f, "{} [label=\"---\"]", address_of(self)),
             Tree::EnDash => write!(f, "{} [label=\"--\"]", address_of(self)),
+            Tree::SingleQuote(_) => write!(f, "{} [label=\"'\"]", address_of(self)),
             Tree::PassThrough(_) => write!(f, "{} [label=\"//\"]", address_of(self)),
             Tree::Source(t, _) | Tree::Titled(t, _) | Tree::Cite(t, _) | Tree::IndexMark(t, _) => t.fmt(f),
             Tree::OrderedList(t, ..) | Tree::BlockQuote(_, t) | Tree::Strike(t) | Tree::LeftSidenote(t) => {

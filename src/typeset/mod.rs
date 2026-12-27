@@ -971,6 +971,7 @@ fn plain(t: &Tree, out: &mut Vec<InChar>, color: &mut Option<String>) {
         Tree::Math(m) => out.extend(m.tex.chars().map(InChar::Char)),
         Tree::EmDash => out.push(InChar::Exact('\u{2014}')),
         Tree::EnDash => out.push(InChar::Exact('\u{2013}')),
+        Tree::SingleQuote(opens) => out.push(InChar::Exact(if *opens { '\u{2018}' } else { '\u{2019}' })),
         _ => {}
     }
 }
@@ -983,6 +984,7 @@ fn plain_text(chars: &[InChar], lang: Lang) -> String {
     // keeps them as written) opening and closing in turn
     let (open, close) = lang.quotes();
     let mut open_quote = true;
+    let mut depth = 0;
     for c in chars {
         let c = match c {
             InChar::Char(c) if *c == NOKERN || *c == SHY => continue,
@@ -992,9 +994,13 @@ fn plain_text(chars: &[InChar], lang: Lang) -> String {
                 continue;
             }
             InChar::Exact(q @ ('\u{201C}' | '\u{201D}')) => {
-                out.push_str(&(if *q == '\u{201C}' { open } else { close }).replace('\u{a0}', " "));
+                let opens = *q == '\u{201C}';
+                depth = if opens { depth + 1 } else { usize::max(depth, 1) - 1 };
+                let (open, close) = lang.quotes_at(depth - usize::from(opens));
+                out.push_str(&(if opens { open } else { close }).replace('\u{a0}', " "));
                 continue;
             }
+            InChar::Exact(q @ ('\u{2018}' | '\u{2019}')) => lang.single_quote(*q == '\u{2018}'),
             InChar::Char(c) | InChar::Exact(c) | InChar::OldStyle(c) => *c,
             InChar::Glyph(n) => {
                 let mut base = n.split('.').next().unwrap_or("").chars();
@@ -1119,6 +1125,8 @@ struct Collector<'a> {
     /// a right margin note was just closed: a source line break right
     /// after it ends the paragraph and leaves a blank line
     after_note: bool,
+    /// inside so many quotations
+    quoted: usize,
     /// the next paragraph continues one split by such a blank line
     no_indent: bool,
     /// the previous node was a paragraph break
@@ -1182,6 +1190,7 @@ impl<'a> Collector<'a> {
             structure: Structure::default(),
             para_tag: None,
             after_note: false,
+            quoted: 0,
             no_indent: false,
             at_para_break: false,
             blank_line: false,
@@ -1997,6 +2006,11 @@ impl<'a> Collector<'a> {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Exact('\u{2013}'), st);
             }
+            Tree::SingleQuote(opens) => {
+                let st = self.style(face, size);
+                let mark = self.r.style.quotes.single_quote(*opens);
+                self.builder().push_char(InChar::Exact(mark), st);
+            }
             Tree::DropCap(c, _) if self.blank_line => {
                 let st = self.style(face, size);
                 self.builder().push_char(InChar::Char(*c), st);
@@ -2101,7 +2115,7 @@ impl<'a> Collector<'a> {
             }
             Tree::Quote(b) => {
                 // not kerned with their neighbours
-                let (open, close) = self.r.style.quotes.quotes();
+                let (open, close) = self.r.style.quotes.quotes_at(self.quoted);
                 // (a French one with its space)
                 let push = |b: &mut ParaBuilder, s: &str, st| s.chars().for_each(|c| b.push_char(if c == '\u{a0}' { InChar::Char(c) } else { InChar::Exact(c) }, st));
                 let st = self.style(face, size);
@@ -2109,7 +2123,9 @@ impl<'a> Collector<'a> {
                 b2.push_char(InChar::Char(NOKERN), st);
                 push(b2, open, st);
                 b2.push_char(InChar::Char(NOKERN), st);
+                self.quoted += 1;
                 self.walk(b, face, size);
+                self.quoted -= 1;
                 let b2 = self.builder();
                 b2.push_char(InChar::Char(NOKERN), st);
                 push(b2, close, st);
@@ -5516,6 +5532,9 @@ mod tests {
         assert_eq!(plain_text(&q, Lang::De), "„a“„“");
         assert_eq!(plain_text(&q, Lang::En), "“a”“”");
         assert_eq!(plain_text(&q, Lang::Fr), "« a »«  »");
+        let q: Vec<InChar> = "“a “b” ‘c’” ".chars().map(InChar::Exact).collect();
+        assert_eq!(plain_text(&q, Lang::De), "„a ‚b‘ ‚c‘“");
+        assert_eq!(plain_text(&q, Lang::Es), "«a “b” ‘c’»");
     }
 
     #[test]
