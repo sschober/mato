@@ -1,14 +1,5 @@
-Jane Doe\
-1 Example Street\
-12345 Exampletown
-
-John Smith\
-2 Sample Road\
-54321 Samplebury
-
-Exampletown, 1 January 2027
-
-**What this letter is about**
+from: Jane Doe, 1 Example Street, 12345 Exampletown
+to: John Smith, 2 Sample Road, 54321 Samplebury
 
 Dear John Smith,
 

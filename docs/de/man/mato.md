@@ -6,7 +6,7 @@ mato - setzt Markdown als PDF
 
 ## ÜBERSICHT
 
-`mato` _DATEI.md_ [`-o` _AUS.pdf_] [`-w`] [`--style` _STIL_]... [`--no-style`] [`--lang` `en`|`de`|`fr`] [`--image-dpi` _N_]\
+`mato` _DATEI.md_ [`-o` _AUS.pdf_] [`-w`] [`--style` _STIL_]... [`--no-style`] [`--lang` `en`|`de`|`fr`|`es`|`it`|`nl`] [`--image-dpi` _N_]\
 `mato` _BEFEHL_ [_ARGUMENT_]...
 
 ## BESCHREIBUNG
@@ -80,7 +80,7 @@ die Trennmuster holen.
   lässt Fotos nur so viele Pixel, wie _N_ je Zoll brauchen, 36 bis 2400: 300 reichen für den Druck, 150 für den Bildschirm.
   Ohne diese Option oder mit `none` behalten sie alle, wenn das Stilblatt nichts anderes sagt.
 
-- `-l`, `--lang` `en`|`de`|`fr`\
+- `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   die Sprache, für Silbentrennung und Anführungszeichen. Ohne sie zählt `lang` im Dokument, dann die des
   Stilblatts, sonst Englisch.
 

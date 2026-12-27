@@ -11,10 +11,13 @@ pub enum Lang {
     En,
     De,
     Fr,
+    Es,
+    It,
+    Nl,
 }
 
 /// the names there are, for messages
-pub const NAMES: &str = "en, de or fr";
+pub const NAMES: &str = "en, de, fr, es, it or nl";
 
 impl Lang {
     /// the language of that name; also mato's older ones, `den` and `det`
@@ -24,39 +27,42 @@ impl Lang {
             "en" => Lang::En,
             "de" | "den" | "det" => Lang::De,
             "fr" => Lang::Fr,
+            "es" => Lang::Es,
+            "it" => Lang::It,
+            "nl" => Lang::Nl,
             _ => return None,
         })
     }
 
     #[must_use]
     pub fn code(self) -> &'static str {
-        self.pick("en", "de", "fr")
+        self.pick(["en", "de", "fr", "es", "it", "nl"])
     }
 
     /// the name of its hyphenation patterns, `hyphen.den`; also what
     /// `Config::lang` has
     #[must_use]
     pub fn patterns(self) -> &'static str {
-        self.pick("en", "den", "fr")
+        self.pick(["en", "den", "fr", "es", "it", "nl"])
     }
 
-    /// what is different from language to language
+    /// all of them
+    pub const ALL: [Lang; 6] = [Lang::En, Lang::De, Lang::Fr, Lang::Es, Lang::It, Lang::Nl];
+
+    /// what is different from language to language, in the order of `ALL`
     #[must_use]
-    pub fn pick(self, en: &'static str, de: &'static str, fr: &'static str) -> &'static str {
-        match self {
-            Lang::En => en,
-            Lang::De => de,
-            Lang::Fr => fr,
-        }
+    pub fn pick(self, words: [&'static str; 6]) -> &'static str {
+        words[self as usize]
     }
 
     /// what stands before and after a quotation
     #[must_use]
     pub fn quotes(self) -> (&'static str, &'static str) {
         match self {
-            Lang::En => ("“", "”"),
+            Lang::En | Lang::Nl => ("“", "”"),
             Lang::De => ("„", "“"),
             Lang::Fr => ("«\u{a0}", "\u{a0}»"),
+            Lang::Es | Lang::It => ("«", "»"),
         }
     }
 
@@ -64,9 +70,9 @@ impl Lang {
     #[must_use]
     pub fn inner_quotes(self) -> (&'static str, &'static str) {
         match self {
-            Lang::En => ("‘", "’"),
+            Lang::En | Lang::Nl => ("‘", "’"),
             Lang::De => ("‚", "‘"),
-            Lang::Fr => ("“", "”"),
+            Lang::Fr | Lang::Es | Lang::It => ("“", "”"),
         }
     }
 }

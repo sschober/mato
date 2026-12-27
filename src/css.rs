@@ -19,6 +19,7 @@
 //! | `li::marker` | `color` |
 //! | `a` | `color` |
 //! | `img` | `width`, `max-height` (images without a size, and diagrams) |
+//! | `.address` | `display`, `top`, `left` (the head of a letter, for documents with a `to`) |
 //! | `.title-page` | `display`, `font-size`, `width`, `color`, `background` (title and author on a page of their own) |
 //! | `.section-page` | the same, for a page with nothing but a heading |
 //! | `.note` | `font…`, `width`, `margin` (the gap to the text) |
@@ -54,7 +55,7 @@ const PARTS: usize = KINDS + 1;
 const BOXES: [&str; 6] = ["@top-left", "@top-center", "@top-right", "@bottom-left", "@bottom-center", "@bottom-right"];
 
 /// ... and what else a style sheet can speak of, besides the parts of code
-const SELECTORS: [&str; 16] = [":root", "@page", "body", "p", "h1", "h2", "h3", "code", "a", "img", "pre", "li::marker", ".title-page", ".section-page", ".note", ".index"];
+const SELECTORS: [&str; 17] = [":root", "@page", "body", "p", "h1", "h2", "h3", "code", "a", "img", "pre", "li::marker", ".title-page", ".section-page", ".address", ".note", ".index"];
 
 /// what the style sheets set
 pub struct Setup {
@@ -893,6 +894,8 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
 
     // the title's page and the sections'
     let mut lone = [(false, TitlePage { size: size * 2, width: None, color: None, background: None }), (false, TitlePage { size: size * 2, width: None, color: None, background: None })];
+    // (45 and 25 mm: DIN 5008, form B)
+    let mut address = (false, 127_559, 70_866);
     let mut code = (st.family.clone(), Face::R);
     let mut note = (st.family.clone(), Face::R);
     for d in &decls {
@@ -1034,6 +1037,17 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
                 }
                 l.is_some()
             }
+            (".address", prop @ ("display" | "top" | "left")) => {
+                let (show, top, left) = &mut address;
+                match prop {
+                    "display" => {
+                        *show = v != "none";
+                        true
+                    }
+                    "top" => length(v, em).filter(|l| *l >= 0).map(|l| *top = l).is_some(),
+                    _ => length(v, em).filter(|l| *l >= 0).map(|l| *left = l).is_some(),
+                }
+            }
             (page @ (".title-page" | ".section-page"), prop) => {
                 let (show, look) = &mut lone[usize::from(page == ".section-page")];
                 match prop {
@@ -1111,6 +1125,7 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
     }
     let [title, section] = lone.map(|(show, look)| show.then_some(look));
     (st.title_page, st.section_page) = (title, section);
+    st.address = address.0.then_some((address.1, address.2));
     set_code_colors(&mut st);
     for (c, own) in st.alert_colors.iter_mut().zip(alerts) {
         *c = own.unwrap_or(*c);
@@ -1235,6 +1250,7 @@ fn properties(selector: &str) -> &'static [&'static str] {
         "img" => &["width", "max-height"],
         "pre" => &["color", "background", "background-color"],
         ".title-page" | ".section-page" => &["display", "font-size", "width", "color", "background", "background-color"],
+        ".address" => &["display", "top", "left"],
         ".note" => &["font", "font-family", "font-weight", "font-style", "font-size", "width", "margin"],
         ".index" => &["columns", "column-count"],
         b if BOXES.contains(&b) => &["content", "font-size", "color"],
@@ -1459,6 +1475,9 @@ pub fn write(s: &Setup) -> String {
     }
     if let Some(c) = st.text_color {
         let _ = writeln!(o, "@media print {{\n  body {{ color: {}; }}\n}}\n", show_color(c));
+    }
+    if let Some((top, left)) = st.address {
+        let _ = writeln!(o, ".address {{ display: block; top: {}; left: {}; }}", show_pt(top), show_pt(left));
     }
     for (name, t) in [("title", &st.title_page), ("section", &st.section_page)] {
         let Some(t) = t else { continue };

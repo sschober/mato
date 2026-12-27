@@ -6,7 +6,7 @@ mato-new - schreibt ein kurzes Dokument zum Anfangen
 
 ## ÜBERSICHT
 
-`mato new` _DATEI.md_ [`--style` _NAME_] [`--lang` `en`|`de`|`fr`]
+`mato new` _DATEI.md_ [`--style` _NAME_] [`--lang` `en`|`de`|`fr`|`es`|`it`|`nl`]
 
 ## BESCHREIBUNG
 
@@ -22,7 +22,7 @@ Eine vorhandene Datei bleibt unberührt. Fehlt der _DATEI_ die Endung, bekommt s
 - `-s`, `--style` _NAME_\
   der Seitenstil, einer von denen, die **mato styles** nennt. Ohne diese Option hat das Dokument keinen eigenen.
 
-- `-l`, `--lang` `en`|`de`|`fr`\
+- `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   die Sprache des Dokuments. Ohne diese Option ist es die des Systems, sonst Englisch.
 
 - `-h`, `--help`\

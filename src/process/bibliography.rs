@@ -568,20 +568,25 @@ struct Words {
 }
 
 impl Words {
-    fn pick(self, english: &'static str, german: &'static str, french: &'static str) -> &'static str {
-        self.lang.pick(english, german, french)
+    fn pick(self, words: [&'static str; 6]) -> &'static str {
+        self.lang.pick(words)
     }
 
-    fn and(self) -> &'static str {
-        self.pick(" and ", " und ", " et ")
+    /// (Spanish has another one before the sound of an i)
+    fn and(self, next: &str) -> &'static str {
+        let next = next.to_lowercase();
+        if self.lang == Lang::Es && ["i", "í", "hi", "hí"].iter().any(|i| next.starts_with(i)) && !next.starts_with("hie") {
+            return " e ";
+        }
+        self.pick([" and ", " und ", " et ", " y ", " e ", " en "])
     }
 
     fn others(self) -> &'static str {
-        self.pick(" et\u{a0}al.", " u.\u{a0}a.", " et\u{a0}al.")
+        self.pick([" et\u{a0}al.", " u.\u{a0}a.", " et\u{a0}al.", " et\u{a0}al.", " et\u{a0}al.", " e.a."])
     }
 
     fn no_year(self) -> &'static str {
-        self.pick("n.d.", "o.\u{a0}J.", "s.\u{a0}d.")
+        self.pick(["n.d.", "o.\u{a0}J.", "s.\u{a0}d.", "s.\u{a0}f.", "s.\u{a0}d.", "z.j."])
     }
 
     /// a text as a tree: a backslash is one, figures are the text's
@@ -602,7 +607,7 @@ impl Words {
             [a, _, _, ..] => a.short() + self.others(),
             [a, ..] if n.others => a.short() + self.others(),
             [a] => a.short(),
-            [a, b] => a.short() + self.and() + &b.short(),
+            [a, b] => a.short() + self.and(&b.short()) + &b.short(),
         }
     }
 
@@ -612,7 +617,10 @@ impl Words {
         let s = range(s);
         if figures(&s) {
             let one = s.chars().all(|c| c.is_ascii_digit());
-            return format!("{}\u{a0}{s}", self.pick(if one { "p." } else { "pp." }, "S.", "p."));
+            return format!("{}\u{a0}{s}", {
+                let pp = if one { "p." } else { "pp." };
+                self.pick([pp, "S.", "p.", pp, pp, "p."])
+            });
         }
         for p in ["pp. ", "p. ", "S. "] {
             if let Some(rest) = s.strip_prefix(p) {
@@ -630,10 +638,11 @@ impl Words {
     fn row(self, n: &Names, first: fn(&Name) -> String) -> String {
         let mut out = String::new();
         for (i, name) in n.names.iter().enumerate() {
+            let name = if i == 0 { first(name) } else { name.natural() };
             if i > 0 {
-                out.push_str(if i + 1 == n.names.len() && !n.others { self.and() } else { ", " });
+                out.push_str(if i + 1 == n.names.len() && !n.others { self.and(&name) } else { ", " });
             }
-            out.push_str(&if i == 0 { first(name) } else { name.natural() });
+            out.push_str(&name);
         }
         if n.others {
             out.push_str(self.others());
@@ -642,7 +651,8 @@ impl Words {
     }
 
     fn editors(self, n: &Names) -> &'static str {
-        self.pick(if n.names.len() == 1 && !n.others { " (ed.)" } else { " (eds.)" }, " (Hrsg.)", " (éd.)")
+        let ed = if n.names.len() == 1 && !n.others { " (ed.)" } else { " (eds.)" };
+        self.pick([ed, " (Hrsg.)", " (éd.)", ed, " (a cura di)", " (red.)"])
     }
 
     fn edition(self, e: &str) -> String {
@@ -662,6 +672,13 @@ impl Words {
                 e.into()
             } else {
                 format!("{n} Aufl.")
+            };
+        }
+        if self.lang != Lang::En {
+            return match n.parse::<u32>() {
+                Ok(i) => format!("{i}{}", self.pick(["", "", "", ".ª\u{a0}ed.", "ª\u{a0}ed.", "e\u{a0}druk"])),
+                Err(_) if n.to_lowercase().split(' ').any(|w| matches!(w, "ed" | "edición" | "edizione" | "druk" | "editie")) => e.into(),
+                Err(_) => format!("{n} {}", self.pick(["", "", "", "ed.", "ed.", "druk"])),
             };
         }
         match n.parse::<u32>() {
@@ -686,6 +703,9 @@ impl Words {
         match p[..] {
             [y, m, d] if self.lang == Lang::De && y.len() == 4 => format!("{}.{}.{y}", d.trim_start_matches('0'), m.trim_start_matches('0')),
             [y, m, d] if self.lang == Lang::Fr && y.len() == 4 => format!("{d}/{m}/{y}"),
+            [y, m, d] if matches!(self.lang, Lang::Es | Lang::It | Lang::Nl) && y.len() == 4 => {
+                [d.trim_start_matches('0'), m.trim_start_matches('0'), y].join(if self.lang == Lang::Nl { "-" } else { "/" })
+            }
             _ => d.into(),
         }
     }
@@ -780,18 +800,18 @@ impl Out {
             self.stop();
         } else {
             if let Some(book) = &inside {
-                self.text(words.pick("In: ", "In: ", "Dans\u{a0}: "));
+                self.text(words.pick(["In: ", "In: ", "Dans\u{a0}: ", "En: ", "In: ", "In: "]));
                 let ed = e.names("editor");
                 if !editors && !ed.names.is_empty() {
                     self.text(&(words.natural(&ed) + words.editors(&ed) + ", "));
                 }
                 self.italic(book);
             }
-            let volume = e.get(&["volume"]).map(|v| format!("{}\u{a0}{v}", words.pick("vol.", "Bd.", "vol.")));
+            let volume = e.get(&["volume"]).map(|v| format!("{}\u{a0}{v}", words.pick(["vol.", "Bd.", "vol.", "vol.", "vol.", "dl."])));
             let edition = e.get(&["edition"]).map(|e| words.edition(&e));
             let sort = match kind {
-                "phdthesis" => Some(words.pick("PhD thesis", "Dissertation", "thèse de doctorat").to_string()),
-                "mastersthesis" => Some(words.pick("Master’s thesis", "Masterarbeit", "mémoire de master").to_string()),
+                "phdthesis" => Some(words.pick(["PhD thesis", "Dissertation", "thèse de doctorat", "tesis doctoral", "tesi di dottorato", "proefschrift"]).to_string()),
+                "mastersthesis" => Some(words.pick(["Master’s thesis", "Masterarbeit", "mémoire de master", "trabajo de fin de máster", "tesi di laurea magistrale", "masterscriptie"]).to_string()),
                 _ => e.get(&["type", "howpublished"]).filter(|t| !t.starts_with("http")),
             };
             let mut first = inside.is_none();
@@ -812,7 +832,7 @@ impl Out {
             self.unstop();
             self.text(", ");
             if e.get(&["pages"]).is_some() {
-                self.text(words.pick("here ", "hier ", "ici "));
+                self.text(words.pick(["here ", "hier ", "ici ", "aquí ", "qui ", "hier "]));
             }
             self.marked(&words.pages(at));
             self.stop();
@@ -827,7 +847,7 @@ impl Out {
             let address = lit(&u.replace('\\', "\\\\"));
             self.push(Tree::HyperRef(Box::new(address), Box::new(lit(&u.replace('\\', "\\\\")))));
             if let (Some(d), None) = (e.get(&["urldate"]), e.get(&["doi"])) {
-                self.text(&format!(" ({}\u{a0}{})", words.pick("accessed", "besucht am", "consulté le"), words.date(&d)));
+                self.text(&format!(" ({}\u{a0}{})", words.pick(["accessed", "besucht am", "consulté le", "consultado el", "consultato il", "geraadpleegd op"]), words.date(&d)));
             }
             self.last = 'x';
             self.stop();

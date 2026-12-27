@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.29.0
+
+- [Letters](https://sschober.github.io/mato/syntax.html#letters): `to: ...` in a document in the style `letter` puts the address into the window of the envelope (DIN 5008), with the sender,
+  date and subject in their places and marks for folding. `mato new letter.md --style letter` writes one with today's date.
+- Spanish, Italian and Dutch: `lang: es`, `it` or `nl` hyphenates, sets the quotation marks and adds words such as Tabla, Capitolo or Hoofdstuk.
+
 ## 0.28.0
 
 - `mato new letter.md --style letter` writes a short document to begin with: a letter, slides, a book or a plain text, in English, German or French.

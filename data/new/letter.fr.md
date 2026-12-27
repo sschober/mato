@@ -1,14 +1,5 @@
-Camille Exemple\
-1, rue de l’Exemple\
-12345 Exempleville
-
-Claude Modèle\
-2, rue du Modèle\
-54321 Modèleville
-
-Exempleville, le 1er janvier 2027
-
-**Objet de la lettre**
+from: Camille Exemple, 1 rue de l’Exemple, 12345 Exempleville
+to: Claude Modèle, 2 rue du Modèle, 54321 Modèleville
 
 Bonjour,
 

@@ -60,7 +60,7 @@ fn styles() -> String {
     mato::styles::listed().map(|s| s.name).collect::<Vec<_>>().join(" ")
 }
 
-const LANGS: &str = "en de fr";
+const LANGS: &str = "en de fr es it nl";
 
 fn shown() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
     COMMANDS.iter().filter(|c| c.0 != "pdf")

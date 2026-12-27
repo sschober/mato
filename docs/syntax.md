@@ -312,7 +312,7 @@ The block is a `---` line, then `key: value` lines, then a closing
 `title` the title of the HTML page. Some styles set them on a title page. In an e-book
 (`mato epub`), `cover: picture.jpg` names the picture for its cover. Other keys are left alone, but one that looks like a slip (`titel`) is reported.
 
-`lang` is the language, `en`, `de` or `fr` (`de-AT` is German, too). It decides on hyphenation, quotation marks and the words mato adds,
+`lang` is the language: `en`, `de`, `fr`, `es` (Spanish), `it` (Italian) or `nl` (Dutch); `de-AT` is German, too. It decides on hyphenation, quotation marks and the words mato adds,
 and goes before the `--lang` of the style sheet, but not before `--lang` on the command line.
 
 `style` is the document's [page style](style.md): `style: letter`, or a style sheet next to it, `style: mine.css`. It takes the place
@@ -322,6 +322,33 @@ A French text (`lang: fr`) also gets French spaces, in the PDF, on web pages and
 a narrow one before `;`, `!` and `?`, a wide one before `:` and inside « », and none of them ends a line. `"Oui!"` becomes
 « Oui ! », and a quotation within another “oui”. “M. Dupont”, “3 mai” and “10 000” stay on one line. Code, formulas, addresses and
 times such as 10:30 are left alone.
+
+### Letters
+
+A document in the style `letter` with a `to` in its meta data gets the head of a letter:
+
+```markdown
+---
+title: Your offer of 3 March
+style: letter
+from: Jane Doe, 1 Example Street, 12345 Exampletown
+to: Example Ltd, Purchasing, 2 Sample Road, 54321 Samplebury
+phone: 0123 456789
+email: jane@example.org
+info: Customer 4711
+date: 27 December 2026
+---
+
+Dear Sir or Madam,
+```
+
+The address stands where the window of an envelope is (DIN 5008, form B, on A4), with the sender in small type above it.
+On the right are the sender again, `phone`, `email`, `info` and `date`, and below them the `title` as the subject. Marks at the left edge show where to fold the
+sheet and where to punch it. All but `to` can be left out. Commas divide the lines; when a line has a comma in it, write `;` between
+them: `to: Miller, Smith & Co; 2 Sample Road; 54321 Samplebury`.
+
+`mato new letter.md --style letter` writes such a document. For other envelopes the [style sheet](style.md#selectors-and-properties) moves the address:
+`.address { top: 27mm; }` is form A.
 
 ### Images
 
@@ -586,7 +613,7 @@ A table gets its caption from the paragraph right below it when that starts with
 a colon and a space. The caption is set above the table, and with a name it has a
 number: “Table 1: Price of a sheet”. The same paragraph below a `pikchr` diagram
 is the diagram's caption; diagrams and pictures are counted together, tables by
-themselves. In a German text the words are “Abbildung” and “Tabelle”, in a French one “Figure” and “Tableau”.
+themselves. In a German text the words are “Abbildung” and “Tabelle”, in a French one “Figure” and “Tableau”, in a Spanish one “Figura” and “Tabla”.
 
 A table or a diagram can go where a [picture](#images) can, except beside the text, with the word at the end of its
 caption, `: Price of a sheet/prices/|top`: `here`, `top`, `bottom` or `page`. Without a caption it is `: |top`.
@@ -776,7 +803,7 @@ and year become 1984a and 1984b.
 citation links. It has no heading of its own. `//bibliography all` lists
 everything in the file. The list goes by the alphabet, or by the order in the text
 when the [style sheet](style.md) says `--citations: numbers`. With `--lang de` it
-speaks German (“S.”, “Hrsg.”, “u. a.”), with `--lang fr` French (“et”, “éd.”, “consulté le”).
+speaks German (“S.”, “Hrsg.”, “u. a.”), with `--lang fr` French (“et”, “éd.”, “consulté le”), and likewise Spanish, Italian and Dutch.
 
 #### Sources in notes
 

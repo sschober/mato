@@ -6,7 +6,7 @@ mato-html - schreibt ein Markdown-Dokument als Webseite
 
 ## ÜBERSICHT
 
-`mato html` _DATEI.md_ [`-o` _AUS.html_] [`-w`] [`--style` _STIL_]... [`--no-style`] [`--lang` `en`|`de`|`fr`] [`--justif`]
+`mato html` _DATEI.md_ [`-o` _AUS.html_] [`-w`] [`--style` _STIL_]... [`--no-style`] [`--lang` `en`|`de`|`fr`|`es`|`it`|`nl`] [`--justif`]
 
 ## BESCHREIBUNG
 
@@ -30,7 +30,7 @@ Spalten setzt `mato html` dorthin, wo ein Browser sie zeigen kann.
 - `--no-style`\
   matos Vorgaben, welche `style.css` es auch gibt.
 
-- `-l`, `--lang` `en`|`de`|`fr`\
+- `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   die Sprache, für Anführungszeichen und Silbentrennung.
 
 - `--justif`\

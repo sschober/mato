@@ -40,7 +40,7 @@ mato bringt fünf fertige Stile mit. Um einen zu verwenden, nenne ihn auf der Ko
 | `classic` | eine ruhige Buchseite in Alegreya, Blocksatz, eingezogene Absätze |
 | `book` | eine A5-Leseseite in Source Serif, großzügiger Zeilenabstand |
 | `modern` | IBM Plex Sans, linksbündig, Abstand zwischen den Absätzen, roter Akzent |
-| `letter` | ein A4-Brief in Source Serif, linksbündig, eine Leerzeile zwischen den Absätzen |
+| `letter` | ein A4-[Brief](syntax.md#letters) in Source Serif, linksbündig, eine Leerzeile zwischen den Absätzen |
 | `slides` | farbige 16:9-Folien in Roboto Condensed, eine neue bei jedem `#`, siehe [unten](#slides) |
 
 Ein eingebauter Stil ist auch ein guter Anfang für einen eigenen. Dafür gibt es zwei Wege, hier mit `modern`:
@@ -57,7 +57,7 @@ die letzte Angabe gewinnt.
 
 | Selektor | Eigenschaften |
 |---|---|
-| `:root` | `--lang: en`, `de` oder `fr` (Silbentrennung und Anführungszeichen; ein [`lang` im Dokument](syntax.md#meta-data-block) geht vor); `--name: FARBE` benennt eine Farbe; `--citations: author-year`, `numbers`, `footnotes` oder `margin-notes` sagt, wie [Werke zitiert werden](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` oder `none` [nummeriert die Überschriften](syntax.md#numbered-chapters-and-sections); `--math-font: "NAME"` ist die Schrift für [Formeln](syntax.md#formulas); `--image-dpi: 300` lässt [Fotos](syntax.md#images) nicht mehr Pixel je Zoll (36 bis 2400 oder `none`) |
+| `:root` | `--lang: en`, `de`, `fr`, `es`, `it` oder `nl` (Silbentrennung und Anführungszeichen; ein [`lang` im Dokument](syntax.md#meta-data-block) geht vor); `--name: FARBE` benennt eine Farbe; `--citations: author-year`, `numbers`, `footnotes` oder `margin-notes` sagt, wie [Werke zitiert werden](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` oder `none` [nummeriert die Überschriften](syntax.md#numbered-chapters-and-sections); `--math-font: "NAME"` ist die Schrift für [Formeln](syntax.md#formulas); `--image-dpi: 300` lässt [Fotos](syntax.md#images) nicht mehr Pixel je Zoll (36 bis 2400 oder `none`) |
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, mit `landscape`, oder zwei Längen), `margin` und seine vier Seiten, `background`; Randfelder, siehe [unten](#page-numbers-headers-and-footers) |
 | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
 | `p` | `text-indent`, `margin` (der Abstand zwischen Absätzen), `text-align`, `hyphens`, `orphans` und `widows` (die wenigsten Zeilen eines Absatzes am Ende einer Seite und am Anfang der nächsten, je 2; Spalten beachten sie nicht) |
@@ -71,6 +71,7 @@ die letzte Angabe gewinnt.
 | `li::marker` | `color` der Listenpunkte |
 | `.title-page` | `display: block` setzt `title` und `author` des Dokuments auf eine eigene Seite; `font-size`, `width`, `color`, `background` |
 | `.section-page` | dasselbe für eine Seite, auf der nur eine Überschrift steht, wenn Überschriften neue Seiten beginnen |
+| `.address` | der Kopf eines [Briefs](syntax.md#letters): `display: block` setzt ihn bei Dokumenten mit einem `to`; `top` und `left` des Anschriftfelds |
 | `.note` | Randnotizen und Kapitelzeichen: `font` und seine Teile, `width`, `margin` (der linke Wert ist der Abstand zum Text) |
 | `.index` | `columns` des Registers |
 

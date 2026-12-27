@@ -6,7 +6,7 @@ mato-epub - schreibt ein Markdown-Dokument als E-Book
 
 ## ÜBERSICHT
 
-`mato epub` _DATEI.md_ [`-o` _AUS.epub_] [`--style` _DATEI.css_]... [`--lang` `en`|`de`|`fr`]
+`mato epub` _DATEI.md_ [`-o` _AUS.epub_] [`--style` _DATEI.css_]... [`--lang` `en`|`de`|`fr`|`es`|`it`|`nl`]
 
 ## BESCHREIBUNG
 
@@ -39,7 +39,7 @@ Der Block am Anfang des Dokuments kann sagen, wie das Buch heißt:
 - `-s`, `--style` _DATEI.css_\
   ein Stilblatt für das Buch, zusätzlich zu matos eigenem. Es kann mehrmals angegeben werden.
 
-- `-l`, `--lang` `en`|`de`|`fr`\
+- `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   die Sprache, für Anführungszeichen, Silbentrennung und Vorlesen.
 
 ## RÜCKGABEWERT

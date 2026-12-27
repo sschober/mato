@@ -76,6 +76,8 @@ pub struct Renderer<'a> {
     footnote_counter: usize,
     title: Option<String>,
     author: Option<String>,
+    /// the other keys of the meta data
+    meta: Vec<(String, String)>,
     config: &'a Config,
     /// inside `<strong>`, inside `<em>`
     bold: bool,
@@ -88,6 +90,7 @@ pub fn new(config: &Config) -> Renderer<'_> {
         footnote_counter: 0,
         title: None,
         author: None,
+        meta: Vec::new(),
         config,
         bold: false,
         italic: false,
@@ -900,6 +903,8 @@ impl Renderer<'_> {
                     self.title = Some(value);
                 } else if key.eq_ignore_ascii_case("author") {
                     self.author = Some(value);
+                } else {
+                    self.meta.push((key.to_lowercase(), value));
                 }
                 String::new()
             }
@@ -1215,6 +1220,9 @@ impl Renderer<'_> {
             let author = self.author.as_ref().map_or_else(String::new, |a| format!("<p>{}</p>", escape_html(a)));
             format!("<header class=\"title-page\"><p>{}</p>{author}</header>\n", escape_html(t))
         });
+        let head = self.letter_head();
+        let letter_css = if head.is_empty() { "" } else { LETTER_CSS };
+        let title_page = title_page + &head;
         let title = self.title.clone().unwrap_or_else(|| "mato document".to_string());
         // mato's -l/--lang values ("den", "en", ...) aren't valid HTML lang
         // attribute values -- map the ones actually in use, fall back to
@@ -1228,7 +1236,7 @@ impl Renderer<'_> {
         format!(
             "<!doctype html>\n<html lang=\"{html_lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <title>{title}</title>\n<style>\n{DEFAULT_CSS}\n{code_css}</style>\n\
+             <title>{title}</title>\n<style>\n{DEFAULT_CSS}\n{letter_css}{code_css}</style>\n\
              <style>\n{preamble_css}\n</style>\n\
              {script}</head>\n<body>\n{title_page}<article>\n{article_body}\n{footnotes_html}\n\
              </article>\n</body>\n</html>\n",
@@ -1237,11 +1245,29 @@ impl Renderer<'_> {
             code_css = self.config.code_css,
             script = match self.config.justif {
                 // (its hyphenation is German)
-                true if self.config.quotes == Lang::Fr => format!("{}\n", JUSTIF_SCRIPT.replace("    hyphenate: hyphenateDe,\n", "")),
+                true if self.config.quotes != Lang::De && self.config.quotes != Lang::En => format!("{}\n", JUSTIF_SCRIPT.replace("    hyphenate: hyphenateDe,\n", "")),
                 true => format!("{JUSTIF_SCRIPT}\n"),
                 false => String::new(),
             },
         )
+    }
+}
+
+const LETTER_CSS: &str = ".letter p { text-align: left; text-indent: 0; margin: 0 0 1em; hyphens: none; }\n.letter .from, .letter .about { text-align: right; }\n";
+
+impl Renderer<'_> {
+    /// what a letter has at its beginning; nothing for a document without `to`
+    fn letter_head(&self) -> String {
+        let mut meta = self.meta.clone();
+        meta.extend(self.title.clone().map(|t| ("title".to_string(), t)));
+        let Some(l) = crate::typeset::letter::Letter::of(&meta) else { return String::new() };
+        let part = |class: &str, lines: &[String]| match lines {
+            [] => String::new(),
+            l => format!("<p class=\"{class}\">{}</p>\n", l.iter().map(|l| escape_html(l)).collect::<Vec<_>>().join("<br>\n")),
+        };
+        let subject = l.subject.map_or_else(String::new, |s| format!("<p class=\"subject\"><strong>{}</strong></p>\n", escape_html(&s)));
+        let about: Vec<String> = l.about.into_iter().chain(l.date).collect();
+        format!("<header class=\"letter\">\n{}{}{}{subject}</header>\n", part("from", &l.from), part("to", &l.to), part("about", &about))
     }
 }
 

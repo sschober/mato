@@ -15,7 +15,7 @@ pub const COMMANDS: [&str; 10] = ["pagebreak", "space", "keep", "columns", "toc"
 const OLD_COMMANDS: [&str; 9] = [".NEWPAGE", ".bp", ".SP", ".sp", ".ALD", ".SPACE", ".ne", ".NEED", ".hcode"];
 
 /// the keys mato reads in a document's meta data
-pub const KEYS: [&str; 9] = ["title", "author", "lang", "style", "bibliography", "cover", "date", "source", "manual"];
+pub const KEYS: [&str; 14] = ["title", "author", "lang", "style", "bibliography", "cover", "date", "source", "manual", "from", "to", "phone", "email", "info"];
 
 /// all problems in `text`: parser diagnostics plus tree checks, by position
 #[must_use]
@@ -207,7 +207,7 @@ pub fn check_tree(tree: &Tree, texts: Texts) -> Vec<Diagnostic> {
         let meant = match word.as_str() {
             "language" | "sprache" | "langue" => Some("lang"),
             _ if KEYS.contains(&word.as_str()) => None,
-            _ => crate::suggest::nearest(&word, KEYS),
+            _ => crate::suggest::nearest(&word, KEYS.into_iter().filter(|k| k.len() > 2)),
         };
         if let Some(k) = meant {
             diags.push(texts.at_line(&format!("{key}:"), format!("mato does not know '{word}' (is '{k}' meant?)")));
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn unknown_language() {
         let d = lint("---\ntitle: x\nlang: xx\n---\n\na\n");
-        assert_eq!(d.iter().map(|d| (d.line, d.message.as_str())).collect::<Vec<_>>(), [(3, "lang: en, de or fr, not 'xx'")]);
+        assert_eq!(d.iter().map(|d| (d.line, d.message.as_str())).collect::<Vec<_>>(), [(3, "lang: en, de, fr, es, it or nl, not 'xx'")]);
         assert!(lint("---\nlang: de\n---\n\na\n").is_empty());
     }
 

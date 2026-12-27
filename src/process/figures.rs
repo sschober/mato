@@ -196,9 +196,9 @@ impl Figures {
     /// the next number, and what it is called
     fn number(&mut self, table: bool) -> (String, String) {
         let (count, word) = if table {
-            (&mut self.tables, self.lang.pick("Table", "Tabelle", "Tableau"))
+            (&mut self.tables, self.lang.pick(["Table", "Tabelle", "Tableau", "Tabla", "Tabella", "Tabel"]))
         } else {
-            (&mut self.figures, self.lang.pick("Figure", "Abbildung", "Figure"))
+            (&mut self.figures, self.lang.pick(["Figure", "Abbildung", "Figure", "Figura", "Figura", "Figuur"]))
         };
         *count += 1;
         let number = format!("{}{count}", self.chapter);

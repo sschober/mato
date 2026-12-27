@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use mato::lang::Lang;
 use mato::topdf::Job;
 
-const USAGE: &str = "usage: mato epub <file.md> [-o out.epub] [--style file.css]... [--lang en|de|fr]
+const USAGE: &str = "usage: mato epub <file.md> [-o out.epub] [--style file.css]... [--lang LANG]
   writes the document as an e-book, <file>.epub next to it (-o: another name);
   every # heading begins a chapter; title, author and cover (a picture) come
   from the block at the start; --style adds a style sheet to the book's own";
@@ -29,7 +29,7 @@ pub fn cli(args: &[String]) -> ExitCode {
             },
             "--lang" | "-l" => match it.next().map(String::as_str) {
                 Some(l) if Lang::of(l).is_some() => job.lang = Some(l.into()),
-                _ => return usage("--lang wants en, de or fr"),
+                _ => return usage(&format!("--lang wants {}", mato::lang::NAMES)),
             },
             a if a.starts_with('-') => return crate::unknown_option("epub", a, USAGE),
             _ if !job.input.is_empty() => return usage("one file at a time"),

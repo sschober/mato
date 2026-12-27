@@ -1,14 +1,5 @@
-Erika Mustermann\
-Musterstraße 1\
-12345 Musterstadt
-
-Max Beispiel\
-Beispielweg 2\
-54321 Beispielhausen
-
-Musterstadt, 1. Januar 2027
-
-**Worum es geht**
+from: Erika Mustermann, Musterstraße 1, 12345 Musterstadt
+to: Max Beispiel, Beispielweg 2, 54321 Beispielhausen
 
 Guten Tag Max Beispiel,
 

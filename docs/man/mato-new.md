@@ -6,7 +6,7 @@ mato-new - writes a short document to begin with
 
 ## SYNOPSIS
 
-`mato new` _FILE.md_ [`--style` _NAME_] [`--lang` `en`|`de`|`fr`]
+`mato new` _FILE.md_ [`--style` _NAME_] [`--lang` `en`|`de`|`fr`|`es`|`it`|`nl`]
 
 ## DESCRIPTION
 
@@ -22,7 +22,7 @@ A file that is there already is left alone. _FILE_ without an ending gets `.md`.
 - `-s`, `--style` _NAME_\
   the page style, one of those **mato styles** lists. Without it the document has none of its own.
 
-- `-l`, `--lang` `en`|`de`|`fr`\
+- `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   the language of the document. Without it, it is the system's, or English.
 
 - `-h`, `--help`\

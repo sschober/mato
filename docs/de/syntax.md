@@ -310,7 +310,7 @@ Zeile `---`. `title` und `author` werden zu den Eigenschaften des PDFs,
 `title` auch zum Titel der Webseite. Manche Stile setzen beide auf eine Titelseite. In einem E-Book
 (`mato epub`) nennt `cover: bild.jpg` das Bild für den Umschlag. Andere Schlüssel bleiben unbeachtet, aber was nach einem Tippfehler aussieht (`titel`), wird gemeldet.
 
-`lang` ist die Sprache, `en`, `de` oder `fr` (auch `de-AT` ist Deutsch). Sie entscheidet über Silbentrennung, Anführungszeichen und die Wörter, die mato ergänzt.
+`lang` ist die Sprache: `en`, `de`, `fr`, `es` (Spanisch), `it` (Italienisch) oder `nl` (Niederländisch); auch `de-AT` ist Deutsch. Sie entscheidet über Silbentrennung, Anführungszeichen und die Wörter, die mato ergänzt.
 Sie geht dem `--lang` des Stilblatts vor, aber nicht dem `--lang` auf der Kommandozeile.
 
 `style` ist der [Seitenstil](style.md) des Dokuments: `style: letter` oder ein Stilblatt daneben, `style: meins.css`. Er ersetzt
@@ -320,6 +320,34 @@ Ein französischer Text (`lang: fr`) bekommt auch französische Abstände, im PD
 einen schmalen vor `;`, `!` und `?`, einen breiten vor `:` und innerhalb von « », und an keinem endet eine Zeile. Aus `"Oui!"` wird
 « Oui ! », und ein Zitat im Zitat steht in “oui”. „M. Dupont“, „3 mai“ und „10 000“ bleiben auf einer Zeile. Code, Formeln, Adressen und
 Uhrzeiten wie 10:30 bleiben unberührt.
+
+### Briefe
+
+Ein Dokument im Stil `letter` bekommt einen Briefkopf, wenn in den Metadaten ein `to` steht:
+
+```markdown
+---
+title: Ihr Angebot vom 3. März
+lang: de
+style: letter
+from: Erika Mustermann, Musterstraße 1, 12345 Musterstadt
+to: Beispiel GmbH, Einkauf, Beispielweg 2, 54321 Beispielhausen
+phone: 0123 456789
+email: erika@example.org
+info: Kundennummer 4711
+date: 27. Dezember 2026
+---
+
+Sehr geehrte Damen und Herren,
+```
+
+Die Anschrift steht dort, wo der Umschlag sein Fenster hat (DIN 5008, Form B, auf A4), darüber klein der Absender.
+Rechts stehen noch einmal der Absender, dann `phone`, `email`, `info` und `date`, darunter der `title` als Betreff. Marken am linken Rand zeigen, wo
+das Blatt gefaltet und gelocht wird. Alles außer `to` kann fehlen. Kommas trennen die Zeilen; enthält eine Zeile selbst ein Komma, schreibst du
+`;` dazwischen: `to: Müller, Schmidt & Co; Beispielweg 2; 54321 Beispielhausen`.
+
+`mato new brief.md --style letter` legt ein solches Dokument an. Für andere Umschläge verschiebt das [Stilblatt](style.md#selectors-and-properties) die Anschrift:
+`.address { top: 27mm; }` ist Form A.
 
 ### Bilder
 
@@ -584,7 +612,7 @@ Eine Tabelle bekommt ihre Überschrift vom Absatz direkt darunter, wenn er mit
 Doppelpunkt und Leerzeichen beginnt. Sie steht dann über der Tabelle und hat mit einem Namen eine
 Nummer: „Tabelle 1: Preis eines Bogens“. Derselbe Absatz unter einem `pikchr`-Diagramm
 ist dessen Unterschrift; Diagramme und Bilder zählen zusammen, Tabellen für
-sich. In einem englischen Text heißen die Wörter „Figure“ und „Table“, in einem französischen „Figure“ und „Tableau“.
+sich. In einem englischen Text heißen die Wörter „Figure“ und „Table“, in einem französischen „Figure“ und „Tableau“, in einem spanischen „Figura“ und „Tabla“.
 
 Eine Tabelle oder ein Diagramm kann überall stehen, wo ein [Bild](#images) stehen kann, nur nicht neben dem Text, mit dem Wort am Ende der
 Beschriftung, `: Preis eines Bogens/preise/|top`: `here`, `top`, `bottom` oder `page`. Ohne Beschriftung schreibt man `: |top`.
@@ -774,7 +802,7 @@ An die Stelle von `//bibliography` tritt die Liste der zitierten Werke, auf die 
 Zitat verlinkt. Sie hat keine eigene Überschrift. `//bibliography all` führt
 alles aus der Datei auf. Die Liste folgt dem Alphabet, oder der Reihenfolge im Text,
 wenn das [Stilblatt](style.md) `--citations: numbers` sagt. Mit `--lang de` spricht sie
-Deutsch („S.“, „Hrsg.“, „u. a.“), mit `--lang fr` Französisch („et“, „éd.“, „consulté le“), sonst Englisch.
+Deutsch („S.“, „Hrsg.“, „u. a.“), mit `--lang fr` Französisch („et“, „éd.“, „consulté le“), ebenso Spanisch, Italienisch und Niederländisch, sonst Englisch.
 
 #### Quellen in Notizen
 

@@ -7,8 +7,13 @@ use std::time::SystemTime;
 
 use crate::font::FnvMap;
 
-/// its patterns are in the program, too
-const FRENCH: &str = "hyphen.fr";
+/// patterns that are in the program, too
+const OWN: [(&str, &str); 4] = [
+    ("hyphen.fr", include_str!("../../data/hyphen/hyphen.fr")),
+    ("hyphen.es", include_str!("../../data/hyphen/hyphen.es")),
+    ("hyphen.it", include_str!("../../data/hyphen/hyphen.it")),
+    ("hyphen.nl", include_str!("../../data/hyphen/hyphen.nl")),
+];
 
 pub struct Hyphenator {
     /// a pattern's letters to its values: `values[start..start + len]`
@@ -20,6 +25,8 @@ pub struct Hyphenator {
     pub right_min: usize,
     /// a word can have apostrophes in it, as the patterns do (l'homme)
     pub elides: bool,
+    /// the list of words is of this language (German and English)
+    pub listed: bool,
 }
 
 
@@ -47,15 +54,16 @@ impl Hyphenator {
     /// that is current (`crate::bincache`)
     pub fn load(file: &str) -> Result<Hyphenator, String> {
         let mut h = Hyphenator::read(file)?;
-        h.elides = file == FRENCH;
+        h.elides = matches!(file, "hyphen.fr" | "hyphen.it");
+        h.listed = OWN.iter().all(|(f, _)| *f != file);
         Ok(h)
     }
 
     fn read(file: &str) -> Result<Hyphenator, String> {
         let Some(p) = crate::data::hyphen_dirs().into_iter().map(|d| d.join(file)).find(|p| p.is_file()) else {
             // (newer than the data directory of many)
-            if file == FRENCH {
-                return Ok(Hyphenator::parse(include_str!("../../data/hyphen/hyphen.fr")));
+            if let Some((_, text)) = OWN.iter().find(|(f, _)| *f == file) {
+                return Ok(Hyphenator::with_exceptions(file, text));
             }
             return Err(format!("hyphenation file '{file}' not found; {}", crate::data::missing_hint()));
         };
@@ -63,7 +71,7 @@ impl Hyphenator {
             // the older pattern files are latin-1
             let bytes = fs::read(&p).ok()?;
             let text = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|&b| b as char).collect());
-            Some(Hyphenator::parse(&text))
+            Some(Hyphenator::with_exceptions(file, &text))
         };
         crate::bincache::cached(&p, "hyph", read, Hyphenator::encode, Hyphenator::decode)
             .ok_or_else(|| format!("cannot read hyphenation file '{}'", p.display()))
@@ -100,7 +108,34 @@ impl Hyphenator {
             }
             patterns.insert(k, (start, len));
         }
-        Some(Hyphenator { patterns, values, max_len, left_min, right_min, elides: false })
+        Some(Hyphenator { patterns, values, max_len, left_min, right_min, elides: false, listed: true })
+    }
+
+    /// the patterns, and for Dutch the words they get wrong, listed below them:
+    /// each is a pattern for the whole word, stronger than all others
+    fn with_exceptions(file: &str, text: &str) -> Hyphenator {
+        let mut h = Hyphenator::parse(text);
+        let Some((_, words)) = text.split_once("\n\\hyphenation{").filter(|_| file == "hyphen.nl") else { return h };
+        for word in words.split('}').next().unwrap_or("").split_whitespace() {
+            let start = h.values.len() as u32;
+            let mut letters = String::from(".");
+            // (before the first letter there is no break to forbid)
+            h.values.extend([0, 0]);
+            for c in word.chars() {
+                if c == '-' {
+                    *h.values.last_mut().unwrap() = 9;
+                } else {
+                    letters.push(c);
+                    h.values.push(8);
+                }
+            }
+            letters.push('.');
+            h.values.push(0);
+            let n = letters.chars().count();
+            h.max_len = h.max_len.max(n);
+            h.patterns.insert(letters, (start, (n + 1) as u8));
+        }
+        h
     }
 
     pub fn parse(text: &str) -> Hyphenator {
@@ -112,6 +147,7 @@ impl Hyphenator {
             left_min: 2,
             right_min: 2,
             elides: false,
+            listed: true,
         };
         let mut in_patterns = false;
         for line in text.lines() {
@@ -212,6 +248,23 @@ mod tests {
         };
         for want in ["ty-po-gra-phie", "im-pri-me-rie", "construc-tion", "cœur", "ma-nœuvre", "chan-teur", "l'homme", "au-jour-d'hui"] {
             assert_eq!(show(&want.replace('-', "")), want);
+        }
+    }
+
+    #[test]
+    fn spanish_italian_dutch() {
+        for (file, words) in [
+            ("hyphen.es", &["ti-po-gra-fía", "im-pren-ta", "es-pa-ñol", "ca-rre-te-ra", "cons-truc-ción"][..]),
+            ("hyphen.it", &["ti-po-gra-fia", "stam-pa", "co-stru-zio-ne", "bi-glioz-zo", "ar-chi-tet-tu-ra"]),
+            ("hyphen.nl", &["ty-po-gra-fie", "boek-druk-kunst", "aan-dachts-trek-ker", "ver-kinds-te", "ge-schie-de-nis"]),
+        ] {
+            let h = Hyphenator::with_exceptions(file, OWN.iter().find(|(f, _)| *f == file).unwrap().1);
+            for want in words {
+                let w = want.replace('-', "");
+                let points = h.hyphenate(&w);
+                let got: String = w.chars().enumerate().flat_map(|(i, c)| points.contains(&i).then_some('-').into_iter().chain([c])).collect();
+                assert_eq!(got, *want);
+            }
         }
     }
 

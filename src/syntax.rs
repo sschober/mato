@@ -44,6 +44,9 @@ impl Alert {
             Lang::En => ["Note", "Tip", "Important", "Warning", "Caution"],
             Lang::De => ["Hinweis", "Tipp", "Wichtig", "Warnung", "Vorsicht"],
             Lang::Fr => ["Note", "Astuce", "Important", "Avertissement", "Attention"],
+            Lang::Es => ["Nota", "Consejo", "Importante", "Advertencia", "Precaución"],
+            Lang::It => ["Nota", "Suggerimento", "Importante", "Avvertenza", "Attenzione"],
+            Lang::Nl => ["Opmerking", "Tip", "Belangrijk", "Waarschuwing", "Let op"],
         };
         titles[self as usize]
     }

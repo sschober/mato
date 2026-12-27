@@ -6,7 +6,7 @@ mato-html - writes a Markdown document as a web page
 
 ## SYNOPSIS
 
-`mato html` _FILE.md_ [`-o` _OUT.html_] [`-w`] [`--style` _STYLE_]... [`--no-style`] [`--lang` `en`|`de`|`fr`] [`--justif`]
+`mato html` _FILE.md_ [`-o` _OUT.html_] [`-w`] [`--style` _STYLE_]... [`--no-style`] [`--lang` `en`|`de`|`fr`|`es`|`it`|`nl`] [`--justif`]
 
 ## DESCRIPTION
 
@@ -31,7 +31,7 @@ columns where a browser can show them.
 - `--no-style`\
   mato's defaults, whatever `style.css` there is.
 
-- `-l`, `--lang` `en`|`de`|`fr`\
+- `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   the language, for quotation marks and hyphenation.
 
 - `--justif`\

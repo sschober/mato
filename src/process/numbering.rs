@@ -107,7 +107,7 @@ impl Numbers {
                 count[depth + 1..].fill(0);
                 let number = count[..=depth].iter().map(u32::to_string).collect::<Vec<_>>().join(".");
                 let label = match (self.kind, depth) {
-                    (Numbering::Chapters, 0) => format!("{}\u{a0}{number}", self.lang.pick("Chapter", "Kapitel", "Chapitre")),
+                    (Numbering::Chapters, 0) => format!("{}\u{a0}{number}", self.lang.pick(["Chapter", "Kapitel", "Chapitre", "Capítulo", "Capitolo", "Hoofdstuk"])),
                     _ => String::new(),
                 };
                 Some((number, label))

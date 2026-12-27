@@ -23,7 +23,7 @@ mod new;
 const USAGE: &str = "\
 mato - typesets Markdown into PDF
 
-usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de|fr] [--image-dpi N]
+usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang LANG] [--image-dpi N]
        mato <command> [arguments]
 
   <file.md>         writes <file>.pdf next to it (-o: another name)
@@ -34,8 +34,8 @@ usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang en|de
                     else A4 with mato's fonts
   --no-style        mato's defaults, whatever style.css there is
   --image-dpi 300   photos with no more pixels than that: smaller PDFs
-  --lang en|de|fr   hyphenation and quotes (default: the document's, the
-                    style's, English)
+  --lang LANG       en, de, fr, es, it or nl: hyphenation and quotes (default:
+                    the document's, the style's, English)
 
 commands:
   new <file.md>     a document to begin with: --style letter, slides, book, ...
@@ -184,7 +184,7 @@ fn pdf(args: &[String]) -> ExitCode {
             "--lang" | "-l" => match it.next().map(String::as_str) {
                 Some(l) if Lang::of(l).is_some() => job.lang = Some(l.into()),
                 l => {
-                    eprintln!("mato: --lang wants en, de or fr, not '{}'", l.unwrap_or(""));
+                    eprintln!("mato: --lang wants {}, not '{}'", mato::lang::NAMES, l.unwrap_or(""));
                     return ExitCode::from(2);
                 }
             },

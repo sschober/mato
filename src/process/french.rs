@@ -15,8 +15,9 @@ const NARROW: char = '\u{202f}';
 pub struct French {
     /// the spaces
     text: bool,
-    /// the quotation marks, which the style sheet can change
-    quotes: bool,
+    /// the quotation marks, which the style sheet can change: a language with
+    /// « », whose quotations within others get “ ” (Spanish and Italian, too)
+    quotes: Option<Lang>,
     /// the last character so far in the paragraph
     last: char,
     /// how many quotations are open
@@ -24,12 +25,12 @@ pub struct French {
 }
 
 pub fn new(config: &Config) -> Box<dyn Process> {
-    Box::new(French { text: Lang::of(&config.lang) == Some(Lang::Fr), quotes: config.quotes == Lang::Fr, last: ' ', depth: 0 })
+    Box::new(French { text: Lang::of(&config.lang) == Some(Lang::Fr), quotes: Some(config.quotes).filter(|l| matches!(l, Lang::Fr | Lang::Es | Lang::It)), last: ' ', depth: 0 })
 }
 
 impl Process for French {
     fn process(&mut self, t: Tree) -> Tree {
-        if !self.text && !self.quotes {
+        if !self.text && self.quotes.is_none() {
             return t;
         }
         (self.last, self.depth) = (' ', 0);
@@ -62,8 +63,8 @@ impl French {
                 self.last = s.chars().next_back().unwrap_or(self.last);
                 t
             }
-            Tree::Quote(b) if self.quotes => {
-                let (open, close) = Lang::Fr.inner_quotes();
+            Tree::Quote(b) if self.quotes.is_some() => {
+                let (open, close) = self.quotes.unwrap_or_default().inner_quotes();
                 self.last = ' ';
                 self.depth += 1;
                 let b = self.walk(*b);

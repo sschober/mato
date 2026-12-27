@@ -40,7 +40,7 @@ mato comes with five finished styles. To use one, give its name on the command l
 | `classic` | a quiet book page in Alegreya, justified, indented paragraphs |
 | `book` | an A5 reading page in Source Serif, generous leading |
 | `modern` | IBM Plex Sans, flush left, space between paragraphs, a red accent |
-| `letter` | an A4 letter in Source Serif, flush left, a blank line between paragraphs |
+| `letter` | an A4 [letter](syntax.md#letters) in Source Serif, flush left, a blank line between paragraphs |
 | `slides` | colorful 16:9 slides in Roboto Condensed, a new one at every `#`, see [below](#slides) |
 
 A built-in style is also a good start for one of your own. There are two ways to do it, here with `modern`:
@@ -57,7 +57,7 @@ the last declaration wins.
 
 | Selector | Properties |
 |---|---|
-| `:root` | `--lang: en`, `de` or `fr` (hyphenation and quotes; a [`lang` in the document](syntax.md#meta-data-block) goes first); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` or `none` [numbers the headings](syntax.md#numbered-chapters-and-sections); `--math-font: "NAME"` is the font for [formulas](syntax.md#formulas); `--image-dpi: 300` leaves [photos](syntax.md#images) no more pixels to the inch than that (36 to 2400, or `none`) |
+| `:root` | `--lang: en`, `de`, `fr`, `es`, `it` or `nl` (hyphenation and quotes; a [`lang` in the document](syntax.md#meta-data-block) goes first); `--name: COLOR` names a color; `--citations: author-year`, `numbers`, `footnotes` or `margin-notes` says how [works are cited](syntax.md#citations-and-bibliography); `--numbering: chapters`, `sections` or `none` [numbers the headings](syntax.md#numbered-chapters-and-sections); `--math-font: "NAME"` is the font for [formulas](syntax.md#formulas); `--image-dpi: 300` leaves [photos](syntax.md#images) no more pixels to the inch than that (36 to 2400, or `none`) |
 | `@page` | `size` (`A3` `A4` `A5` `B4` `B5` `letter` `legal` `ledger`, with `landscape`, or two lengths), `margin` and its four sides, `background`; margin boxes, see [below](#page-numbers-headers-and-footers) |
 | `body` | `color`, `font`, `font-family`, `font-size`, `line-height`, `text-align`, `hyphens`, `quotes`, `columns`, `column-gap` |
 | `p` | `text-indent`, `margin` (the space between paragraphs), `text-align`, `hyphens`, `orphans` and `widows` (the fewest lines of a paragraph at the end of a page and at the top of the next, 2 each; columns ignore them) |
@@ -71,6 +71,7 @@ the last declaration wins.
 | `li::marker` | `color` of a list's bullets |
 | `.title-page` | `display: block` sets the document's `title` and `author` on a page of their own; `font-size`, `width`, `color`, `background` |
 | `.section-page` | the same for a page with nothing but a heading, where headings start new pages |
+| `.address` | the head of a [letter](syntax.md#letters): `display: block` sets it for documents with a `to`; `top` and `left` of the address field |
 | `.note` | margin notes and chapter marks: `font` and its parts, `width`, `margin` (its left value is the gap to the text) |
 | `.index` | `columns` of the index |
 

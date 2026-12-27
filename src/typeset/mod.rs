@@ -6,6 +6,7 @@
 //! sits on a baseline grid of `leading`, starting one leading below the
 //! top margin.
 pub mod hyph;
+pub mod letter;
 pub mod para;
 mod math;
 mod structure;
@@ -73,6 +74,9 @@ pub struct PageStyle {
     pub margin_boxes: Option<Vec<MarginBox>>,
     /// a page of its own for the document's title and author
     pub title_page: Option<TitlePage>,
+    /// a letter's address field, its top and the left of its text: a document
+    /// with a `to` in its meta data has it (see [`letter`])
+    pub address: Option<(i32, i32)>,
     /// how a page looks that is nothing but a heading which starts a page
     pub section_page: Option<TitlePage>,
     /// None: black on white
@@ -288,6 +292,7 @@ impl PageStyle {
             para_space: 0,
             margin_boxes: None,
             title_page: None,
+            address: None,
             section_page: None,
             text_color: None,
             background: None,
@@ -5038,6 +5043,20 @@ impl Renderer {
             let parts = [c.structure.add("P"), c.structure.add("P")];
             debug_assert_eq!(parts, TITLE_PAGE);
         }
+        let mut head = None;
+        if let (Some(at), Some(l)) = (self.style.address, self.style.address.and_then(|_| letter::Letter::of(&meta_data(tree)))) {
+            let tags = [c.structure.add("P"), c.structure.add("P"), c.structure.add("P")];
+            let h = self.letter_head(&l, at, tags);
+            // (the first line of a page is at its top margin)
+            c.blocks.push(Block::Skip((h.end - self.style.top + self.style.size).max(0).div_euclid(self.style.leading) + 1 - self.style.para_space));
+            head = Some(h.marks);
+            if let Some(subject) = &l.subject {
+                c.walk(&Tree::Bold(Box::new(Tree::Literal(subject.clone()))), Face::R, self.style.size);
+                c.end_para();
+                // two lines below it
+                c.blocks.push(Block::Skip((2 - self.style.para_space).max(0)));
+            }
+        }
         c.set_columns(self.style.columns);
         c.walk(tree, Face::R, self.style.size);
         c.set_columns(1);
@@ -5054,7 +5073,14 @@ impl Renderer {
             }
         }
         let meta = std::mem::take(&mut c.meta);
-        let (pages, sections) = self.set_pages(&blocks, &footnotes);
+        let (mut pages, mut sections) = self.set_pages(&blocks, &footnotes);
+        if head.is_some() && pages.len() == 1 {
+            // (a letter of one page has no page number)
+            sections.push(0);
+        }
+        if let (Some(marks), Some(page)) = (head, pages.first_mut()) {
+            page.splice(0..0, marks);
+        }
         *self.stats.borrow_mut() = line_stats(&pages);
         warnings.append(&mut self.misplaced.borrow_mut());
         warnings.sort();
@@ -5078,7 +5104,7 @@ impl Renderer {
     fn para_builder(&self) -> ParaBuilder<'_> {
         let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
         // (the list of words is of German and English ones)
-        pb.lexicon = Some(&self.lexicon).filter(|_| self.hyph.as_ref().is_none_or(|h| !h.elides));
+        pb.lexicon = Some(&self.lexicon).filter(|_| self.hyph.as_ref().is_none_or(|h| h.listed));
         pb.known = Some(&self.words);
         pb
     }
