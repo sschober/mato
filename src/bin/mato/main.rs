@@ -38,7 +38,7 @@ usage: mato <file.md> [-o out.pdf] [-w] [--style NAME|file.css]... [--lang LANG]
   --no-style        mato's defaults, whatever style.css there is
   --image-dpi 300   photos with no more pixels than that: smaller PDFs
   --lang LANG       en, de, fr, es, it or nl: hyphenation and quotes (default:
-                    the document's, the style's, English)
+                    the document's, the style's, that of its words)
 
 commands:
   new <file.md>     a document to begin with: --style letter, slides, book, ...

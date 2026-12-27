@@ -46,6 +46,8 @@ struct FontState {
     /// by code: width (thousandths of an em) and text (UTF-16BE, hex)
     widths: BTreeMap<u16, i16>,
     text: BTreeMap<u16, String>,
+    /// by the font's glyph number: the code and the width of those used
+    codes: Vec<Option<document::Code>>,
 }
 
 struct Writer<'a> {
@@ -482,6 +484,7 @@ impl Writer<'_> {
                     remap: subsetter::GlyphRemapper::new(),
                     widths: BTreeMap::new(),
                     text: BTreeMap::new(),
+                    codes: Vec::new(),
                 })
                 .font;
             let on_page = self.out.add_font_to_page(self.page, font);
@@ -500,8 +503,12 @@ impl Writer<'_> {
     /// a glyph of the selected font as its two bytes, and its width
     fn code(&mut self, g: &PGlyph) -> document::Code {
         let fonts = &self.src.fonts;
-        let glyph = fonts.get(g.font).glyphs[g.glyph];
         let st = self.fonts.get_mut(&g.font).expect("a selected font");
+        // (one that stands for a text of its own is looked at again)
+        if let (Some(Some(code)), None) = (st.codes.get(g.glyph), &g.rare) {
+            return *code;
+        }
+        let glyph = fonts.get(g.font).glyphs[g.glyph];
         let code = st.remap.remap(glyph.id);
         st.widths.entry(code).or_insert(glyph.width);
         if let std::collections::btree_map::Entry::Vacant(e) = st.text.entry(code) {
@@ -510,7 +517,12 @@ impl Writer<'_> {
                 e.insert(hex(text));
             }
         }
-        (code.to_be_bytes(), glyph.width.max(0) as u64)
+        let code = (code.to_be_bytes(), glyph.width.max(0) as u64);
+        if st.codes.len() <= g.glyph {
+            st.codes.resize(g.glyph + 1, None);
+        }
+        st.codes[g.glyph] = Some(code);
+        code
     }
 
     /// glyphs next to each other as one string at the current position,

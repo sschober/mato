@@ -17,7 +17,6 @@ mato, or nothing:
 |---|---|
 | code by indentation | not known: put it between lines of three backticks or `~~~` |
 | HTML | text, but for `<br>` and `<!-- comments -->` |
-| an image within a link | not known |
 | pictures | PNG, JPEG, WebP, GIF, SVG and PDF in the PDF, no web addresses |
 
 mato has besides: footnotes and margin notes where they are written, drop caps,
@@ -26,17 +25,17 @@ small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) is the exact description of Markdown, with 652 examples. mato reads
-474 of them as described, 73 %. Full marks are not the aim: two in five of the others are examples of
+475 of them as described, 73 %. Full marks are not the aim: two in five of the others are examples of
 HTML and of code by indentation, which mato leaves out on purpose.
 
 | Examples of | read as described |
 |---|---|
-| paragraphs, text and line breaks | 27 of 31 |
+| paragraphs, text and line breaks | 28 of 31 |
 | emphasis | 129 of 132 |
-| code in a line and in blocks | 48 of 51 |
+| code in a line and in blocks | 47 of 51 |
 | headings with `#` | 17 of 18 |
 | headings underlined, and rules | 36 of 46 |
-| lists | 49 of 74 |
+| lists | 50 of 74 |
 | quotations | 16 of 25 |
 | links, addresses and their definitions | 113 of 136 |
 | backslashes and names of characters such as `&copy;` | 19 of 30 |
@@ -47,7 +46,7 @@ The examples test the corners of each rule rather than what is common. What is n
 
 - An address with spaces in it is taken as one: `[text](my file.pdf)` is a link.
 - An image is a figure in mato, and its description the caption below it, where the examples have the bare image. With a figure
-  taken as the image it holds, 22 more examples would count, 496 in all, and every one about images.
+  taken as the image it holds, 22 more examples would count, 497 in all, and every one about images.
 - A quotation goes on only in lines that start with `>`, and an underlined heading is one line.
 - `\-`, `\~` and `\%` mean something in mato.
 
@@ -314,6 +313,8 @@ The block is a `---` line, then `key: value` lines, then a closing
 
 `lang` is the language: `en`, `de`, `fr`, `es` (Spanish), `it` (Italian) or `nl` (Dutch); `de-AT` is German, too. It decides on hyphenation, quotation marks and the words mato adds,
 and goes before the `--lang` of the style sheet, but not before `--lang` on the command line.
+Where none of them says it, mato goes by the words of the text: one with *der*, *und* and *nicht* is German. A text of
+a few words only is taken as English, and so is one in a language mato does not know.
 
 `style` is the document's [page style](style.md): `style: letter`, or a style sheet next to it, `style: mine.css`. It takes the place
 of the `style.css` mato would find, but not of a `--style` on the command line.
@@ -360,9 +361,12 @@ An image is written like a link with a `!` in front. The text in the brackets be
 ![Caption|50%](picture.jpg)
 ![Caption](picture.jpg "Title")
 ![Caption][harbour]
+[![Caption](picture.jpg)](https://example.org)
 
 [harbour]: pictures/harbour.jpg
 ```
+
+A picture in the brackets of a link, as in the last line, leads where the link does when it is clicked.
 
 The optional `|WIDTHxHEIGHT` gives the size in points; with one of the two, `|200x` or `|x120`, the picture keeps its
 proportions. A width can also stand alone, `|50%` of the line, or have a unit: `|8cm`, `|80mm`, `|3in`, `|300px`. Without a size a drawing is as large as in a browser, and a photo has its size at 144 dpi, both at most as wide
@@ -668,6 +672,7 @@ mato knows the mathematics of LaTeX itself and of its package amsmath, and nearl
 | `\begin{align}`, `aligned`, `alignedat`, `gather`, `multline` | several lines, aligned at `&` or not; `\intertext{and}` puts words between them |
 | `\hat x`, `\vec v`, `\overline{AB}`, `\underbrace{…}_{…}` | accents, lines and braces |
 | `\xrightarrow[below]{above}`, `\overset{a}{=}` | arrows as long as their words, something above a sign |
+| `\ce{H2SO4}`, `\qty{9.81}{m/s^2}` | [chemistry and quantities](#chemistry-and-quantities) |
 | `\boxed{…}`, `\cancel{…}`, `\color{red}`, `\textcolor{#0F6A8F}{…}` | a frame, struck out, colors |
 | `\mathbb{R}`, `\mathcal{L}`, `\mathbf{v}`, `\mathrm{d}` | other alphabets |
 | `\text{if $x > 0$}`, `\textbf{…}` | words in the font of the text, and formulas in them |
@@ -707,7 +712,7 @@ By [(#)](#square), …
 A formula that is wider than the text goes on in the next line of the PDF, before a relation or a plus. Where there is no such
 place it becomes smaller, and mato says so if it is much. `multline`, `split` and `aligned` break it where you want.
 
-Other packages are not among them, such as those for chemistry (`\ce`), units (`\SI`) and commutative diagrams (`tikzcd`). A command that mato does
+Other packages are not among them, such as the one for commutative diagrams (`tikzcd`). A command that mato does
 not know is set as it is written, and mato names it. In a Markdown table, write `\mid` or `\vert` for a `|`.
 
 The font is STIX Two Math, which `mato fonts install` puts there with the others. A style sheet can name another
@@ -716,6 +721,35 @@ the formula stays as it was typed, and mato says so.
 
 On web pages and in e-books formulas are MathML, which browsers set themselves. In the PDF the LaTeX
 is their description for screen readers, and it is what you get when you copy a formula.
+
+### Chemistry and quantities
+
+Within a formula, `\ce{…}` sets chemistry as LaTeX's package mhchem and GitHub do. Numbers go where they belong by themselves:
+
+```markdown
+$$\ce{2 H2 + O2 -> 2 H2O}$$
+
+$$\ce{N2 + 3 H2 <=>[{iron}][{450 °C, 300 bar}] 2 NH3}$$
+
+Sulfate is $\ce{SO4^2-}$, and carbon-14 is $\ce{^{14}_{6}C}$.
+```
+
+| Source | What it is |
+|---|---|
+| `\ce{H2SO4}`, `\ce{[Fe(CN)6]^4-}`, `\ce{Na+}` | numbers and charges |
+| `\ce{2 H2O}`, `\ce{1/2 O2}`, `\ce{n CO2}` | amounts, before a space |
+| `->`, `<-`, `<->`, `<=>`; `->[above][below]` | arrows as long as what stands on them: chemistry, or words in `{…}` |
+| `\ce{CH3-CH=CH2}`, `\ce{C#N-}` | bonds |
+| `\ce{CuSO4 * 5 H2O}`, `\ce{NaCl(aq)}` | water of crystallization, states |
+| `\ce{BaSO4 v}`, `\ce{H2 ^}` | falls out, rises as a gas |
+| `\ce{^{227}_{90}Th}`, `\ce{C_nH_{2n+2}}` | isotopes, numbers with letters |
+
+A quantity is a number with its unit, upright and with the narrow space between them. mato reads both ways to write one:
+`\pu{9.81 m/s2}` as in mhchem, and `\qty{9.81}{m/s^2}` or `\qty{9.81}{\metre\per\second\squared}` as in siunitx, with
+`\unit{…}`, `\num{1.5e3}`, `\ang{45}` and the older `\SI` and `\si`. The options of siunitx are left out.
+
+In running text nothing is needed: in the PDF, “5 kg”, “230 V”, “75 %” or “189 €” stay in one line, with a narrow space before the unit. “14 Uhr” and
+“20 Meter”, being words, keep an ordinary one.
 
 ### Index
 

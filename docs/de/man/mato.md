@@ -88,7 +88,7 @@ die Trennmuster holen.
 
 - `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   die Sprache, für Silbentrennung und Anführungszeichen. Ohne sie zählt `lang` im Dokument, dann die des
-  Stilblatts, sonst Englisch.
+  Stilblatts, sonst erkennt mato sie an den Wörtern des Textes.
 
 - `-h`, `--help`\
   gibt eine Übersicht aus, nach einem Befehl die des Befehls.

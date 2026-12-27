@@ -386,14 +386,18 @@ const MANY_PAGES: usize = 16;
 /// and on no more than these: beyond, starting them takes what they save
 const CORES: usize = 4;
 
-/// the pages' content streams
-fn page_contents(pages: &[Page]) -> Vec<Vec<u8>> {
-    let cores = if pages.len() < MANY_PAGES { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(CORES)) };
+/// ... and so many object streams
+const MANY_CHUNKS: usize = 4;
+
+/// `f` of each, on several cores if there are `many`
+fn on_cores<T: Sync, R: Send>(all: &[T], many: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = if all.len() < many { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(CORES)) };
     if cores == 1 {
-        return pages.iter().map(Page::contents).collect();
+        return all.iter().map(f).collect();
     }
+    let f = &f;
     std::thread::scope(|s| {
-        let parts: Vec<_> = pages.chunks(pages.len().div_ceil(cores)).map(|part| s.spawn(|| part.iter().map(Page::contents).collect::<Vec<_>>())).collect();
+        let parts: Vec<_> = all.chunks(all.len().div_ceil(cores)).map(|part| s.spawn(move || part.iter().map(f).collect::<Vec<_>>())).collect();
         parts.into_iter().flat_map(|p| p.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
     })
 }
@@ -680,7 +684,7 @@ impl Document {
         let (major, minor) = self.version;
         let mut out = format!("%PDF-{major}.{minor}\n%").into_bytes();
         out.extend_from_slice(&[0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
-        let contents = page_contents(&self.pages);
+        let contents = on_cores(&self.pages, MANY_PAGES, Page::contents);
         let mut offsets = Vec::with_capacity(self.objs.len());
         let mut packed = Vec::new();
         let pack = self.objs.iter().any(|o| matches!(o, Obj::Packed(_)));
@@ -730,25 +734,29 @@ impl Document {
     /// these need
     fn write_packed(&self, out: &mut Vec<u8>, offsets: &[usize], packed: &[(usize, Vec<u8>)]) {
         let stream = |out: &mut Vec<u8>, num: usize, dict: &str, data: &[u8]| {
-            let data = compress(data);
             out.extend_from_slice(format!("{num} 0 obj\n<<\n{dict}\n/Filter /FlateDecode\n/Length {}\n>>\nstream\n", data.len()).as_bytes());
-            out.extend_from_slice(&data);
+            out.extend_from_slice(data);
             out.extend_from_slice(b"\nendstream\nendobj\n");
         };
         // type, offset or object stream, place in that
         let mut entries: Vec<(u8, usize, usize)> = offsets.iter().map(|o| (1, *o, 0)).collect();
-        for chunk in packed.chunks(PACK) {
-            let num = entries.len() + 1;
+        let chunks: Vec<&[(usize, Vec<u8>)]> = packed.chunks(PACK).collect();
+        let streams = on_cores(&chunks, MANY_CHUNKS, |chunk| {
             let (mut head, mut body) = (String::new(), Vec::new());
-            for (k, (i, content)) in chunk.iter().enumerate() {
+            for (i, content) in *chunk {
                 let _ = write!(head, "{} {} ", i + 1, body.len());
                 body.extend_from_slice(content);
                 body.push(b'\n');
+            }
+            (head.len(), compress(&[head.as_bytes(), &body].concat()))
+        });
+        for (chunk, (first, data)) in chunks.iter().zip(streams) {
+            let num = entries.len() + 1;
+            for (k, (i, _)) in chunk.iter().enumerate() {
                 entries[*i] = (2, num, k);
             }
             entries.push((1, out.len(), 0));
-            let dict = format!("/Type /ObjStm\n/N {}\n/First {}", chunk.len(), head.len());
-            stream(out, num, &dict, &[head.as_bytes(), &body].concat());
+            stream(out, num, &format!("/Type /ObjStm\n/N {}\n/First {first}", chunk.len()), &data);
         }
         let start = out.len();
         let num = entries.len() + 1;
@@ -762,7 +770,7 @@ impl Document {
         let id = file_id(out);
         let info = self.info_obj.map_or_else(String::new, |i| format!("\n/Info {i} 0 R"));
         let dict = format!("/Type /XRef\n/W [1 4 2]\n/Size {}\n/Root {CATALOG} 0 R{info}\n/ID [<{id}> <{id}>]", entries.len() + 1);
-        stream(out, num, &dict, &table);
+        stream(out, num, &dict, &compress(&table));
         out.extend_from_slice(format!("startxref\n{start}\n%%EOF\n").as_bytes());
     }
 }
@@ -906,7 +914,7 @@ mod tests {
             d.pages[p].graphics.raw(format!("% page {i}"));
         }
         let one_by_one: Vec<_> = d.pages.iter().map(Page::contents).collect();
-        assert_eq!(page_contents(&d.pages), one_by_one);
+        assert_eq!(on_cores(&d.pages, MANY_PAGES, Page::contents), one_by_one);
         assert!(decompress(&one_by_one[20]).unwrap().starts_with(b"% page 20\n"));
     }
 

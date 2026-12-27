@@ -88,7 +88,7 @@ the hyphenation patterns.
 
 - `-l`, `--lang` `en`|`de`|`fr`|`es`|`it`|`nl`\
   the language, for hyphenation and quotation marks. Without it `lang` in the document, else the style
-  sheet's counts, else English.
+  sheet's counts, else mato goes by the words of the text.
 
 - `-h`, `--help`\
   prints a summary. After a command it prints that command's.

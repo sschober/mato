@@ -15,7 +15,7 @@
    17
   ],
   "Precedence": [
-   0,
+   1,
    1
   ],
   "Thematic breaks": [
@@ -35,7 +35,7 @@
    12
   ],
   "Fenced code blocks": [
-   27,
+   26,
    29
   ],
   "HTML blocks": [
@@ -59,7 +59,7 @@
    25
   ],
   "List items": [
-   28,
+   29,
    48
   ],
   "Lists": [

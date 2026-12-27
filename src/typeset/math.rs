@@ -304,6 +304,31 @@ impl<'a> Setter<'a> {
         (out, 0)
     }
 
+    /// an arrow at least `need` long. Two in one the font has in one length
+    /// only: they are put together from the two.
+    fn long_arrow(&self, c: char, need: i32, size: i32) -> Setting {
+        let (plain, _) = self.grown(c, need, false, size);
+        let (over, under) = match c {
+            '⇌' => ('⇀', '↽'),
+            '⇄' => ('→', '←'),
+            _ => return plain,
+        };
+        if plain.w >= need {
+            return plain;
+        }
+        let [(a, _), (b, _)] = [over, under].map(|c| self.grown(c, need, false, size));
+        if a.w < need || b.w < need {
+            return plain;
+        }
+        // (the long halves have larger tips than those of the short sign)
+        let apart = size * 9 / 100;
+        let (up, down) = ((plain.h - a.h).max(apart), (plain.d - b.d).max(apart));
+        let mut out = Setting { w: a.w.max(b.w), ..Setting::default() };
+        out.put(a, 0, -up);
+        out.put(b, 0, down);
+        out
+    }
+
     /// a bracket at least so high, around the axis
     fn bracket(&self, c: char, need: i32, l: Level) -> Setting {
         let (b, _) = self.grown(c, need, true, self.px(l));
@@ -624,7 +649,7 @@ impl<'a> Setter<'a> {
                 let under = below.as_ref().map(|n| self.set(n, small.cramped()));
                 let size = self.px(l);
                 let least = over.w.max(under.as_ref().map_or(0, |u| u.w)) + size * 6 / 10;
-                let mut out = self.grown(*sign, least.max(size), false, size).0;
+                let mut out = self.long_arrow(*sign, least.max(size), size);
                 // (a font may have it in one length only)
                 let w = out.w.max(least);
                 if out.w < w {

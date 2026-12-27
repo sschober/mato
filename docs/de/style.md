@@ -23,8 +23,8 @@ Du musst nicht jedes Mal einen Stil nennen: mato sucht an mehreren Stellen und n
 2. **Der Ordner des Dokuments.** Eine Datei `style.css` dort gilt für jedes Dokument im Ordner.
 3. **Dein eigener Standard.** `~/.config/mato/style.css` gilt für alle Dokumente, die keinen eigenen Stil haben.
 
-Gibt es an keiner dieser Stellen einen, nimmt mato seine Vorgaben: eine A4-Seite in Alegreya, 11 pt, mit englischer Silbentrennung und
-englischen Anführungszeichen. Ein Stilblatt muss nur sagen, was anders sein soll.
+Gibt es an keiner dieser Stellen einen, nimmt mato seine Vorgaben: eine A4-Seite in Alegreya, 11 pt, mit der Silbentrennung und
+den Anführungszeichen der Sprache, in der der Text geschrieben ist. Ein Stilblatt muss nur sagen, was anders sein soll.
 
 Zwei weitere Optionen ändern das für einen einzelnen Lauf:
 

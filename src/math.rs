@@ -5,6 +5,8 @@
 //! It is what LaTeX itself and amsmath have, with commands of one's own
 //! (`\newcommand`); a command that is not known stands in the formula as it
 //! was written, with a warning.
+mod chem;
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -288,7 +290,7 @@ const ALPHABETS: &[(&str, Alphabet)] = &[
 /// arrows that grow with what stands on them
 const ARROWS: &[(&str, char)] = &[
     ("xrightarrow", '→'), ("xleftarrow", '←'), ("xleftrightarrow", '↔'), ("xRightarrow", '⇒'), ("xLeftarrow", '⇐'), ("xLeftrightarrow", '⇔'), ("xmapsto", '↦'),
-    ("xhookrightarrow", '↪'), ("xhookleftarrow", '↩'), ("xrightharpoonup", '⇀'), ("xleftharpoonup", '↼'), ("xrightleftharpoons", '⇌'), ("xlongequal", '='),
+    ("xhookrightarrow", '↪'), ("xhookleftarrow", '↩'), ("xrightharpoonup", '⇀'), ("xleftharpoonup", '↼'), ("xrightleftharpoons", '⇌'), ("xrightleftarrows", '⇄'), ("xlongequal", '='),
 ];
 
 /// the old ones, which hold up to the end of the group
@@ -1075,6 +1077,33 @@ impl Parser<'_> {
                 return self.length_in(raw).map(Node::Space);
             }
             "hskip" | "mskip" | "kern" | "mkern" => return self.length().map(Node::Space),
+            // chemistry and quantities, written out as formulas
+            "ce" | "cf" | "pu" | "num" | "unit" | "si" | "qty" | "SI" | "ang" => {
+                let mut raw = || {
+                    self.option();
+                    self.raw()
+                };
+                let first = raw();
+                let tex = match n {
+                    "ce" | "cf" => chem::ce(&first),
+                    "pu" => chem::pu(&first),
+                    "num" => chem::number(&first, true),
+                    "ang" => chem::quantity(&chem::number(&first, true), "°"),
+                    "unit" | "si" => chem::units(&first),
+                    _ => {
+                        let unit = raw();
+                        chem::quantity(&chem::number(&first, true), &chem::units(&unit))
+                    }
+                };
+                if self.c.len() + tex.len() > LONGEST {
+                    self.warn(&format!("`\\{n}` makes the formula too long"));
+                    return None;
+                }
+                let outer = std::mem::replace(&mut self.alphabet, Alphabet::Upright);
+                let of = self.nested(|p| p.within(tex.chars().collect(), Parser::all));
+                self.alphabet = outer;
+                of
+            }
             "operatorname" => {
                 let limits = self.star();
                 Node::Name(self.words(), limits)

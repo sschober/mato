@@ -4,6 +4,18 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.32.0
+
+- Chemistry: `$\ce{2 H2 + O2 -> 2 H2O}$` as in mhchem and on GitHub, with charges, isotopes, bonds and arrows with words on them.
+- Quantities: `\pu{9.81 m/s2}`, `\qty{9.81}{\metre\per\second\squared}`, `\num`, `\unit` and `\ang` in formulas. In running text “5 kg”, “230 V” and the like
+  have a narrow space, and many more units stay with their number.
+  [Chemistry and quantities](https://sschober.github.io/mato/syntax.html#chemistry-and-quantities)
+- A document that does not name its language gets the one its words are in: no more English hyphenation in a German text without `lang: de`.
+- A picture can be a link: `[![Caption](picture.jpg)](https://example.org)`.
+- Big documents are set a fifth faster: a book of 937 pages in 1.7 seconds instead of 2.1.
+- Closer to GitHub: lists below other blocks, items that begin on the next line, lines with nothing but spaces; a code block closed by
+  more backticks than it was opened with, or a single backtick, no longer swallows what follows.
+
 ## 0.31.2
 
 - The tests of `mato serve` no longer need mato's fonts; the program is that of 0.31.1.

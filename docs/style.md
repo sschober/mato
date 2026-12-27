@@ -23,8 +23,8 @@ You do not have to name a style each time: mato looks for one in several places 
 2. **The document's folder.** A file named `style.css` there is used for every document in the folder.
 3. **Your own default.** `~/.config/mato/style.css` is used for all documents that have no style of their own.
 
-If there is none in any of these places, mato uses its defaults: an A4 page in Alegreya, 11 pt, with English hyphenation and
-quotation marks. A style sheet only needs to say what should be different from them.
+If there is none in any of these places, mato uses its defaults: an A4 page in Alegreya, 11 pt, with the hyphenation and
+quotation marks of the language it is written in. A style sheet only needs to say what should be different from them.
 
 Two more options change this for a single run:
 

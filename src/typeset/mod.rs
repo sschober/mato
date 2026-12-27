@@ -697,6 +697,8 @@ pub struct Renderer {
     lexicon: std::collections::HashSet<String>,
     /// its words as they were set, and their hyphenation points
     words: para::KnownWords,
+    /// ... and those of its code
+    code_words: para::KnownWords,
     /// the breaks of its paragraphs, while it is set more than once
     breaks: Option<Rc<para::KnownBreaks>>,
     /// the page of every named place, as the last pass set them, where
@@ -730,7 +732,7 @@ pub fn new(style: PageStyle) -> Result<Renderer, String> {
         Some(f) => Some(Hyphenator::shared(f)?),
         None => None,
     };
-    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), misplaced: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), words: Default::default(), breaks: None, page_of: Default::default(), warnings: Vec::new() })
+    Ok(Renderer { stats: Default::default(), typo_notes: Default::default(), misplaced: Default::default(), typo: TypoDebug::level(), typography: Default::default(), style, fonts, heading_fam, hyph, lexicon: Default::default(), words: Default::default(), code_words: Default::default(), breaks: None, page_of: Default::default(), warnings: Vec::new() })
 }
 
 /// the typography debug view as MATO_DEBUG_TYPO asks for it: None off,
@@ -808,14 +810,20 @@ fn prints_page_numbers(t: &Tree) -> bool {
 }
 
 /// no-break spaces where a line should not break (mato's own breaking):
-/// "z. B.", "S. 12", "Dr. Müller", "5 km", "189 €", "2. Dezember"
+/// "z. B.", "S. 12", "Dr. Müller", "2. Dezember"; narrow ones before a
+/// unit's sign: "5 km", "189 €"
 fn tie_spaces(s: &str) -> String {
     const NUMBERED: [&str; 10] = ["S.", "Nr.", "Abb.", "Kap.", "Bd.", "Tab.", "Fn.", "ca.", "Nr", "No."];
     const TITLES: [&str; 6] = ["Dr.", "Prof.", "Hr.", "Fr.", "St.", "Mr."];
-    const UNITS: [&str; 36] = [
-        "km", "m", "cm", "mm", "kg", "g", "mg", "t", "l", "ml", "h", "min", "s", "Uhr", "km/h", "m²", "m³", "°C", "°", "%",
-        "€", "$", "EUR", "Euro", "Std.", "Min.", "Sek.", "Mio.", "Mrd.", "Tsd.", "Prozent", "Grad", "Meter", "Kilometer",
-        "Stunden", "Minuten",
+    // (signs, which stand closer to their number than a word does)
+    const UNITS: [&str; 78] = [
+        "km", "m", "cm", "mm", "µm", "nm", "kg", "g", "mg", "µg", "t", "l", "L", "ml", "mL", "cl", "dl", "hl", "h", "min", "s", "ms", "µs", "ns", "km/h", "m/s", "m/s²",
+        "mm²", "cm²", "m²", "km²", "ha", "cm³", "m³", "°C", "°F", "°", "%", "‰", "€", "$", "£", "V", "mV", "kV", "mA", "Ah", "mAh", "W", "kW", "MW", "GW", "Wh", "kWh", "MWh", "GWh", "J", "kJ", "MJ", "kcal",
+        "Hz", "kHz", "MHz", "GHz", "Pa", "hPa", "kPa", "MPa", "bar", "dB", "kB", "KB", "MB", "GB", "TB", "mol", "Nm", "Ω",
+    ];
+    const UNIT_WORDS: [&str; 19] = [
+        "Uhr", "EUR", "Euro", "Std.", "Min.", "Sek.", "Mio.", "Mrd.", "Tsd.", "Prozent", "Grad", "Meter", "Kilometer", "Stunden", "Minuten",
+        "px", "pt", "kbit/s", "Mbit/s",
     ];
     const MONTHS: [&str; 24] = [
         "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
@@ -836,22 +844,25 @@ fn tie_spaces(s: &str) -> String {
         }
         // the next word without trailing punctuation ("km," "€.")
         let bare = next.trim_end_matches([',', ';', ':', '!', '?', ')']);
-        let bare = if bare.ends_with('.') && !UNITS.contains(&bare) && !MONTHS.contains(&bare) { &bare[..bare.len() - 1] } else { bare };
+        let bare = if bare.ends_with('.') && !UNIT_WORDS.contains(&bare) && !MONTHS.contains(&bare) { &bare[..bare.len() - 1] } else { bare };
         let pc: Vec<char> = prev.chars().collect();
         let nc: Vec<char> = next.chars().collect();
         let initial = |c: &[char]| c.len() == 2 && c[0].is_alphabetic() && c[1] == '.';
-        // also times and ranges: „9:15 Uhr“, „14–18 Uhr“
-        let number = pc.iter().all(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | ':' | '\u{2013}'))
-            && pc.first().is_some_and(char::is_ascii_digit);
+        // also times and ranges: „9:15 Uhr“, „14–18 Uhr“, „(3 kWh)“
+        let bare_number = prev.trim_start_matches(['(', '\u{b1}', '\u{2212}', '~', '<', '>']);
+        let number = bare_number.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | ':' | '\u{2013}'))
+            && bare_number.starts_with(|c: char| c.is_ascii_digit());
         let day = pc.len() <= 3 && pc.last() == Some(&'.') && pc[..pc.len() - 1].iter().all(char::is_ascii_digit) && pc.len() >= 2;
         // a dash never starts a line: „Spaß – kein“ breaks after it
         let tie = next == "\u{2013}" || next == "\u{2014}"
             || (initial(&pc) && nc.len() >= 2 && nc[0].is_alphabetic() && nc[1] == '.')
             || (NUMBERED.contains(&prev.as_str()) && nc[0].is_ascii_digit())
             || (TITLES.contains(&prev.as_str()) && nc[0].is_uppercase())
-            || (number && !day && UNITS.contains(&bare))
+            || (number && !day && UNIT_WORDS.contains(&bare))
             || (day && MONTHS.contains(&bare));
-        if tie {
+        if number && !day && UNITS.contains(&bare) {
+            out[i] = '\u{202f}';
+        } else if tie {
             out[i] = '\u{a0}';
         }
     }
@@ -877,7 +888,7 @@ fn literal_chars(s: &str) -> Vec<InChar> {
             InChar::Glyph(name)
         }
     };
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(s.len());
     let mut it = s.chars();
     while let Some(c) = it.next() {
         if c != '\\' {
@@ -2774,6 +2785,25 @@ struct Columns {
     pages: Vec<(Option<i32>, i32)>,
 }
 
+/// see `Renderer::laid`
+struct Laid {
+    /// from a quotation
+    inset: i32,
+    /// a line's width without what is left for a page number
+    ll: i32,
+    /// how far in the lines are
+    shift: i32,
+    /// so many of the first ones are so far in
+    first: (usize, i32),
+    rag: bool,
+}
+
+/// from this many blocks on, the breaks of paragraphs are found on several
+/// cores, for so many blocks at once
+const MANY_BLOCKS: usize = 400;
+const BLOCKS_AHEAD: usize = 400;
+const CORES: usize = 4;
+
 /// what `Renderer::fill` has to know of the blocks before
 #[derive(Clone)]
 struct Fill {
@@ -3538,12 +3568,56 @@ impl Renderer {
         end
     }
 
+    /// the breaks of the paragraph `at`; with them those of the next ones are
+    /// found, `ahead`: which blocks they are of
+    #[allow(clippy::too_many_arguments)]
+    fn next_breaks(&self, s: &PageStyle, breaker: &Breaker, ahead: &mut (std::ops::Range<usize>, Vec<Option<para::Ahead>>), blocks: &[Block], at: usize, ll: i32, cores: usize) -> Option<para::Ahead> {
+        if !ahead.0.contains(&at) {
+            let to = blocks.len().min(at + BLOCKS_AHEAD);
+            let paragraphs = blocks[at..to].iter().map(|b| match b {
+                Block::Para { items, indent, dropcap: None, item, quote, .. } => {
+                    let l = self.laid(s, ll, item.as_ref(), *indent, None, *quote);
+                    Some(para::Paragraph { items, line_length: l.ll, indent: l.shift, first: l.first, trailing: self.trailing(items), rag: l.rag })
+                }
+                _ => None,
+            });
+            *ahead = (at..to, breaker.look_ahead(paragraphs, cores));
+        }
+        ahead.1[at - ahead.0.start].take()
+    }
+
+    /// where a paragraph's lines begin and end
+    fn laid(&self, s: &PageStyle, full: i32, item: Option<&ListItem>, indent: bool, dropcap: Option<&DropCap>, quote: i32) -> Laid {
+        let inset = (quote * QUOTE_SHIFT).min(full / 3);
+        let page = item.is_some_and(|i| i.page.is_some());
+        let shift = item.map_or(0, |i| i.text_x) + inset;
+        let first = match (dropcap, item.and_then(|i| i.first_x)) {
+            (Some(dc), _) => (dc.lines, dc.glyph.w + 3 * PT + inset),
+            _ if indent => (1, s.para_indent + inset),
+            (None, Some(x)) => (1, x + inset),
+            (None, None) => (0, shift),
+        };
+        let rag = s.ragged || page || item.is_some_and(|i| i.first_x.is_some() && i.name.is_none());
+        Laid { inset, ll: full - inset - if page { s.size * 5 / 2 } else { 0 }, shift, first, rag }
+    }
+
+    /// the width of the space after a paragraph's last word
+    fn trailing(&self, items: &[Item]) -> i32 {
+        items
+            .iter()
+            .rev()
+            .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
+            .unwrap_or(0)
+    }
+
     /// sets blocks where `p` is
     fn fill(&self, p: &mut Pages, st: &mut Fill, blocks: &[Block], range: std::ops::Range<usize>, footnotes: &[Tagged]) {
         let s = p.s.clone();
         let s = &*s;
         let ll = s.line_length();
         let mut breaker = Breaker::keeping(self.breaks.clone());
+        let cores = if range.len() < MANY_BLOCKS { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get().min(CORES)) };
+        let mut ahead = (0..0, Vec::new());
         let typo_on = self.typo.is_some();
         let mut note_lines: Vec<Vec<Line>> = vec![Vec::new(); footnotes.len()];
         let end = range.end;
@@ -3769,8 +3843,9 @@ impl Renderer {
                             p.next_page();
                         }
                     }
-                    let inset = (quote * QUOTE_SHIFT).min(ll / 3);
                     let full = ll;
+                    let lay = self.laid(s, ll, item.as_ref(), *indent, dropcap.as_ref(), *quote);
+                    let inset = lay.inset;
                     // a term of an index stays with the first one below it
                     let term = |b: &Block| match b {
                         Block::Para { item: Some(ListItem { first_x: Some(x), name: None, .. }), .. } => Some(*x),
@@ -3782,7 +3857,7 @@ impl Renderer {
                     let page = item.as_ref().and_then(|i| i.page.as_ref());
                     // a table of contents' numbers have the right edge for
                     // themselves
-                    let ll = ll - inset - page.map_or(0, |_| s.size * 5 / 2);
+                    let ll = lay.ll;
                     if std::mem::take(&mut st.rule_space) {
                         p.n -= 1;
                     }
@@ -3822,25 +3897,14 @@ impl Renderer {
                             note_lines[*m] = tagged(breaker.break_greedy(&footnotes[*m].items, full), footnotes[*m].tag);
                         }
                     }
-                    let shift = item.as_ref().map_or(0, |i| i.text_x) + inset;
-                    let (first, dc_lines) = match dropcap {
-                        Some(dc) => ((dc.lines, dc.glyph.w + 3 * PT + inset), dc.lines),
-                        None if *indent => ((1, s.para_indent + inset), 0),
-                        None => match item.as_ref().and_then(|i| i.first_x) {
-                            Some(x) => ((1, x + inset), 0),
-                            None => ((0, shift), 0),
-                        },
-                    };
-                    breaker.trailing = items
-                        .iter()
-                        .rev()
-                        .find_map(|i| if let Item::G(g) = i { Some(self.fonts.space_width(Style { font: g.font, size: g.size })) } else { None })
-                        .unwrap_or(0);
+                    let Laid { shift, first, rag, .. } = self.laid(s, full, item.as_ref(), *indent, dropcap.as_ref(), *quote);
+                    let dc_lines = dropcap.as_ref().map_or(0, |dc| dc.lines);
+                    breaker.trailing = self.trailing(items);
                     // (nor are the entries of an index stretched)
                     if bars.is_empty() && page.is_none() {
                         p.place_beside(false);
                     }
-                    breaker.rag = s.ragged || page.is_some() || item.as_ref().is_some_and(|i| i.first_x.is_some() && i.name.is_none());
+                    breaker.rag = rag;
                     // beside a picture, where that leaves room for text
                     let mut beside = (0, 0, 0);
                     if let Some(w) = p.wrap.filter(|w| w.serial == p.serial && w.end > p.n) {
@@ -3851,7 +3915,8 @@ impl Renderer {
                         }
                     }
                     breaker.beside = beside;
-                    let mut lines = tagged(breaker.break_paragraph(items, ll, shift, first), *tag);
+                    let found = if cores > 1 { self.next_breaks(s, &breaker, &mut ahead, &blocks[..end], bi, full, cores) } else { None };
+                    let mut lines = tagged(breaker.break_ahead(items, ll, shift, first, found), *tag);
                     // (it may go on on the next page, where nothing is beside it)
                     while beside.0 > 0 {
                         let (count, notes) = (lines.len(), |k: usize| lines[..k].iter().flat_map(|l| &l.marks).map(|m| note_lines[*m].len()).sum::<usize>());
@@ -4333,13 +4398,13 @@ impl Renderer {
     /// one line of a code block, set as it is: every space a word space
     /// of the code font, `'` and `"` straight; `colors`: of each character
     fn code_line(&self, src: &str, colors: &[Option<Rgb>], st: Style, warnings: &mut Vec<String>) -> Line {
-        let mut b = ParaBuilder::new(&self.fonts, None);
+        let mut b = ParaBuilder::new(&self.fonts, None).knowing(&self.code_words);
         let sw = self.fonts.space_width(st);
         for (i, c) in src.chars().enumerate() {
             b.color = colors.get(i).copied().flatten();
             match c {
-                ' ' => b.push_items(vec![Item::Tie(sw)]),
-                '\t' => b.push_items(vec![Item::Tie(8 * sw)]),
+                ' ' => b.push_tie(sw),
+                '\t' => b.push_tie(8 * sw),
                 '\'' | '"' | '`' | '^' => b.push_char(InChar::Exact(c), st),
                 c => b.push_char(InChar::Char(c), st),
             }
@@ -4347,7 +4412,7 @@ impl Renderer {
         let (items, w) = b.finish();
         warnings.extend(w);
         let mut x = 0;
-        let (mut glyphs, mut spaces) = (Vec::new(), Vec::new());
+        let (mut glyphs, mut spaces) = (Vec::with_capacity(items.len()), Vec::new());
         for it in items {
             match it {
                 Item::G(g) => {
@@ -5052,6 +5117,7 @@ impl Renderer {
         self.lexicon = word_list().clone();
         vocabulary(tree, &mut self.lexicon);
         self.words.clear();
+        self.code_words.clear();
         self.page_of.clear();
         if !prints_page_numbers(tree) {
             return self.pass(tree).0;
@@ -5150,8 +5216,7 @@ impl Renderer {
         let mut pb = ParaBuilder::new(&self.fonts, self.hyph.as_deref());
         // (the list of words is of German and English ones)
         pb.lexicon = Some(&self.lexicon).filter(|_| self.hyph.as_ref().is_none_or(|h| h.listed));
-        pb.known = Some(&self.words);
-        pb
+        pb.knowing(&self.words)
     }
 }
 
@@ -5545,14 +5610,15 @@ mod tests {
 
     #[test]
     fn ties() {
-        let t = |s: &str| tie_spaces(s).replace('\u{a0}', "~");
+        let t = |s: &str| tie_spaces(s).replace('\u{a0}', "~").replace('\u{202f}', "_");
         assert_eq!(t("z. B. so, d. h. nicht"), "z.~B. so, d.~h. nicht");
         assert_eq!(t("auf S. 12 bei Dr. Müller"), "auf S.~12 bei Dr.~Müller");
-        assert_eq!(t("für 189 € und 5,5 km, um 7 Uhr."), "für 189~€ und 5,5~km, um 7~Uhr.");
+        assert_eq!(t("für 189 € und 5,5 km, um 7 Uhr."), "für 189_€ und 5,5_km, um 7~Uhr.");
         assert_eq!(t("am 2. Dezember, am 3. Okt. und 2. Mal"), "am 2.~Dezember, am 3.~Okt. und 2. Mal");
         assert_eq!(t("Es waren 3 Leute"), "Es waren 3 Leute");
         assert_eq!(t("Spaß \u{2013} kein, 14\u{2013}18 Uhr"), "Spaß~\u{2013} kein, 14\u{2013}18~Uhr");
         assert_eq!(t("um 9:15 Uhr"), "um 9:15~Uhr");
+        assert_eq!(t("230 V, 75 % (3 kWh) in 20 Metern"), "230_V, 75_% (3_kWh) in 20 Metern");
     }
 
     #[test]

@@ -15,7 +15,6 @@ Fast alles aus GitHubs Markdown funktioniert. Diese Zeichen bedeuten in mato etw
 |---|---|
 | Code durch Einrückung | gibt es nicht: setze ihn zwischen Zeilen aus drei Backticks oder `~~~` |
 | HTML | ist Text, bis auf `<br>` und `<!-- Kommentare -->` |
-| ein Bild in einem Link | gibt es nicht |
 | Bilder | PNG, JPEG, WebP, GIF, SVG und PDF im PDF, keine Webadressen |
 
 Dafür hat mato Fußnoten und Randnotizen, die dort stehen, wo man sie schreibt, Initialen,
@@ -24,17 +23,17 @@ Kapitälchen, Kapitelzeichen, Anker an Überschriften, Zitate, Pikchr-Diagramme 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) ist die genaue Beschreibung von Markdown, mit 652 Beispielen. mato liest
-474 davon wie beschrieben, 73 %. Die volle Punktzahl ist nicht das Ziel: Zwei von fünf der übrigen sind Beispiele für
+475 davon wie beschrieben, 73 %. Die volle Punktzahl ist nicht das Ziel: Zwei von fünf der übrigen sind Beispiele für
 HTML und für Code durch Einrückung, und beides lässt mato mit Absicht weg.
 
 | Beispiele für | wie beschrieben gelesen |
 |---|---|
-| Absätze, Text und Zeilenumbrüche | 27 von 31 |
+| Absätze, Text und Zeilenumbrüche | 28 von 31 |
 | Hervorhebungen | 129 von 132 |
-| Code in der Zeile und in Blöcken | 48 von 51 |
+| Code in der Zeile und in Blöcken | 47 von 51 |
 | Überschriften mit `#` | 17 von 18 |
 | unterstrichene Überschriften und Linien | 36 von 46 |
-| Listen | 49 von 74 |
+| Listen | 50 von 74 |
 | Zitate | 16 von 25 |
 | Links, Adressen und ihre Definitionen | 113 von 136 |
 | Backslashes und Namen von Zeichen wie `&copy;` | 19 von 30 |
@@ -45,7 +44,7 @@ Die Beispiele prüfen eher die Ecken jeder Regel als das Übliche. Was abseits v
 
 - Eine Adresse mit Leerzeichen gilt als eine Adresse: `[text](my file.pdf)` ist ein Link.
 - Ein Bild ist in mato eine Abbildung und seine Beschreibung die Unterschrift; in den Beispielen steht das bloße Bild. Zählte man
-  die Abbildung als das Bild darin, kämen 22 Beispiele dazu, 496 insgesamt, und alle zu Bildern.
+  die Abbildung als das Bild darin, kämen 22 Beispiele dazu, 497 insgesamt, und alle zu Bildern.
 - Ein Zitat geht nur in Zeilen weiter, die mit `>` beginnen, und eine unterstrichene Überschrift ist eine Zeile lang.
 - `\-`, `\~` und `\%` haben in mato eine Bedeutung.
 
@@ -312,6 +311,8 @@ Zeile `---`. `title` und `author` werden zu den Eigenschaften des PDFs,
 
 `lang` ist die Sprache: `en`, `de`, `fr`, `es` (Spanisch), `it` (Italienisch) oder `nl` (Niederländisch); auch `de-AT` ist Deutsch. Sie entscheidet über Silbentrennung, Anführungszeichen und die Wörter, die mato ergänzt.
 Sie geht dem `--lang` des Stilblatts vor, aber nicht dem `--lang` auf der Kommandozeile.
+Steht sie nirgends, erkennt mato sie an den Wörtern: Ein Text mit *der*, *und* und *nicht* ist deutsch. Ein Text aus
+nur wenigen Wörtern gilt als englisch, ebenso einer in einer Sprache, die mato nicht kennt.
 
 `style` ist der [Seitenstil](style.md) des Dokuments: `style: letter` oder ein Stilblatt daneben, `style: meins.css`. Er ersetzt
 das `style.css`, das mato sonst fände, aber nicht ein `--style` auf der Kommandozeile.
@@ -359,9 +360,12 @@ Ein Bild schreibt man wie einen Link mit einem `!` davor. Der Text in den Klamme
 ![Unterschrift|50%](bild.jpg)
 ![Unterschrift](bild.jpg "Titel")
 ![Unterschrift][hafen]
+[![Unterschrift](bild.jpg)](https://example.org)
 
 [hafen]: bilder/hafen.jpg
 ```
+
+Steht ein Bild in den Klammern eines Links wie in der letzten Zeile, führt ein Klick darauf zum Ziel des Links.
 
 Das optionale `|BREITExHÖHE` gibt die Größe in Punkt an; mit nur einem davon, `|200x` oder `|x120`, behält das Bild seine
 Proportionen. Eine Breite kann auch allein stehen, `|50%` der Zeile, oder eine Einheit haben: `|8cm`, `|80mm`, `|3in`, `|300px`. Ohne Angabe ist eine Zeichnung so groß wie im Browser und ein Foto so groß wie bei 144 dpi, beide höchstens so breit
@@ -667,6 +671,7 @@ mato kennt die Mathematik von LaTeX selbst und seinem Paket amsmath und fast all
 | `\begin{align}`, `aligned`, `alignedat`, `gather`, `multline` | mehrere Zeilen, an `&` ausgerichtet oder nicht; `\intertext{und}` setzt Worte dazwischen |
 | `\hat x`, `\vec v`, `\overline{AB}`, `\underbrace{…}_{…}` | Akzente, Linien und Klammern |
 | `\xrightarrow[below]{above}`, `\overset{a}{=}` | Pfeile, so lang wie ihre Worte, etwas über einem Zeichen |
+| `\ce{H2SO4}`, `\qty{9.81}{m/s^2}` | [Chemie und Größen mit Einheit](#chemistry-and-quantities) |
 | `\boxed{…}`, `\cancel{…}`, `\color{red}`, `\textcolor{#0F6A8F}{…}` | ein Rahmen, durchgestrichen, Farben |
 | `\mathbb{R}`, `\mathcal{L}`, `\mathbf{v}`, `\mathrm{d}` | andere Alphabete |
 | `\text{falls $x > 0$}`, `\textbf{…}` | Worte in der Textschrift, und Formeln darin |
@@ -706,7 +711,7 @@ Nach [(#)](#quadrat) …
 Eine Formel, die breiter ist als der Text, geht im PDF in der nächsten Zeile weiter, vor einem Vergleichszeichen oder einem Plus. Gibt es keine solche
 Stelle, wird sie kleiner, und mato sagt es, wenn es viel ist. Mit `multline`, `split` und `aligned` bestimmst du selbst, wo eine neue Zeile beginnt.
 
-Andere Pakete gehören nicht dazu, etwa die für Chemie (`\ce`), Einheiten (`\SI`) und kommutative Diagramme (`tikzcd`). Einen Befehl, den mato
+Andere Pakete gehören nicht dazu, etwa das für kommutative Diagramme (`tikzcd`). Einen Befehl, den mato
 nicht kennt, setzt es, wie er geschrieben ist, und nennt ihn. In einer Markdown-Tabelle schreibe `\mid` oder `\vert` für ein `|`.
 
 Die Schrift ist STIX Two Math; `mato fonts install` installiert sie mit den anderen. Ein Stilblatt kann mit `--math-font` eine andere
@@ -715,6 +720,35 @@ bleibt die Formel, wie sie getippt ist, und mato sagt es.
 
 Auf Webseiten und in E-Books sind Formeln MathML, das die Browser selbst setzen. Im PDF ist das LaTeX
 ihre Beschreibung für Vorleseprogramme, und man bekommt es, wenn man eine Formel kopiert.
+
+### Chemie und Größen mit Einheit
+
+In einer Formel setzt `\ce{…}` Chemie, wie es das LaTeX-Paket mhchem und GitHub tun. Die Zahlen kommen von selbst an ihren Platz:
+
+```markdown
+$$\ce{2 H2 + O2 -> 2 H2O}$$
+
+$$\ce{N2 + 3 H2 <=>[{Eisen}][{450 °C, 300 bar}] 2 NH3}$$
+
+Sulfat ist $\ce{SO4^2-}$ und Kohlenstoff-14 ist $\ce{^{14}_{6}C}$.
+```
+
+| Quelle | Was es ist |
+|---|---|
+| `\ce{H2SO4}`, `\ce{[Fe(CN)6]^4-}`, `\ce{Na+}` | Anzahlen und Ladungen |
+| `\ce{2 H2O}`, `\ce{1/2 O2}`, `\ce{n CO2}` | Mengen, vor einem Leerzeichen |
+| `->`, `<-`, `<->`, `<=>`; `->[oben][unten]` | Pfeile, so lang wie das, was daran steht: Chemie, oder Worte in `{…}` |
+| `\ce{CH3-CH=CH2}`, `\ce{C#N-}` | Bindungen |
+| `\ce{CuSO4 * 5 H2O}`, `\ce{NaCl(aq)}` | Kristallwasser, Zustände |
+| `\ce{BaSO4 v}`, `\ce{H2 ^}` | fällt aus, entweicht als Gas |
+| `\ce{^{227}_{90}Th}`, `\ce{C_nH_{2n+2}}` | Isotope, Anzahlen mit Buchstaben |
+
+Eine Größe ist eine Zahl mit ihrer Einheit, aufrecht gesetzt und mit einem schmalen Abstand dazwischen. mato kennt beide Schreibweisen:
+`\pu{9.81 m/s2}` wie in mhchem und `\qty{9.81}{m/s^2}` oder `\qty{9.81}{\metre\per\second\squared}` wie in siunitx, dazu
+`\unit{…}`, `\num{1.5e3}`, `\ang{45}` und die älteren `\SI` und `\si`. Die Optionen von siunitx fallen weg.
+
+Im Fließtext ist nichts nötig: Im PDF bleiben „5 kg“, „230 V“, „75 %“ oder „189 €“ in einer Zeile, mit einem schmalen Abstand vor der Einheit.
+„14 Uhr“ und „20 Meter“ sind Wörter und behalten den gewöhnlichen.
 
 ### Register
 

@@ -52,7 +52,7 @@ fn lines(doc: &Document) -> Lines {
                     out.entry((page, *y)).or_default().push((*x, format!("[{kind}:{w}x{h}]")));
                 }
                 Mark::Rule { y, x, len, .. } => out.entry((page, *y)).or_default().push((*x, format!("[rule:{len}]"))),
-                Mark::Bookmark { .. } => {}
+                Mark::Bookmark { .. } | Mark::Link { .. } => {}
             }
         }
     }

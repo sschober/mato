@@ -313,6 +313,8 @@ pub struct ParaBuilder<'a> {
 pub struct KnownWords {
     points: std::cell::RefCell<crate::font::FnvMap<(usize, usize), PointsOf>>,
     set: std::cell::RefCell<crate::font::FnvMap<HowSet, WordsOf>>,
+    /// where a paragraph's items are put together, for the next one
+    room: std::cell::Cell<Vec<Item>>,
 }
 
 /// a style and `ParaBuilder::hyph_min`
@@ -371,6 +373,13 @@ impl<'a> ParaBuilder<'a> {
         ParaBuilder { fonts, hyph, items: Vec::new(), word: Vec::new(), word_color: Vec::new(), color: None, link: None, strike: false, places: Vec::new(), next_places: Vec::new(), explicit: Vec::new(), lexicon: None, warnings: Vec::new(), tracking: 0, word_space: 12, hyph_min: (2, 2), known: None }
     }
 
+    /// keeps what is known of the words
+    pub fn knowing(mut self, known: &'a KnownWords) -> Self {
+        self.known = Some(known);
+        self.items = known.room.take();
+        self
+    }
+
     pub fn push_char(&mut self, c: InChar, st: Style) {
         if c == InChar::Char(SHY) {
             self.explicit.push(self.word.len());
@@ -403,6 +412,12 @@ impl<'a> ParaBuilder<'a> {
             self.items.push(Item::Kern(self.tracking));
         }
         self.items.push(Item::Space(self.fonts.space_width(st) * self.word_space / 12));
+    }
+
+    /// a space of this width between the words of code
+    pub fn push_tie(&mut self, w: i32) {
+        self.flush_word();
+        self.items.push(Item::Tie(w));
     }
 
     /// append ready-made items to the current word's end (no break
@@ -447,7 +462,11 @@ impl<'a> ParaBuilder<'a> {
         if let Some(Item::G(g)) = self.items.iter_mut().rfind(|i| matches!(i, Item::G(_))) {
             add_places(g, left);
         }
-        (self.items, self.warnings)
+        let Some(known) = self.known else { return (self.items, self.warnings) };
+        // (they stay until the document is set: no more memory than they need)
+        let items: Vec<Item> = self.items.drain(..).collect();
+        known.room.set(self.items);
+        (items, self.warnings)
     }
 
     /// hyphenation points of the current word, as char indices. Parts
@@ -561,35 +580,52 @@ impl<'a> ParaBuilder<'a> {
 
     /// the word's text and style, if it is a plain one: how that is set
     /// depends on nothing else
-    fn plain_word(&self) -> Option<(String, Style)> {
+    fn plain_word(&self) -> Option<(String, Style, Option<Rgb>)> {
         let st = self.word.first()?.1;
+        let of_all = self.word_color.first()?.0;
         let plain = self.tracking == 0
             && self.explicit.is_empty()
             && self.places.is_empty()
-            && self.word_color.iter().all(|(color, link, strike)| color.is_none() && link.is_none() && !strike);
+            && self.word_color.iter().all(|(color, link, strike)| *color == of_all && link.is_none() && !strike);
         if !plain {
             return None;
         }
         // (a figure in its old style form is another glyph)
         let plain = |(c, s): &(InChar, Style)| if let InChar::Char(c) = c { (*s == st).then_some(*c) } else { None };
         let text = self.word.iter().map(plain).collect::<Option<String>>()?;
-        Some((text, st))
+        Some((text, st, of_all))
     }
 
     /// sets the word, or takes it as it was set before
     fn flush_word(&mut self) {
-        let Some((known, (text, st))) = self.known.and_then(|k| Some((k, self.plain_word()?))) else { return self.set_word() };
+        let Some((known, (text, st, color))) = self.known.and_then(|k| Some((k, self.plain_word()?))) else { return self.set_word() };
         let key = (st, self.hyph_min);
         if let Some(items) = known.set.borrow().get(&key).and_then(|words| words.get(&text)) {
+            let from = self.items.len();
             self.items.extend_from_slice(items);
+            self.paint(from, color);
             self.word.clear();
             self.word_color.clear();
             return;
         }
         let (from, warned) = (self.items.len(), self.warnings.len());
+        // (kept without a color)
+        self.word_color.iter_mut().for_each(|c| c.0 = None);
         self.set_word();
         if self.warnings.len() == warned {
             known.set.borrow_mut().entry(key).or_default().insert(text, self.items[from..].into());
+        }
+        self.paint(from, color);
+    }
+
+    fn paint(&mut self, from: usize, color: Option<Rgb>) {
+        if color.is_none() {
+            return;
+        }
+        for i in &mut self.items[from..] {
+            if let Item::G(g) | Item::Disc(Some(g)) = i {
+                g.color = color;
+            }
         }
     }
 
@@ -624,8 +660,8 @@ impl<'a> ParaBuilder<'a> {
             }
         }
         self.drop_points_inside_ligatures(&mut points);
-        let word = std::mem::take(&mut self.word);
-        let colors = std::mem::take(&mut self.word_color);
+        let mut word = std::mem::take(&mut self.word);
+        let mut colors = std::mem::take(&mut self.word_color);
         let mut places = std::mem::take(&mut self.places);
         let mut prev: Option<PGlyph> = None;
         let mut i = 0;
@@ -745,6 +781,10 @@ impl<'a> ParaBuilder<'a> {
             // HarfBuzz does. A kern right after a break point is dropped
             // when the line breaks there.
         }
+        // (their memory is for the next word)
+        word.clear();
+        colors.clear();
+        (self.word, self.word_color) = (word, colors);
     }
 }
 
@@ -878,17 +918,26 @@ struct Search {
 pub struct KnownBreaks(std::cell::RefCell<crate::font::FnvMap<(usize, i32), Vec<(Search, Rc<[usize]>)>>>);
 
 impl KnownBreaks {
-    fn get(&self, search: Search) -> Rc<[usize]> {
-        let key = (search.ends.len(), search.ends.last().map_or(0, |e| e.0));
-        let mut known = self.0.borrow_mut();
-        let same = known.entry(key).or_default();
-        if let Some((_, chosen)) = same.iter().find(|(s, _)| *s == search) {
-            return chosen.clone();
-        }
-        let chosen: Rc<[usize]> = search.run().into();
-        same.push((search, chosen.clone()));
-        chosen
+    fn key(search: &Search) -> (usize, i32) {
+        (search.ends.len(), search.ends.last().map_or(0, |e| e.0))
     }
+
+    fn get(&self, search: &Search) -> Option<Rc<[usize]>> {
+        self.0.borrow().get(&Self::key(search))?.iter().find(|(s, _)| s == search).map(|(_, chosen)| chosen.clone())
+    }
+
+    fn keep(&self, search: Search, chosen: Rc<[usize]>) {
+        self.0.borrow_mut().entry(Self::key(&search)).or_default().push((search, chosen));
+    }
+}
+
+/// a paragraph whose breaks are found before its turn, with others at once
+pub struct Ahead {
+    bps: Vec<Bp>,
+    measure: Measure,
+    rag: bool,
+    trailing: i32,
+    chosen: Rc<[usize]>,
 }
 
 struct Bp {
@@ -977,6 +1026,16 @@ impl Default for Breaker {
     fn default() -> Self {
         Breaker { reverse: false, line_penalty: 10, greedy: false, ragged: false, trailing: 0, rag: false, beside: (0, 0, 0), known: None }
     }
+}
+
+/// what `Breaker::look_ahead` has to know of a paragraph
+pub struct Paragraph<'a> {
+    pub items: &'a [Item],
+    pub line_length: i32,
+    pub indent: i32,
+    pub first: (usize, i32),
+    pub trailing: i32,
+    pub rag: bool,
 }
 
 /// the measure of a paragraph's lines: the first `narrow` ones (beside a
@@ -1271,13 +1330,83 @@ impl Breaker {
         // whole paragraph were that narrow, left them loose
         let (narrow, first_indent) = first;
         let m = Measure { narrow, first: (line_length - first_indent, first_indent), rest: (line_length - indent, indent), beside: if self.greedy { (0, 0, 0) } else { self.beside } };
-        let mut out = self.set(items, m);
+        let out = self.set(items, m);
+        Self::numbered(out)
+    }
+
+    /// the lines, which know how many hyphens there are in a row
+    fn numbered(mut out: Vec<Line>) -> Vec<Line> {
         let mut run = 0u8;
         for d in out.iter_mut().filter_map(|l| l.dbg.as_mut()) {
             run = if d.hyphen { run.saturating_add(1) } else { 0 };
             d.hy_run = run;
         }
         out
+    }
+
+    /// the same with what was found `ahead`, if that is for lines like these
+    pub fn break_ahead(&mut self, items: &[Item], line_length: i32, indent: i32, first: (usize, i32), ahead: Option<Ahead>) -> Vec<Line> {
+        let m = Measure { narrow: first.0, first: (line_length - first.1, first.1), rest: (line_length - indent, indent), beside: self.beside };
+        match ahead.filter(|a| !self.greedy && a.measure == m && a.rag == self.rag && a.trailing == self.trailing) {
+            Some(a) => Self::numbered(self.emit(items, &a.bps, &a.chosen, m)),
+            None => self.break_paragraph(items, line_length, indent, first),
+        }
+    }
+
+    /// finds the breaks of paragraphs on several cores. Each: its items, and
+    /// what `break_paragraph` and the breaker have for it (`trailing`, `rag`).
+    pub fn look_ahead<'i>(&self, paragraphs: impl Iterator<Item = Option<Paragraph<'i>>>, cores: usize) -> Vec<Option<Ahead>> {
+        let mut of = Breaker::keeping(None);
+        let mut found: Vec<Option<(Vec<Bp>, Search, i32, Option<Rc<[usize]>>)>> = paragraphs
+            .map(|p| {
+                let p = p?;
+                (of.rag, of.trailing) = (p.rag, p.trailing);
+                let m = Measure { narrow: p.first.0, first: (p.line_length - p.first.1, p.first.1), rest: (p.line_length - p.indent, p.indent), beside: (0, 0, 0) };
+                let (bps, search) = of.points(p.items, m);
+                let search = search.err()?;
+                let chosen = self.known.as_ref().and_then(|k| k.get(&search));
+                Some((bps, search, p.trailing, chosen))
+            })
+            .collect();
+        let open: Vec<&Search> = found.iter().flatten().filter(|f| f.3.is_none()).map(|f| &f.1).collect();
+        // (each core takes the next one, as they are not of one length)
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let work = || {
+            let mut done = Vec::new();
+            loop {
+                let from = next.fetch_add(8, std::sync::atomic::Ordering::Relaxed);
+                let Some(some) = open.get(from..open.len().min(from + 8)).filter(|s| !s.is_empty()) else { return done };
+                done.extend(some.iter().enumerate().map(|(i, s)| (from + i, s.run())));
+            }
+        };
+        let mut done: Vec<(usize, Vec<usize>)> = std::thread::scope(|s| {
+            let others: Vec<_> = (1..cores).map(|_| s.spawn(work)).collect();
+            let mut done = work();
+            for o in others {
+                done.extend(o.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+            }
+            done
+        });
+        done.sort_unstable_by_key(|d| d.0);
+        let mut done = done.into_iter().map(|d| Rc::<[usize]>::from(d.1));
+        found
+            .iter_mut()
+            .map(|f| {
+                let (bps, search, trailing, chosen) = f.take()?;
+                let (measure, rag) = (search.measure, search.rag);
+                let chosen = match chosen {
+                    Some(c) => c,
+                    None => {
+                        let c = done.next()?;
+                        if let Some(k) = &self.known {
+                            k.keep(search, c.clone());
+                        }
+                        c
+                    }
+                };
+                Some(Ahead { bps, measure, rag, trailing, chosen })
+            })
+            .collect()
     }
 
     /// first fit: fill each line as far as it goes
@@ -1299,6 +1428,22 @@ impl Breaker {
     /// finds the breaks, a dynamic program over all of them, and sets the
     /// lines
     fn set(&mut self, it: &[Item], m: Measure) -> Vec<Line> {
+        let (bps, search) = self.points(it, m);
+        let chosen = match (search, &self.known) {
+            (Ok(chosen), _) => chosen.into(),
+            (Err(search), None) => search.run().into(),
+            (Err(search), Some(known)) => known.get(&search).unwrap_or_else(|| {
+                let chosen: Rc<[usize]> = search.run().into();
+                known.keep(search, chosen.clone());
+                chosen
+            }),
+        };
+        self.emit(it, &bps, &chosen, m)
+    }
+
+    /// where a paragraph's lines may end, and where they do (first fit) or how
+    /// to find that
+    fn points(&self, it: &[Item], m: Measure) -> (Vec<Bp>, Result<Vec<usize>, Search>) {
         // the widest measure, for the cut-off of the search; greedy
         // breaking has no narrow lines
         let tlen = m.rest.0.max(m.first.0);
@@ -1410,7 +1555,7 @@ impl Breaker {
                 i = j;
             }
             chosen.push(n + 1);
-            return self.emit(it, &bps, &chosen, m);
+            return (bps, Ok(chosen));
         }
         let begin = |i: usize| {
             let (w, s, sp) = start_of(i);
@@ -1436,11 +1581,7 @@ impl Breaker {
             rag: self.rag,
             line_penalty: self.line_penalty,
         };
-        let chosen = match &self.known {
-            Some(known) => known.get(search),
-            None => search.run().into(),
-        };
-        self.emit(it, &bps, &chosen, m)
+        (bps, Err(search))
     }
 
     /// set the lines ending at the `chosen` breakpoints (1-based; n+1 = end)
@@ -1452,13 +1593,15 @@ impl Breaker {
             let (tlen, indent) = m.of(lines.len());
             let last = j == n + 1;
             let to_item = if last { it.len() } else { bps[j - 1].p };
-            let mut glyphs = Vec::new();
+            let of_line = &it[from_item..to_item];
+            // (one more for a hyphen)
+            let mut glyphs = Vec::with_capacity(of_line.iter().filter(|i| matches!(i, Item::G(_))).count() + 1);
             let mut spaces = Vec::new();
             let mut space_x = Vec::new();
             let mut words: Vec<(usize, usize)> = Vec::new();
             let mut marks = Vec::new();
             let mut x = 0;
-            for item in &it[from_item..to_item] {
+            for item in of_line {
                 match item {
                     Item::G(g) => {
                         glyphs.push((x, g.clone()));
@@ -1671,6 +1814,30 @@ mod tests {
     }
 
     #[test]
+    fn breaks_found_ahead_are_the_same() {
+        use super::*;
+        let g = PGlyph { font: 0, size: 10_000, glyph: 0, w: 5_000, class: Class::None, rise: 0, pre_kern: 0, track: 0, kern: 0, color: None, link: None, weak: false, strike: false, simple: true, rare: None };
+        let texts: Vec<Vec<Item>> = (0..50usize)
+            .map(|n| (0..20 + n).flat_map(|w| (0..1 + (w * 7 + n * 3) % 9).map(|_| Item::G(g.clone())).chain([Item::Space(3_000)])).collect())
+            .collect();
+        let of = |lines: Vec<Line>| lines.iter().map(|l| (l.x0, l.width, l.glyphs.len())).collect::<Vec<_>>();
+        for known in [None, Some(Rc::new(KnownBreaks::default()))] {
+            let mut b = Breaker::keeping(known);
+            let paragraphs = texts.iter().enumerate().map(|(n, items)| (n % 7 != 0).then_some(Paragraph { items, line_length: 90_000, indent: 0, first: (1, 5_000), trailing: 0, rag: n % 5 == 0 }));
+            let ahead = b.look_ahead(paragraphs, 3);
+            assert_eq!(ahead.len(), texts.len());
+            for (n, (items, found)) in texts.iter().zip(ahead).enumerate() {
+                assert_eq!(found.is_some(), n % 7 != 0);
+                // (what was found for another width is not taken)
+                b.rag = n % 5 == 0;
+                let width = if n % 11 == 0 { 70_000 } else { 90_000 };
+                let anew = of(Breaker { rag: b.rag, ..Breaker::default() }.break_paragraph(items, width, 0, (1, 5_000)));
+                assert_eq!(of(b.break_ahead(items, width, 0, (1, 5_000), found)), anew);
+            }
+        }
+    }
+
+    #[test]
     fn only_plain_words_are_known_again() {
         use super::*;
         let fonts = Fonts::new(&[]).unwrap();
@@ -1684,11 +1851,19 @@ mod tests {
         };
         let typed = [InChar::Char('1'), InChar::Char('8')];
         assert_eq!(word(&typed, |_| ()).as_deref(), Some("18"));
-        // another glyph for the same figure, a point to hyphenate at, a color,
+        // another glyph for the same figure, a point to hyphenate at, two colors,
         // letter spacing, a place with a name
         assert_eq!(word(&[InChar::Char('1'), InChar::OldStyle('8')], |_| ()), None);
         assert_eq!(word(&[InChar::Char('1'), InChar::Char(SHY), InChar::Char('8')], |_| ()), None);
-        assert_eq!(word(&typed, |b| b.color = Some((1, 2, 3))), None);
+        // (a color of the whole word is put on it, see `paint`)
+        assert_eq!(word(&typed, |b| b.color = Some((1, 2, 3))).as_deref(), Some("18"));
+        assert_eq!(
+            word(&typed, |b| {
+                b.push_char(InChar::Char('5'), Style { font: 0, size: 10_000 });
+                b.color = Some((1, 2, 3));
+            }),
+            None
+        );
         assert_eq!(word(&typed, |b| b.strike = true), None);
         assert_eq!(word(&typed, |b| b.tracking = 5), None);
         assert_eq!(word(&typed, |b| b.next_places.push("here".into())), None);
