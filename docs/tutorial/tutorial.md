@@ -37,6 +37,7 @@ Besides setting documents, `mato` has a few commands:
 - `mato lint` checks a document without setting it.
 - `mato fmt` writes it back in a normalized form.
 - `mato serve` shows the pages in a browser while you write.
+- `mato lsp` shows warnings and suggestions in your own editor.
 - `mato edit` opens an editor next to a live PDF preview.
 - `mato styles` lists the page styles, `mato fonts` the fonts.
 - `mato man` writes a man page.

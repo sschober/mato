@@ -42,6 +42,9 @@ the hyphenation patterns.
 - `mato serve` _FILE.md_\
   shows the pages in a browser, again after every save. See [**mato-serve**(1)](mato-serve.md).
 
+- `mato lsp`\
+  a language server: warnings and suggestions in an editor. See [**mato-lsp**(1)](mato-lsp.md).
+
 - `mato edit` _FILE.md_\
   opens an editor beside a live preview. See [**mato-edit**(1)](mato-edit.md).
 
@@ -154,7 +157,7 @@ mato styles show modern > style.css
 
 ## SEE ALSO
 
-[**mato-check**(1)](mato-check.md), [**mato-completions**(1)](mato-completions.md), [**mato-edit**(1)](mato-edit.md), [**mato-serve**(1)](mato-serve.md), [**mato-fmt**(1)](mato-fmt.md),
+[**mato-check**(1)](mato-check.md), [**mato-completions**(1)](mato-completions.md), [**mato-edit**(1)](mato-edit.md), [**mato-lsp**(1)](mato-lsp.md), [**mato-serve**(1)](mato-serve.md), [**mato-fmt**(1)](mato-fmt.md),
 [**mato-epub**(1)](mato-epub.md), [**mato-fonts**(1)](mato-fonts.md), [**mato-html**(1)](mato-html.md), [**mato-lint**(1)](mato-lint.md),
 [**mato-man**(1)](mato-man.md), [**mato-new**(1)](mato-new.md), [**mato-styles**(1)](mato-styles.md)
 

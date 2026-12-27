@@ -4,6 +4,11 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.31.0
+
+- `mato lsp`, a language server: Neovim, Helix, Emacs, Kate and other editors show mato's warnings as you type, complete links, citations, pictures,
+  commands and meta data, and go to what they name. [How to set it up](https://sschober.github.io/mato/man/mato-lsp.html).
+
 ## 0.30.0
 
 - `mato serve doc.md` shows the pages in a browser and sets them again after every save, at the place where they were; `--lan` shows them on a phone or tablet, too.

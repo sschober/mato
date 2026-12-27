@@ -9,11 +9,12 @@ const USAGE: &str = "usage: mato completions fish|bash|zsh
     mato completions zsh  > a file _mato in a directory of $fpath";
 
 /// the commands, what they do, and the words that can follow
-pub const COMMANDS: [(&str, &str, &str); 15] = [
+pub const COMMANDS: [(&str, &str, &str); 16] = [
     ("html", "write a web page", "-o --watch --style --no-style --lang --justif --help"),
     ("epub", "write an e-book", "-o --style --lang --help"),
     ("new", "begin a document", "--style --lang --help"),
     ("lint", "report mistakes in the markup", "--help"),
+    ("lsp", "language server for an editor", "--help"),
     ("fmt", "print the canonical form", "--width --help"),
     ("serve", "show the pages in a browser", "--lan --open --port --style --no-style --lang --help"),
     ("edit", "edit beside a live preview", "--help"),

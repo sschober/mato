@@ -236,6 +236,48 @@ pub fn check_tree(tree: &Tree, texts: Texts) -> Vec<Diagnostic> {
     diags
 }
 
+/// a heading of a document
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heading {
+    pub level: usize,
+    pub text: String,
+    /// what a link to it is, without the `#`; "" if there can be none
+    pub anchor: String,
+    /// the file it is in (None: the document), and its line there, from 1
+    pub at: Option<(Option<String>, usize)>,
+}
+
+/// the headings of a document and the names of its figures, tables and
+/// formulas: what a link can lead to
+#[must_use]
+pub fn targets(tree: &Tree, texts: Texts) -> (Vec<Heading>, Vec<String>) {
+    let mut w = Walk::default();
+    w.walk(tree, false);
+    // the lines that are headings, by what they say
+    let mut lines: Vec<(Option<&str>, usize, usize, (String, String))> = Vec::new();
+    for (file, text) in texts.all() {
+        let mut fence = false;
+        for (n, l) in text.lines().enumerate() {
+            fence ^= l.trim_start().starts_with("```");
+            let level = l.bytes().take_while(|b| *b == b'#').count();
+            if fence || level == 0 {
+                continue;
+            }
+            let own = Parser::parse(l);
+            let mut one = Walk::default();
+            one.walk(&own, false);
+            own.dispose();
+            lines.extend(one.headings.pop().map(|h| (file, n + 1, level, h)));
+        }
+    }
+    let names = anchors::names(&w.headings);
+    let headings = w.headings.into_iter().zip(names).map(|(h, anchor)| {
+        let found = lines.iter().position(|l| l.3 == h).map(|i| lines.remove(i));
+        Heading { level: found.as_ref().map_or(1, |l| l.2), at: found.map(|l| (l.0.map(Into::into), l.1)), text: h.1, anchor }
+    });
+    (headings.collect(), figures::names(tree))
+}
+
 impl<'a> Texts<'a> {
     /// where the diagrams begin: the file, the line, and what is below it
     fn fences(self) -> Vec<(Option<&'a str>, usize, &'a str)> {
@@ -394,6 +436,17 @@ mod tests {
         let d = lint("---\ntitle: x\nlang: xx\n---\n\na\n");
         assert_eq!(d.iter().map(|d| (d.line, d.message.as_str())).collect::<Vec<_>>(), [(3, "lang: en, de, fr, es, it or nl, not 'xx'")]);
         assert!(lint("---\nlang: de\n---\n\na\n").is_empty());
+    }
+
+    #[test]
+    fn what_links_can_lead_to() {
+        let text = "# Über uns\n\n```\n# no\n```\n\n## Zwei/b/\n\n![F/f/](a.svg)\n\n# Über uns\n";
+        let (tree, _) = crate::parser::Parser::parse_with_diagnostics(text);
+        let (h, f) = super::targets(&tree, text.into());
+        let h: Vec<_> = h.into_iter().map(|h| (h.level, h.text, h.anchor, h.at.unwrap().1)).collect();
+        let of = |l: usize, t: &str, a: &str, n: usize| (l, t.to_string(), a.to_string(), n);
+        assert_eq!(h, [of(1, "Über uns", "über-uns", 1), of(2, "Zwei", "b", 7), of(1, "Über uns", "über-uns-1", 11)]);
+        assert_eq!(f, ["f"]);
     }
 
     #[test]

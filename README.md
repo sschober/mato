@@ -128,6 +128,7 @@ mato does more than write PDFs. Each task has a command of its own:
 | `mato lint doc.md` | finds unclosed markup and other mistakes |
 | `mato fmt doc.md` | puts the source in order |
 | `mato serve doc.md` | shows the pages in a browser, and again after every save; `--lan` for a phone or tablet |
+| `mato lsp` | warnings, suggestions and links in your editor: Neovim, Helix, Emacs, Kate and others, [set up like this](docs/man/mato-lsp.md) |
 | `mato edit doc.md` | opens an editor beside a live preview |
 | `mato styles` | lists the styles |
 | `mato fonts` | lists the fonts |

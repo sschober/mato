@@ -126,6 +126,19 @@ pub fn files(tree: &mut Tree, source_file: &str) -> Vec<PathBuf> {
     names(&found, &dir).into_iter().map(|n| dir.join(n)).collect()
 }
 
+/// the document's bibliography, cited or not: its files as far as they can
+/// be read, and their entries
+#[must_use]
+pub fn works(tree: &mut Tree, source_file: &str) -> Vec<(PathBuf, Vec<Entry>)> {
+    let dir = parent_dir(source_file);
+    let read = |n: String| {
+        let path = dir.join(n);
+        let bytes = std::fs::read(&path).ok()?;
+        Some((path, bibtex::read(&String::from_utf8_lossy(&bytes)).entries))
+    };
+    names(&find(tree), dir).into_iter().filter_map(read).collect()
+}
+
 /// the entries of the document's files; None: it has no such file
 struct Library {
     entries: Vec<Entry>,

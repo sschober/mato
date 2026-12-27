@@ -75,6 +75,15 @@
   "## EXIT STATUS": "a6682d72ef7a",
   "## SEE ALSO": "46fe7badb060"
  },
+ "man/mato-lsp.md": {
+  "# mato-lsp(1)": "49855831ae69",
+  "## NAME": "16e37bc7a13b",
+  "## SYNOPSIS": "8981a06ed6cf",
+  "## DESCRIPTION": "79845bf2d327",
+  "## EDITORS": "2a6a8295e965",
+  "## OPTIONS": "e34823e6fb2b",
+  "## SEE ALSO": "33708e1d367b"
+ },
  "man/mato-man.md": {
   "# mato-man(1)": "67048f688699",
   "## NAME": "afb7a8ee5d61",
@@ -119,13 +128,13 @@
   "## NAME": "6d957a1890b5",
   "## SYNOPSIS": "ea2f023c3a00",
   "## DESCRIPTION": "a3e96bfe518e",
-  "## COMMANDS": "34103a60dbc1",
+  "## COMMANDS": "b8025222037c",
   "## OPTIONS": "c87c2e92f9a1",
   "## EXIT STATUS": "f78da0fd3258",
   "## ENVIRONMENT": "485f20b0644f",
   "## FILES": "11bd132177e0",
   "## EXAMPLES": "7dda31c7646f",
-  "## SEE ALSO": "f9d3874df6cc"
+  "## SEE ALSO": "77332a173b1b"
  },
  "site/accessibility.md": {
   "# Accessibility": "80e1d176095f",
@@ -214,7 +223,7 @@
  "tutorial/tutorial.md": {
   "": "4eb800786b1c",
   "# A mato tutorial": "e613a8cad472",
-  "## The mato command": "59046083992b",
+  "## The mato command": "42b29a0ec0cb",
   "## A first document": "a6f8b3c9a101",
   "## Marking up text": "492922fd0f65",
   "## Headings and links": "037412794f33",

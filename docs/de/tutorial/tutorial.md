@@ -38,6 +38,7 @@ Neben dem Setzen von Dokumenten hat `mato` ein paar Befehle:
 - `mato lint` prüft ein Dokument, ohne es zu setzen.
 - `mato fmt` schreibt es in einheitlicher Form neu.
 - `mato serve` zeigt die Seiten beim Schreiben im Browser.
+- `mato lsp` zeigt Warnungen und Vorschläge in deinem Editor.
 - `mato edit` öffnet einen Editor neben einer laufenden PDF-Vorschau.
 - `mato styles` führt die Seitenstile auf, `mato fonts` die Schriften.
 - `mato man` schreibt eine Handbuchseite.

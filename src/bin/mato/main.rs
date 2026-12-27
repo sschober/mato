@@ -16,7 +16,9 @@ mod epub;
 mod fmt;
 mod fonts;
 mod html;
+mod json;
 mod lint;
+mod lsp;
 mod man;
 mod new;
 mod serve;
@@ -53,6 +55,7 @@ commands:
   lint [file...]    reports unclosed markup and other mistakes
   serve <file.md>   the pages in a browser, again after every save; --lan for
                     a phone or tablet in the same network
+  lsp               a language server: warnings and suggestions in an editor
   edit <file.md>    an editor beside a live preview (WezTerm or Alacritty)
   man <file.md>     the file as a man page on stdout (-o file); man install
                     installs mato's own
@@ -113,6 +116,7 @@ fn main() -> ExitCode {
             fonts::cli(sub("fonts"));
             ExitCode::SUCCESS
         }
+        "lsp" => lsp::cli(&args[1..]),
         "lint" => {
             lint::cli(sub("lint"));
             ExitCode::SUCCESS
