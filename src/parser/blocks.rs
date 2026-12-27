@@ -650,6 +650,7 @@ impl<'a> Parser<'a> {
         let eol = start + line.len();
         if matches!(c, b'*' | b'-' | b'_') && is_rule(line) && !self.is_meta_data_block() {
             self.go_to(eol + 1);
+            self.after_list = Some(self.current_position);
             return Some(self.written(Tree::Rule, start));
         }
         // up to three spaces before a heading or a rule do not count
@@ -657,6 +658,7 @@ impl<'a> Parser<'a> {
         if (1..=3).contains(&spaces) {
             if is_rule(&line[spaces..]) {
                 self.go_to(eol + 1);
+                self.after_list = Some(self.current_position);
                 return Some(self.written(Tree::Rule, start));
             }
             if is_quote(&line[spaces..]) {
@@ -768,6 +770,7 @@ impl<'a> Parser<'a> {
             }
             None => (None, self.sub(text.trim_end_matches('\n'), Part::Blocks, line_no, 0, 2)),
         };
+        self.after_list = Some(self.current_position);
         self.written(Tree::BlockQuote(alert, Box::new(body)), start)
     }
 
@@ -788,6 +791,7 @@ impl<'a> Parser<'a> {
             self.go_to(self.current_position + line.len() + 1);
             end = self.current_position.min(self.input_len);
         }
+        self.after_list = Some(self.current_position + 1);
         let kind = if kind.is_empty() { empty() } else { lit(kind) };
         let code = Tree::CodeBlock(Box::new(kind), Box::new(prelit(self.slice(body, end))));
         self.written(code, start)
@@ -840,6 +844,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        self.after_list = Some(self.current_position);
         self.written(Tree::Table(Box::new(Table { align, rows, spans })), start)
     }
 
@@ -959,7 +964,8 @@ impl<'a> Parser<'a> {
             } else if list && indent < m.indent + 2 || starts_own(text) && indent < m.len {
                 break;
             }
-            more |= blank || starts_part(text);
+            // (below code a list may start with any number)
+            more |= blank || starts_part(text) || !in_text && marker(line).is_some_and(|m| m.ordered());
             pos = (next + line.len() + 1).min(self.input_len);
             in_text = !starts_part(text) || is_quote(text);
             if text.starts_with("```") {
@@ -994,7 +1000,9 @@ impl<'a> Parser<'a> {
     fn parse_item(&mut self, m: &Marker, level: u8) -> Tree {
         let (end, more) = self.item_end(m);
         let line_no = self.current_line;
-        self.go_to(self.current_position + m.text.min(self.line_at(self.current_position).len()));
+        let line = self.line_at(self.current_position);
+        // (spaces are no text)
+        self.go_to(self.current_position + if m.empty { line.len() } else { m.text });
         let mut item = empty();
         for (mark, done) in [("[ ] ", false), ("[x] ", true), ("[X] ", true)] {
             if self.starts(mark) {
@@ -1017,11 +1025,12 @@ impl<'a> Parser<'a> {
             return Tree::ListItem(Box::new(item.cat(body)), level);
         }
         let dedent = std::mem::replace(&mut self.dedent, m.len);
+        let mut without_text = m.empty;
         loop {
             let text = self.parse_complete_until(b"\n");
             item = item.cat(text);
             let spaces = self.current_char == b'\n' && self.peek_back(1, b' ') && self.peek_back(2, b' ');
-            let hard = std::mem::take(&mut self.hard_break) || spaces;
+            let hard = std::mem::take(&mut self.hard_break) || spaces && !std::mem::take(&mut without_text);
             if !self.at_end() {
                 self.consume(b'\n');
             }
@@ -1729,6 +1738,26 @@ mod tests {
         for s in ["- a\n\n  b\n- c\n\nx", "- a\n\n- b\n\nx", "1. a\n\n   - b\n\n     c\n\nx"] {
             assert_eq!(markdown::Renderer::new().render(Parser::parse(s)), s);
         }
+    }
+
+    #[test]
+    fn a_list_below_another_block_starts_with_any_number() {
+        for above in ["```\na\n```", "~~~\na\n~~~", "***", "> a", "|a|\n|-|\n|b|"] {
+            has(&format!("{above}\n6. b\n7. c"), &["OrderedList(", ", 0, 6)"]);
+        }
+        has("- a\n  ```\n  b\n  ```\n  5. c\n  6. d", &["OrderedList(", ", 0, 5)"]);
+        hasnt("a\n6. b", "OrderedList");
+        // no line break after the mark's own line
+        hasnt("-   \n  a", "HardBreak");
+    }
+
+    #[test]
+    fn a_line_with_nothing_but_spaces_is_empty() {
+        for (with, without) in [("a\n  \nb", "a\n\nb"), ("- a\n\t\n- b", "- a\n\n- b"), ("  \na\n ", "\na\n"), ("```\na\n  \nb\n```", "```\na\n\nb\n```")] {
+            assert_eq!(ast(with), ast(without), "{with:?}");
+        }
+        // (a line break it is not)
+        has("a  \nb", &["HardBreak"]);
     }
 
     #[test]

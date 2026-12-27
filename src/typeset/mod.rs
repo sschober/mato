@@ -550,6 +550,8 @@ struct Image {
     /// begins; it has no path and no caption itself
     row: Vec<(i32, Image)>,
     place: Place,
+    /// where a click on it leads
+    link: Option<Rc<Link>>,
     /// a table that goes elsewhere on the page, as a picture
     table: Option<Box<SetTable>>,
 }
@@ -1023,14 +1025,17 @@ pub(crate) struct Picture<'a> {
     pub path: &'a Tree,
     pub size: &'a Tree,
     name: Option<&'a str>,
+    /// the link it is all of
+    link: Option<&'a Tree>,
 }
 
 /// is it a picture and nothing else?
 fn picture(t: &Tree) -> Option<Picture<'_>> {
     match t {
-        Tree::Image(caption, path, size) => Some(Picture { caption, path, size, name: None }),
+        Tree::Image(caption, path, size) => Some(Picture { caption, path, size, name: None, link: None }),
         Tree::Figure(f) if matches!(f.caption, Tree::Empty()) => picture(&f.body).map(|p| Picture { name: Some(&f.name), ..p }),
-        Tree::HyperRef(b, _) | Tree::Source(b, _) => picture(b),
+        Tree::HyperRef(b, _) | Tree::DocRef(_, b) => picture(b).map(|p| Picture { link: Some(t), ..p }),
+        Tree::Source(b, _) => picture(b),
         _ => None,
     }
 }
@@ -1482,7 +1487,7 @@ impl<'a> Collector<'a> {
                 }
             }
         };
-        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, table: None };
+        let mut img = Image { shrinks, path, w, h, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, link: None, table: None };
         // the text beside it needs room, too
         if place.beside() && shrinks && img.w > self.measure * 2 / 5 {
             img.scale(self.measure * 2 / 5);
@@ -1506,6 +1511,7 @@ impl<'a> Collector<'a> {
             }
             let label = self.label(p.caption, if img.place.beside() { img.w.min(self.measure) } else { self.measure });
             self.caption(&mut img, label, p.caption);
+            self.link_picture(&mut img, p);
             let beside = img.place.beside();
             self.blocks.push(Block::Image(img));
             if beside {
@@ -1573,7 +1579,7 @@ impl<'a> Collector<'a> {
         }
         let mut left = all.into_iter().zip(pictures);
         for n in rows {
-            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, table: None };
+            let mut row = Image { shrinks: false, path: None, w: 0, h: 0, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, link: None, table: None };
             let mut members: Vec<(Image, &Picture)> = left.by_ref().take(n).collect();
             let wide: i64 = members.iter().map(|(p, _)| i64::from(p.w)).sum();
             let room = i64::from((measure - gaps(n)).max(measure / 2));
@@ -1585,6 +1591,7 @@ impl<'a> Collector<'a> {
                 let label = self.label(of.caption, p.w);
                 self.caption(p, label, of.caption);
                 p.name = of.name.map(str::to_string);
+                self.link_picture(p, of);
             }
             for (p, _) in members {
                 let x = if row.row.is_empty() { 0 } else { row.w + gap };
@@ -1593,6 +1600,18 @@ impl<'a> Collector<'a> {
             }
             self.too_wide(&row);
             self.blocks.push(Block::Image(row));
+        }
+    }
+
+    /// a picture that is a link, `[![caption](picture.png)](address)`, or a part
+    /// of one
+    fn link_picture(&mut self, img: &mut Image, of: &Picture) {
+        img.link = of.link.and_then(link_of).map(|(_, l)| Rc::new(l)).or_else(|| self.link.clone());
+        if let (Some(link), 0) = (&img.link, img.tag) {
+            // no ornament: it says where it leads
+            img.tag = self.structure.add("Figure");
+            let (Link::Url(says) | Link::Anchor(says)) = &**link;
+            self.structure.elements[img.tag].alt = Some(says.clone());
         }
     }
 
@@ -2231,14 +2250,14 @@ impl<'a> Collector<'a> {
                 let says = path.iter().flat_map(|p| if let Pic::Drawing(d) = p { d.labels.iter() } else { [].iter() });
                 let says: Vec<String> = says.map(|l| self.r.line_text(&l.line)).collect();
                 self.structure.elements[tag].alt = Some(if says.is_empty() { "Diagram".to_string() } else { says.join(", ") });
-                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new(), place: Place::Flow, table: None }));
+                self.blocks.push(Block::Image(Image { shrinks: false, path, w, h, label: Vec::new(), name: None, tag, row: Vec::new(), place: Place::Flow, link: None, table: None }));
                 self.after_heading = false;
                 self.eat_linebreak = true;
                 self.item = self.in_item.clone();
                 self.after_block = true;
                 self.cont_text = true;
             }
-            Tree::Image(caption, path, size_spec) => self.pictures(&[Picture { caption, path, size: size_spec, name: None }], was_para_break),
+            Tree::Image(caption, path, size_spec) => self.pictures(&[Picture { caption, path, size: size_spec, name: None, link: None }], was_para_break),
             Tree::List(b, _) | Tree::OrderedList(b, ..) => {
                 self.end_para();
                 let outermost = self.lists.is_empty();
@@ -2527,16 +2546,7 @@ impl<'a> Collector<'a> {
             Tree::MetaDataBlock(items) => collect_meta(items, &mut self.meta),
             // the link text in the style's link color
             Tree::HyperRef(_, _) | Tree::DocRef(_, _) => {
-                let (text, link) = match t {
-                    Tree::HyperRef(text, url) => {
-                        let mut u = Vec::new();
-                        plain(url, &mut u, &mut None);
-                        let url: String = u.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect();
-                        (text, Link::Url(url.trim().to_string()))
-                    }
-                    Tree::DocRef(name, text) => (text, Link::Anchor(name.clone())),
-                    _ => unreachable!(),
-                };
+                let Some((text, link)) = link_of(t) else { return };
                 let outer = self.color.replace(self.r.style.link_color);
                 let outer_link = self.link.replace(Rc::new(link));
                 self.walk(text, face, size);
@@ -2563,6 +2573,20 @@ impl<'a> Collector<'a> {
                 self.warnings.push(format!("not supported yet: {name}"));
             }
         }
+    }
+}
+
+/// a link's text and where it leads
+fn link_of(t: &Tree) -> Option<(&Tree, Link)> {
+    match t {
+        Tree::HyperRef(text, url) => {
+            let mut u = Vec::new();
+            plain(url, &mut u, &mut None);
+            let url: String = u.iter().map(|c| if let InChar::Char(ch) = c { *ch } else { ' ' }).collect();
+            Some((text, Link::Url(url.trim().to_string())))
+        }
+        Tree::DocRef(name, text) => Some((text, Link::Anchor(name.clone()))),
+        _ => None,
     }
 }
 
@@ -2603,13 +2627,15 @@ pub enum Mark {
     /// (`tag`: like `Line::tag`)
     Image { y: i32, x: i32, w: i32, h: i32, path: Pic, tag: usize },
     /// a named destination at y and a bookmark to it
+    /// a picture that leads somewhere
+    Link { y: i32, x: i32, w: i32, h: i32, link: Rc<Link>, tag: usize },
     Bookmark { y: i32, name: String, title: String, level: u8 },
 }
 
 impl Mark {
     fn y(&mut self) -> &mut i32 {
         match self {
-            Mark::Line { y, .. } | Mark::Under { y, .. } | Mark::Rule { y, .. } | Mark::Image { y, .. } | Mark::Bookmark { y, .. } => y,
+            Mark::Line { y, .. } | Mark::Under { y, .. } | Mark::Rule { y, .. } | Mark::Image { y, .. } | Mark::Link { y, .. } | Mark::Bookmark { y, .. } => y,
         }
     }
 }
@@ -2892,7 +2918,7 @@ impl Pages {
         let page = self.pages.last_mut().unwrap();
         for m in page[c.start..].iter_mut().chain(&mut notes) {
             match m {
-                Mark::Line { x, .. } | Mark::Under { x, .. } | Mark::Rule { x, .. } | Mark::Image { x, .. } => *x += c.i * pitch,
+                Mark::Line { x, .. } | Mark::Under { x, .. } | Mark::Rule { x, .. } | Mark::Image { x, .. } | Mark::Link { x, .. } => *x += c.i * pitch,
                 Mark::Bookmark { .. } => {}
             }
         }
@@ -3368,6 +3394,9 @@ impl Pages {
         }
         if let Some(path) = &img.path {
             self.page().push(Mark::Image { y, x, w: img.w, h: img.h, path: path.clone(), tag: img.tag });
+        }
+        if let Some(link) = &img.link {
+            self.page().push(Mark::Link { y, x, w: img.w, h: img.h, link: link.clone(), tag: img.tag });
         }
         for (i, l) in img.label.iter().enumerate() {
             let x = ((middle - l.width) / 2).max(s.left);
@@ -4571,7 +4600,7 @@ impl Renderer {
             // (formulas can make it higher)
             if !marks.is_empty() && own.pages.is_empty() && bottom - top < (s.lines_per_page() - 3) * s.leading {
                 let table = Some(Box::new(SetTable { marks, lines, top }));
-                return Some(Image { shrinks: false, path: None, w: ll, h: bottom - top, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, table });
+                return Some(Image { shrinks: false, path: None, w: ll, h: bottom - top, label: Vec::new(), name: None, tag: 0, row: Vec::new(), place, link: None, table });
             }
             let what = caption.first().map_or_else(|| "a table".into(), |l| format!("table '{}'", self.line_text(l)));
             self.misplaced.borrow_mut().push(format!("{what} is too long to go elsewhere on a page, it stays where it is written"));
@@ -5725,6 +5754,21 @@ mod tests {
         tops.dedup();
         assert_eq!((many.len(), tops.len()), (9, 3), "{many:?}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_leads_somewhere() {
+        let Some(mut r) = diary() else { return };
+        let d = prepared(&mut r, "[![a](x.pdf)](https://a.b)\n\n[![b](x.pdf)](https://b.c) [![c](x.pdf)](https://c.d)\n\n[![](x.pdf)](#here)\n\n![d](x.pdf)\n");
+        let links: Vec<(String, Option<&str>)> = d.pages.iter().flat_map(|p| &p.marks).filter_map(|m| match m {
+            Mark::Link { link, w, h, tag, .. } => {
+                assert!(*w > 0 && *h > 0);
+                Some((format!("{link:?}"), d.elements[*tag].alt.as_deref()))
+            }
+            _ => None,
+        }).collect();
+        let links: Vec<(&str, Option<&str>)> = links.iter().map(|(l, a)| (l.as_str(), *a)).collect();
+        assert_eq!(links, [("Url(\"https://a.b\")", Some("a")), ("Url(\"https://b.c\")", Some("b")), ("Url(\"https://c.d\")", Some("c")), ("Anchor(\"here\")", Some("here"))]);
     }
 
     #[test]

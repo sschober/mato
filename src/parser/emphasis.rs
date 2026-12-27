@@ -49,6 +49,71 @@ pub(super) fn starts_block(line: &str, in_list: bool) -> bool {
         || blocks::is_quote(l)
 }
 
+/// does a block of its own start in the line at `at`, which goes on with a
+/// paragraph otherwise? A number other than 1 does so only in a list.
+pub(super) fn block_at(text: &str, at: usize) -> bool {
+    let line = |at: usize| {
+        let end = memchr::memchr(b'\n', &text.as_bytes()[at..]).map_or(text.len(), |n| at + n);
+        &text[at..end]
+    };
+    if starts_block(line(at), false) {
+        return true;
+    }
+    if blocks::numbered(line(at).trim_start()).is_none() {
+        return false;
+    }
+    let (mut at, mut next) = (at, line(at));
+    // (a list's items are not long)
+    for _ in 0..200 {
+        let Some(end) = at.checked_sub(1) else { break };
+        at = memchr::memrchr(b'\n', &text.as_bytes()[..end]).map_or(0, |n| n + 1);
+        let l = &text[at..end];
+        if l.is_empty() && !next.starts_with([' ', '\t']) {
+            return false;
+        }
+        if starts_block(l, true) {
+            return blocks::numbered(l.trim_start()).is_some() || starts_list(l);
+        }
+        next = l;
+    }
+    false
+}
+
+fn starts_list(line: &str) -> bool {
+    line.trim_start().starts_with(['-', '*', '+'])
+}
+
+/// the block of code whose fence of `n` marks is at `at`: where it ends, None
+/// if these are none. What closes it may have more marks.
+fn fenced(text: &str, at: usize, n: usize) -> Option<usize> {
+    // (what is further in than this is not at the start of its line)
+    const FURTHEST: usize = 1000;
+    let input = text.as_bytes();
+    let near = at.saturating_sub(FURTHEST);
+    let from = memchr::memrchr(b'\n', &input[near..at]).map(|i| near + i + 1).or((near == 0).then_some(0))?;
+    if n < 3 || !input[from..at].iter().all(|c| c.is_ascii_digit() || b" \t-*+.)[]xX".contains(c)) {
+        return None;
+    }
+    let mut lines = text[at..].split_inclusive('\n');
+    let first = lines.next()?;
+    let fence = blocks::fence(first)?;
+    let mut end = at + first.len();
+    for l in lines {
+        end += l.len();
+        if blocks::closes_fence(l, fence) {
+            // (the `\n` after it is the next line's)
+            return Some(end - usize::from(l.ends_with('\n')));
+        }
+    }
+    Some(text.len())
+}
+
+/// the end of the code at `at`, in a line or a block, that starts with `n`
+/// backticks
+pub(super) fn code_at(text: &str, at: usize, n: usize) -> Option<usize> {
+    fenced(text, at, n).or_else(|| code_end(text, at + n, n))
+}
+
 /// `<https://…>` at `from`: where it ends
 pub(super) fn address_end(input: &[u8], from: usize) -> Option<usize> {
     let rest = &input[from + 1..input.len().min(from + 2000)];
@@ -78,7 +143,7 @@ fn links(text: &str) -> HashMap<usize, (usize, usize)> {
             }
             b'`' => {
                 let n = input[i..].iter().take_while(|c| **c == b'`').count();
-                i = code_end(input, i + n, n).unwrap_or(i + n);
+                i = code_at(text, i, n).unwrap_or(i + n);
             }
             b'<' => i = address_end(input, i).unwrap_or(i + 1),
             b'[' => {
@@ -160,7 +225,7 @@ pub(super) fn pairs(text: &str) -> Pairs {
             // code holds no marks
             b'`' => {
                 let n = input[i..].iter().take_while(|c| **c == b'`').count();
-                i = code_end(input, i + n, n).unwrap_or(i + n);
+                i = code_at(text, i, n).unwrap_or(i + n);
             }
             c @ (b'*' | b'_') => {
                 let n = input[i..].iter().take_while(|d| **d == c).count();
@@ -237,17 +302,23 @@ fn words_end(input: &[u8], from: usize) -> Option<usize> {
 
 /// the end of the code that `n` backticks before `from` have opened, if it
 /// closes on the same or one of the next lines of the paragraph
-pub(super) fn code_end(input: &[u8], from: usize, n: usize) -> Option<usize> {
+pub(super) fn code_end(text: &str, from: usize, n: usize) -> Option<usize> {
+    let input = text.as_bytes();
     let mut i = from;
     while i < input.len() {
-        if input[i] == b'\n' && input.get(i + 1) == Some(&b'\n') && n < 3 {
-            return None;
+        i += memchr::memchr2(b'`', b'\n', &input[i..])?;
+        if input[i] == b'\n' {
+            i += 1;
+            if input.get(i) == Some(&b'\n') || block_at(text, i) {
+                return None;
+            }
+            continue;
         }
         let m = input[i..].iter().take_while(|c| **c == b'`').count();
         if m == n {
             return Some(i + n);
         }
-        i += m.max(1);
+        i += m;
     }
     None
 }
@@ -317,6 +388,23 @@ mod tests {
             ("*a \\* b*", "<em>a * b</em>"),
         ] {
             assert_eq!(read(src), (html.to_string(), 0), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_mark_without_its_other_ends_with_its_block() {
+        for (src, html) in [
+            // a list's items, a heading
+            ("- a `b\n- `c` d", "<ul><li>a `b</li><li><code>c</code> d</li></ul>"),
+            ("- [a\n- b](c)", "<ul><li>[a</li><li>b](c)</li></ul>"),
+            ("3. a `b\n4. `c` d", "<ol start=\"3\"><li>a `b</li><li><code>c</code> d</li></ol>"),
+            // in a line of text a number is text
+            ("a `b\n4. c` d", "a <code>b\n4. c</code> d"),
+            // code whose lower fence is longer
+            ("```\na ` b\n`````\n**c**", "<pre><code>a ` b\n</code></pre>\n<p><strong>c</strong>"),
+            ("- ```\n  a\n  ````\n- **c**", "<ul><li><pre><code>a\n</code></pre></li><li><strong>c</strong></li></ul>"),
+        ] {
+            assert_eq!(read(src).0, html, "{src:?}");
         }
     }
 

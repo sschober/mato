@@ -188,6 +188,7 @@ impl Drawing<'_> {
                     let _ = write!(self.graphics, "<path d=\"M{} {}h{}\" stroke=\"#000\" stroke-width=\"{}\"/>", len(*x), len(*y), len(*l), len(*thickness));
                 }
                 Mark::Bookmark { .. } => {}
+                Mark::Link { y, x, w, h, link, .. } => self.area(link, [*x, *y, *w, *h]),
                 Mark::Image { y, x, w, h, path: Pic::File(path), .. } => self.picture(path, [*x, *y, *w, *h]),
                 Mark::Image { y, x, path: Pic::Drawing(d), .. } => {
                     for sh in &d.shapes {
@@ -364,7 +365,12 @@ impl Drawing<'_> {
     /// the area of a link's part on a line
     fn link(&mut self, part: Option<(&Rc<Link>, i32, i32, i32)>, y: i32) {
         let Some((link, from, to, size)) = part else { return };
-        let target = match &**link {
+        self.area(link, [from, y - size * 9 / 10, to - from, size * 13 / 10]);
+    }
+
+    /// `at`: left, top, width and height
+    fn area(&mut self, link: &Link, at: [i32; 4]) {
+        let target = match link {
             Link::Url(u) if ["https://", "http://", "mailto:"].iter().any(|s| u.starts_with(s)) => format!("href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\"", escaped(u)),
             Link::Url(_) => return,
             Link::Anchor(a) => match self.places.get(a.as_str()) {
@@ -372,7 +378,7 @@ impl Drawing<'_> {
                 None => return,
             },
         };
-        let _ = write!(self.links, "<a {target}><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></a>", len(from), len(y - size * 9 / 10), len(to - from), len(size * 13 / 10));
+        let _ = write!(self.links, "<a {target}><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></a>", len(at[0]), len(at[1]), len(at[2]), len(at[3]));
     }
 }
 

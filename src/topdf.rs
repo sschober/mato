@@ -89,9 +89,9 @@ impl Job {
         let job = styled.as_ref().unwrap_or(self);
         match own {
             // (`lint` says so)
-            Some(Err(_)) => job.setup_in(None),
-            Some(Ok(l)) => job.setup_in(Some(l)),
-            None => job.setup_in(self.lang.as_deref()),
+            Some(Err(_)) => job.setup_in(None, text),
+            Some(Ok(l)) => job.setup_in(Some(l), text),
+            None => job.setup_in(self.lang.as_deref(), text),
         }
     }
 
@@ -113,16 +113,16 @@ impl Job {
         Some(Job { styles: vec![style], ..self.clone() })
     }
 
-    fn setup_in(&self, lang: Option<&str>) -> Result<css::Setup, String> {
+    fn setup_in(&self, lang: Option<&str>, text: &str) -> Result<css::Setup, String> {
         if !self.styles.is_empty() {
             let sheets: Vec<Sheet> = self.styles.iter().map(|s| Sheet::named(s)).collect::<Result<_, _>>()?;
-            return css::read(&sheets, lang);
+            return css::read_for(&sheets, lang, text);
         }
         if self.no_style {
-            return css::read(&[], lang);
+            return css::read_for(&[], lang, text);
         }
         if let Some(p) = crate::locate(&self.input, "style.css") {
-            return css::read(&[Sheet::file(&p)?], lang);
+            return css::read_for(&[Sheet::file(&p)?], lang, text);
         }
         // what mato read before it had style sheets
         if let Some(p) = crate::locate(&self.input, "preamble.mom") {
@@ -131,7 +131,7 @@ impl Job {
             setup.warnings.insert(0, format!("{0} is in the old format; 'mato styles convert {0} > style.css' makes a style sheet of it", p.display()));
             return Ok(setup);
         }
-        css::read(&[], lang)
+        css::read_for(&[], lang, text)
     }
 
     /// the document's pages as pictures for a browser
@@ -418,6 +418,11 @@ mod tests {
         assert_eq!(job(german, Some("en")).lang, "en");
         let french = job("---\nlang: fr\n---\n", None);
         assert_eq!((french.lang.as_str(), french.style.quotes, french.warnings), ("fr", Lang::Fr, vec![]));
+        // by its words, if nothing else says it
+        let words = "Das ist ein Text, der nicht sagt, in welcher Sprache er ist, und die Wörter sagen es doch.";
+        assert_eq!(job(words, None).style.quotes, Lang::De);
+        assert_eq!(job(words, Some("en")).lang, "en");
+        assert_eq!(job(&format!("---\nlang: fr\n---\n{words}"), None).lang, "fr");
         let other = job("---\nlang: xx\n---\n", None);
         assert_eq!((other.lang.as_str(), other.warnings), ("en", Vec::new()));
         fs::remove_dir_all(&dir).unwrap();

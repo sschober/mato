@@ -309,9 +309,15 @@ impl Writer<'_> {
 
     /// where a picture is, for its element
     fn place(&mut self, tag: usize, x: i32, y: i32, w: i32, h: i32) {
+        let at = self.box_on_page(x, y, w, h);
+        self.tags.place(tag, at);
+    }
+
+    /// left, bottom, right and top as a PDF has them, from below
+    fn box_on_page(&mut self, x: i32, y: i32, w: i32, h: i32) -> [i64; 4] {
         let high = self.page().y as i64 * 1000;
         let [x, y, w, h] = [x, y, w, h].map(i64::from);
-        self.tags.place(tag, [x, high - y - h, x + w, high - y]);
+        [x, high - y - h, x + w, high - y]
     }
 
     /// the photos with fewer pixels, by the files they stand for: as many as
@@ -393,6 +399,11 @@ impl Writer<'_> {
                     if !title.is_empty() {
                         self.outlines.push(Outline { title: title.clone(), dest: name.clone(), level: i32::from(*level) });
                     }
+                }
+                Mark::Link { y, x, w, h, link, tag } => {
+                    let says = self.src.elements.get(*tag).and_then(|e| e.alt.clone()).unwrap_or_default();
+                    let at = self.box_on_page(*x, *y, *w, *h);
+                    self.link_area(link, at, &says, *tag);
                 }
                 Mark::Image { y, x, w, h, path: Pic::File(path), tag } => {
                     self.go(*x, *y);
@@ -637,9 +648,16 @@ impl Writer<'_> {
 
     /// the area of a link's part on this line, from `left` to `end`
     fn close_link(&mut self, (l, left, end, text): OpenLink, tag: usize) {
-        let l = &l;
         self.go_x(end);
-        let (height, depth) = self.link_extents.get(&Rc::as_ptr(l)).copied().unwrap_or((0, 0));
+        let (height, depth) = self.link_extents.get(&Rc::as_ptr(&l)).copied().unwrap_or((0, 0));
+        let t = self.text();
+        let (right, y) = (t.e.milli() + i64::from(LINK_PAD), t.f.milli());
+        self.link_area(&l, [left, y - i64::from(depth + LINK_PAD), right, y + i64::from(height + LINK_PAD)], &text, tag);
+    }
+
+    /// a click at `at` (left, bottom, right, top) leads there; `text`: what is
+    /// to be seen of the link
+    fn link_area(&mut self, l: &Rc<Link>, at: [i64; 4], text: &str, tag: usize) {
         let target = match &**l {
             Link::Url(u) => format!("/A << /S /URI /URI {} >>", uri(u)),
             Link::Anchor(a) => format!("/Dest /{}", pdf_name(a.as_bytes())),
@@ -652,16 +670,9 @@ impl Writer<'_> {
             let _ = write!(more, " /StructParent {}", self.tags.next_area(self.src.pages.len()));
         }
         let color = short_color(self.src.link_color);
-        let t = self.text();
-        let (right, y) = (t.e.milli() + i64::from(LINK_PAD), t.f.milli());
-        let annot = format!(
-            // /F 4: printed with the page, as PDF/A wants of every annotation
-            "<</Type /Annot /Subtype /Link {target} /Border [0 0 0] /C [{color}] /F 4 /Rect [{} {} {} {}]{more}>>",
-            fmt_milli(left),
-            fmt_milli(y - i64::from(depth + LINK_PAD)),
-            fmt_milli(right),
-            fmt_milli(y + i64::from(height + LINK_PAD))
-        );
+        let [left, bottom, right, top] = at.map(fmt_milli);
+        // /F 4: printed with the page, as PDF/A wants of every annotation
+        let annot = format!("<</Type /Annot /Subtype /Link {target} /Border [0 0 0] /C [{color}] /F 4 /Rect [{left} {bottom} {right} {top}]{more}>>");
         let obj = self.out.add_packed(annot);
         self.page().annots.push(obj);
         if element > 0 {

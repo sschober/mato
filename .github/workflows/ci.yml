@@ -46,7 +46,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release
+      # (raw.githubusercontent.com often answers 503)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/mato
+          key: fonts-${{ hashFiles('src/fontinstall.rs') }}
       - name: Fonts
-        run: ./target/release/mato fonts install
+        run: ./target/release/mato fonts install || (sleep 60 && ./target/release/mato fonts install)
       - name: Pages as they were set before
         run: cargo test --release --test bench

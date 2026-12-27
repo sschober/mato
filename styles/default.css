@@ -1,7 +1,7 @@
-/* What a style sheet starts from: A4, Alegreya, English. */
+/* What a style sheet starts from: A4, Alegreya. The language is that of the
+   text; `--lang: de` in :root sets one. */
 
 :root {
-  --lang: en;
   --grey: #dddddd;
   --darkgrey: #888888;
   --lightgrey: #eeeeee;

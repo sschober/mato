@@ -1,7 +1,11 @@
 //! the languages mato knows: its quotation marks and the words it adds to a
-//! text. Another one needs a line in each of these, its hyphenation patterns
-//! (`data/hyphen/`) and, where it has rules of its own for spaces, what
+//! text. Another one needs a line in each of these, its common words
+//! (`lang::guess`), its hyphenation patterns (`data/hyphen/`) and, where it has rules of its own for spaces, what
 //! `process::french` is for French.
+
+mod guess;
+
+pub use guess::guess;
 
 /// a language. Its name in a document or a style sheet is that of
 /// [`Lang::code`], also with a country (`de-AT`).

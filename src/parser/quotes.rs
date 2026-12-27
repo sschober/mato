@@ -104,9 +104,9 @@ pub(super) fn marks(text: &str) -> Marks {
             },
             b'`' => {
                 let n = input[i..].iter().take_while(|c| **c == b'`').count();
-                let end = if no_code.get(&n).is_some_and(|&e| i < e) { None } else { emphasis::code_end(input, i + n, n) };
+                let end = if no_code.get(&n).is_some_and(|&e| i < e) { None } else { emphasis::code_at(text, i, n) };
                 if end.is_none() {
-                    no_code.insert(n, if n < 3 { para_end(input, i) } else { input.len() });
+                    no_code.insert(n, para_end(input, i));
                 }
                 i = end.unwrap_or(i + n);
             }

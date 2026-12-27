@@ -739,6 +739,12 @@ pub fn fit_line_height(lead: i32, paper_height: i32, top: i32, bottom: i32) -> i
 /// reads the sheets, each on top of the ones before. `lang` (`en`, `de`)
 /// overrules `--lang`
 pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
+    read_for(sheets, lang, "")
+}
+
+/// the same for a document with this `text`, whose language counts when nothing
+/// else says one
+pub fn read_for(sheets: &[Sheet], lang: Option<&str>, text: &str) -> Result<Setup, String> {
     let mut r = Reader { decls: Vec::new(), warnings: Vec::new(), depth: 0 };
     r.sheet(&Sheet::text("default.css", DEFAULT))?;
     for s in sheets {
@@ -792,7 +798,7 @@ pub fn read(sheets: &[Sheet], lang: Option<&str>) -> Result<Setup, String> {
             None => warnings.push(format!("--lang: {}, not '{l}'", crate::lang::NAMES)),
         }
     }
-    let language = language.unwrap_or_default();
+    let language = language.or_else(|| crate::lang::guess(text)).unwrap_or_default();
     let mut citations = Citations::AuthorYear;
     if let Some((_, v)) = vars.iter().rev().find(|(n, _)| n == "--citations") {
         match unquote(v) {

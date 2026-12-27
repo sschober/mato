@@ -773,20 +773,11 @@ impl Renderer<'_> {
                 // (rendering has escaped the rest)
                 let url = in_address(&self.render_inner(url));
                 let text = self.render_inner(*text);
-                let link = format!("<a href=\"{url}\"{title}>");
-                let figure = text.strip_prefix("<figure").and_then(|t| t.split_once('>'));
-                match figure.and_then(|(of, t)| t.split_once('>').map(|(img, rest)| (of, img, rest))) {
-                    // an image: the link is in its figure
-                    Some((of, img, rest)) if rest.find("</figure>") == Some(rest.len() - "</figure>".len()) => format!("<figure{of}>{link}{img}></a>{rest}"),
-                    _ => format!("{link}{text}</a>"),
-                }
+                link(&format!("<a href=\"{url}\"{title}>"), &text)
             }
             Tree::DocRef(target, text) => {
-                format!(
-                    "<a href=\"#{}\">{}</a>",
-                    escape_attr(&target),
-                    self.render_inner(*text)
-                )
+                let text = self.render_inner(*text);
+                link(&format!("<a href=\"#{}\">", escape_attr(&target)), &text)
             }
             chain @ Tree::Cat(..) => {
                 let mut rows = self.rows(&chain).into_iter().peekable();
@@ -1306,6 +1297,15 @@ fn leading_color(t: &Tree) -> Option<String> {
         },
         Tree::Cat(..) => leading_color(t.cat_parts()[0]),
         _ => None,
+    }
+}
+
+/// the link `open` around the `text`; around a picture it is within its figure
+fn link(open: &str, text: &str) -> String {
+    let figure = text.strip_prefix("<figure").and_then(|t| t.split_once('>'));
+    match figure.and_then(|(of, t)| t.split_once('>').map(|(img, rest)| (of, img, rest))) {
+        Some((of, img, rest)) if rest.find("</figure>") == Some(rest.len() - "</figure>".len()) => format!("<figure{of}>{open}{img}></a>{rest}"),
+        _ => format!("{open}{text}</a>"),
     }
 }
 

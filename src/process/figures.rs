@@ -60,6 +60,8 @@ fn figure_names(t: &Tree, out: &mut Vec<String>) {
                 i += to;
             }
         }
+        // (a picture that is a link)
+        Tree::HyperRef(b, _) if matches!(b.meant(), Tree::Image(..)) => figure_names(b, out),
         Tree::Image(caption, path, size) => {
             out.extend(name_at_end(&caption.meant_parts(), false));
             [caption, path, size].into_iter().for_each(|t| label_names(t, out));
@@ -139,6 +141,7 @@ impl Figures {
                 }
                 Tree::Math(m)
             }
+            Tree::HyperRef(b, url) if matches!(b.meant(), Tree::Image(..)) => Tree::HyperRef(Box::new(self.walk(*b)), url),
             Tree::Image(caption, path, size) => self.image(*caption, path, size),
             Tree::Heading(b, l, n) => {
                 if let Tree::HeadingNumber(number, label) = b.cat_parts()[0] {

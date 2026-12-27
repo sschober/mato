@@ -163,6 +163,7 @@ impl ImageConverter<'_> {
             Tree::ListItem(b, l) => Tree::ListItem(Box::new(self.walk(*b)), l),
             Tree::BlockQuote(k, b) => Tree::BlockQuote(k, Box::new(self.walk(*b))),
             Tree::HyperRef(b, url) => Tree::HyperRef(Box::new(self.walk(*b)), url),
+            Tree::DocRef(to, b) => Tree::DocRef(to, Box::new(self.walk(*b))),
             Tree::Figure(mut f) => {
                 f.body = self.walk(std::mem::replace(&mut f.body, Tree::Empty()));
                 Tree::Figure(f)

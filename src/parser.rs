@@ -1,6 +1,7 @@
 use crate::syntax::{
     color, empty, escape_lit, footnote, heading, hyperref, image, image_size, lit, meta_data_item, prelit, Tree,
 };
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -103,6 +104,28 @@ impl Lookahead {
         let k = list.partition_point(|&p| p < from);
         list.get(k).copied().filter(|&p| p < end)
     }
+}
+
+/// the text with nothing in the lines that only have spaces: they are as empty
+/// as they look
+fn without_spaces(input: &str) -> Cow<'_, str> {
+    let b = input.as_bytes();
+    let blank = |at: usize| {
+        let n = b[at..].iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+        (n > 0 && matches!(b.get(at + n), None | Some(b'\n'))).then_some(n)
+    };
+    let (mut out, mut from) = (String::new(), 0);
+    for at in std::iter::once(0).chain(memchr::memchr_iter(b'\n', b).map(|i| i + 1)) {
+        if let Some(n) = blank(at) {
+            out.push_str(&input[from..at]);
+            from = at + n;
+        }
+    }
+    if from == 0 {
+        return Cow::Borrowed(input);
+    }
+    out.push_str(&input[from..]);
+    Cow::Owned(out)
 }
 
 /// holds parsing state
@@ -241,6 +264,7 @@ impl Parser<'_> {
         } else {
             input
         };
+        let input = &*without_spaces(input);
         if input.is_empty() {
             return (Tree::Document(Box::new(empty())), Vec::new(), files);
         }
@@ -823,6 +847,8 @@ impl Parser<'_> {
             }
             end = self.current_position.min(self.input_len);
         }
+        // (below it a list may start with any number)
+        self.after_list = Some(self.current_position + 1);
         let mut code = prelit(self.text.get(body..end).unwrap_or(""));
         let dedent = self.dedent.max(indent);
         if dedent > 0 {
@@ -878,10 +904,12 @@ impl Parser<'_> {
         if self.no_code.get(&n).is_some_and(|&e| start < e) {
             return None;
         }
-        let para = self.ahead.para_end(start, self.input_len);
-        let end = emphasis::code_end(&self.input[..para], start + n, n);
+        let end = emphasis::code_end(self.text, start + n, n);
         if end.is_none() {
-            self.no_code.insert(n, para);
+            let para = self.ahead.para_end(start, self.input_len);
+            // (or to where another block starts in it)
+            let stop = memchr::memchr_iter(b'\n', &self.input[start..para]).map(|i| start + i + 1).find(|&i| emphasis::block_at(self.text, i));
+            self.no_code.insert(n, stop.unwrap_or(para));
         }
         end
     }
@@ -916,6 +944,7 @@ impl Parser<'_> {
                     i = self.code_end(i, n).unwrap_or(i + n);
                 }
                 b'$' => i = self.math_at(i).map_or(i + 1, |m| m.end),
+                b'\n' if emphasis::block_at(self.text, i + 1) => return None,
                 _ => i += 1,
             }
         }
