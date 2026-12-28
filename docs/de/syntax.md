@@ -23,7 +23,7 @@ Kapitälchen, Kapitelzeichen, Anker an Überschriften, Zitate, Pikchr-Diagramme 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) ist die genaue Beschreibung von Markdown, mit 652 Beispielen. mato liest
-475 davon wie beschrieben, 73 %. Die volle Punktzahl ist nicht das Ziel: Zwei von fünf der übrigen sind Beispiele für
+476 davon wie beschrieben, 73 %. Die volle Punktzahl ist nicht das Ziel: Zwei von fünf der übrigen sind Beispiele für
 HTML und für Code durch Einrückung, und beides lässt mato mit Absicht weg.
 
 | Beispiele für | wie beschrieben gelesen |

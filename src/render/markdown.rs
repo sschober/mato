@@ -383,7 +383,7 @@ fn tidy(s: &str) -> String {
             }
             continue;
         }
-        code = blocks::fence(line);
+        code = blocks::fence_within(line).map(|(f, _)| f);
         // an empty list item keeps the space after its `-`: without it
         // the line is not a list item
         let line = if line.trim_start() == "- " { line } else { line.trim_end_matches(' ') };

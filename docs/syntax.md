@@ -25,7 +25,7 @@ small caps, chapter marks, heading anchors, citations, Pikchr diagrams and `//` 
 ### CommonMark
 
 [CommonMark](https://spec.commonmark.org/0.31.2/) is the exact description of Markdown, with 652 examples. mato reads
-475 of them as described, 73 %. Full marks are not the aim: two in five of the others are examples of
+476 of them as described, 73 %. Full marks are not the aim: two in five of the others are examples of
 HTML and of code by indentation, which mato leaves out on purpose.
 
 | Examples of | read as described |

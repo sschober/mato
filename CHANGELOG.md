@@ -4,6 +4,12 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.32.1
+
+- On web pages: bonds as in `\ce{CH2=CH2}` stand close to their atoms, `+` has no more room than in the PDF, and `<=>` and `<-->` are as long
+  as the words above and below them.
+- In a code block, a line of nothing but spaces keeps them.
+
 ## 0.32.0
 
 - Chemistry: `$\ce{2 H2 + O2 -> 2 H2O}$` as in mhchem and on GitHub, with charges, isotopes, bonds and arrows with words on them.

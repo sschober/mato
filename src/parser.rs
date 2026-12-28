@@ -106,8 +106,34 @@ impl Lookahead {
     }
 }
 
+/// where the blocks of code are, from below the upper fence to the lower one.
+/// Behind one that has no clear end there is no telling what is code.
+fn code_blocks(input: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    // the fence, how far in it stands, and where the code starts
+    let mut open: Option<((u8, usize), usize, usize)> = None;
+    let mut at = 0;
+    for line in input.split('\n') {
+        let next = at + line.len() + 1;
+        if let Some((fence, column, from)) = open {
+            // (a list item ends at a line that is further left)
+            if !line.trim().is_empty() && blocks::space(line, 0, usize::MAX).0 < column {
+                break;
+            }
+            if blocks::closes_fence(line, fence) {
+                found.push((from, at));
+                open = None;
+            }
+        } else {
+            open = blocks::fence_within(line).map(|(fence, column)| (fence, column, next));
+        }
+        at = next;
+    }
+    found
+}
+
 /// the text with nothing in the lines that only have spaces: they are as empty
-/// as they look
+/// as they look, except in code
 fn without_spaces(input: &str) -> Cow<'_, str> {
     let b = input.as_bytes();
     let blank = |at: usize| {
@@ -115,8 +141,14 @@ fn without_spaces(input: &str) -> Cow<'_, str> {
         (n > 0 && matches!(b.get(at + n), None | Some(b'\n'))).then_some(n)
     };
     let (mut out, mut from) = (String::new(), 0);
+    let mut code: Option<std::iter::Peekable<std::vec::IntoIter<(usize, usize)>>> = None;
     for at in std::iter::once(0).chain(memchr::memchr_iter(b'\n', b).map(|i| i + 1)) {
         if let Some(n) = blank(at) {
+            let code = code.get_or_insert_with(|| code_blocks(input).into_iter().peekable());
+            while code.next_if(|(_, end)| *end <= at).is_some() {}
+            if code.peek().is_some_and(|(start, _)| *start <= at) {
+                continue;
+            }
             out.push_str(&input[from..at]);
             from = at + n;
         }

@@ -1494,6 +1494,28 @@ fn one(n: &Node, out: &mut String) {
     }
 }
 
+/// two arrows in one, as a background: there is hardly a font in which these
+/// signs grow
+fn two_arrows(c: char) -> Option<String> {
+    let whole = match c { '⇌' => false, '⇄' => true, _ => return None };
+    const LINE: &str = "linear-gradient(currentColor,currentColor)";
+    let tip = |to: &str| format!("linear-gradient(to {to},transparent 38%,currentColor 43%,currentColor 57%,transparent 62%)");
+    let (falling, rising) = (tip("top right"), tip("bottom right"));
+    let mut parts = vec![
+        format!("{LINE} 0 0.16em/100% 0.045em"),
+        format!("{LINE} 0 0.395em/100% 0.045em"),
+        format!("{falling} 100% 0.005em/0.28em 0.19em"),
+        format!("{falling} 0 0.405em/0.28em 0.19em"),
+    ];
+    if whole {
+        parts.push(format!("{rising} 100% 0.17em/0.28em 0.19em"));
+        parts.push(format!("{rising} 0 0.24em/0.28em 0.19em"));
+    }
+    let parts: Vec<String> = parts.into_iter().map(|p| p + " no-repeat").collect();
+    // (a browser prints no backgrounds unless told to)
+    Some(format!("background:{};-webkit-print-color-adjust:exact;print-color-adjust:exact", parts.join(",")))
+}
+
 fn sign(c: char, attributes: &str, out: &mut String) {
     let _ = write!(out, "<mo{attributes}>{}</mo>", escaped(c.encode_utf8(&mut [0; 4])));
 }
@@ -1623,14 +1645,19 @@ fn write(n: &Node, out: &mut String) {
         }
         Node::Table(t) => write_table(t, &[], out),
         Node::As(kind, of) => {
-            // (what is one sign is an operator with that sign's room)
+            // (what is one sign is an operator with that sign's room, and not
+            // with the browser's as well)
             let em = match kind { Kind::Rel => "0.278em", Kind::Bin => "0.222em", _ => "0" };
-            if em != "0" {
-                let _ = write!(out, "<mrow><mspace width=\"{em}\"/>");
-                write(of, out);
-                let _ = write!(out, "<mspace width=\"{em}\"/></mrow>");
-            } else {
-                one(of, out);
+            match &**of {
+                Node::Sign(c, Kind::Rel | Kind::Bin | Kind::Ord, _) if !c.is_alphanumeric() => {
+                    sign(*c, &format!(" lspace=\"{em}\" rspace=\"{em}\" stretchy=\"false\""), out);
+                }
+                of if em != "0" => {
+                    let _ = write!(out, "<mrow><mspace width=\"{em}\"/>");
+                    write(of, out);
+                    let _ = write!(out, "<mspace width=\"{em}\"/></mrow>");
+                }
+                of => one(of, out),
             }
         }
         Node::Phantom { of, seen, wide, high } => {
@@ -1656,12 +1683,20 @@ fn write(n: &Node, out: &mut String) {
         Node::Arrow { sign: s, above, below } => {
             let tag = if below.is_some() { "munderover" } else { "mover" };
             let _ = write!(out, "<mspace width=\"0.278em\"/><{tag}>");
-            sign(*s, " stretchy=\"true\" lspace=\"0\" rspace=\"0\"", out);
-            for n in below.iter().chain([above]) {
+            let words = |out: &mut String| for n in below.iter().chain([above]) {
                 out.push_str("<mrow><mspace width=\"0.5em\"/>");
                 write(n, out);
                 out.push_str("<mspace width=\"0.6em\"/></mrow>");
+            };
+            if let Some(drawn) = two_arrows(*s) {
+                // (as wide as the words, which stand in it unseen)
+                let _ = write!(out, "<mpadded height=\"0.55em\" depth=\"0.05em\" style=\"{drawn}\"><mphantom><{tag}><mspace/>");
+                words(out);
+                let _ = write!(out, "</{tag}></mphantom></mpadded>");
+            } else {
+                sign(*s, " stretchy=\"true\" lspace=\"0\" rspace=\"0\"", out);
             }
+            words(out);
             let _ = write!(out, "</{tag}><mspace width=\"0.278em\"/>");
         }
         Node::Color((r, g, b), of) => {
@@ -1923,6 +1958,14 @@ mod tests {
     #[test]
     fn wide_signs_grow() {
         assert_eq!(ml(r"\overline{AB}"), "<mover><mrow><mi>A</mi><mi>B</mi></mrow><mo stretchy=\"true\">‾</mo></mover>");
+        // (a browser's own room around a sign does not come on top)
+        assert_eq!(ml(r"\ce{C=C}"), "<mi mathvariant=\"normal\">C</mi><mo lspace=\"0\" rspace=\"0\" stretchy=\"false\">=</mo><mi mathvariant=\"normal\">C</mi>");
+        assert_eq!(ml(r"\mathbin{+}"), "<mo lspace=\"0.222em\" rspace=\"0.222em\" stretchy=\"false\">+</mo>");
+        // two arrows in one are drawn, as long as the words
+        let two = ml(r"\xrightleftharpoons[b]{a}");
+        assert!(two.contains("<mphantom><munderover><mspace/>") && two.contains("linear-gradient") && !two.contains('⇌'), "{two}");
+        assert_eq!(two.matches("<mi>a</mi>").count(), 2, "{two}");
+        assert!(ml(r"\xrightarrow{a}").contains("stretchy=\"true\""));
         assert_eq!(ml(r"\hat x"), "<mover accent=\"true\"><mi>x</mi><mo stretchy=\"false\">^</mo></mover>");
     }
 

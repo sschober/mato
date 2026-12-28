@@ -201,6 +201,13 @@ pub(crate) fn fence(line: &str) -> Option<(u8, usize)> {
     (n >= 3 && !(c == b'`' && l[n..].contains('`'))).then_some((c, n))
 }
 
+/// the same where it may be the first thing in a list item, and how far in it is
+pub(crate) fn fence_within(line: &str) -> Option<((u8, usize), usize)> {
+    let mark = line.trim_start_matches(|c: char| c.is_ascii_digit() || " \t-*+.)[]xX".contains(c));
+    let column = || line[..line.len() - mark.len()].chars().fold(0, |n, c| if c == '\t' { n + 4 - n % 4 } else { n + 1 });
+    fence(mark).map(|f| (f, column()))
+}
+
 /// ... and one that closes it: as many or more, and nothing else
 pub(crate) fn closes_fence(line: &str, (mark, n): (u8, usize)) -> bool {
     let l = line.trim();
@@ -1753,11 +1760,21 @@ mod tests {
 
     #[test]
     fn a_line_with_nothing_but_spaces_is_empty() {
-        for (with, without) in [("a\n  \nb", "a\n\nb"), ("- a\n\t\n- b", "- a\n\n- b"), ("  \na\n ", "\na\n"), ("```\na\n  \nb\n```", "```\na\n\nb\n```")] {
+        for (with, without) in [("a\n  \nb", "a\n\nb"), ("- a\n\t\n- b", "- a\n\n- b"), ("  \na\n ", "\na\n")] {
             assert_eq!(ast(with), ast(without), "{with:?}");
         }
         // (a line break it is not)
         has("a  \nb", &["HardBreak"]);
+        // in code it is as it was typed
+        has("```\na\n  \nb\n```\n \nc", &["PreformattedL(\"a\\n  \\nb\\n\")"]);
+        has("1. ```\n   a\n     \n \n   ```", &["PreformattedL(\"a\\n  \\n\\n\")"]);
+        // and behind code without an end there are paragraphs still
+        for (with, without) in [("- ```\n  a\n \nb\n \nc\n```", "- ```\n  a\n\nb\n\nc\n```"), ("```\na\n \nb", "```\na\n\nb")] {
+            assert_eq!(ast(with), ast(without), "{with:?}");
+        }
+        for s in ["```\na\n  \nb\n```", "1. ```\n   a\n     \n   b\n   ```\n\nc"] {
+            assert_eq!(markdown::Renderer::new().render(Parser::parse(s)), s);
+        }
     }
 
     #[test]
