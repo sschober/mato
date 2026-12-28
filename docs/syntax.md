@@ -46,7 +46,7 @@ The examples test the corners of each rule rather than what is common. What is n
 
 - An address with spaces in it is taken as one: `[text](my file.pdf)` is a link.
 - An image is a figure in mato, and its description the caption below it, where the examples have the bare image. With a figure
-  taken as the image it holds, 22 more examples would count, 497 in all, and every one about images.
+  taken as the image it holds, 22 more examples would count, 498 in all, and every one about images.
 - A quotation goes on only in lines that start with `>`, and an underlined heading is one line.
 - `\-`, `\~` and `\%` mean something in mato.
 

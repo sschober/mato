@@ -44,7 +44,7 @@ Die Beispiele prüfen eher die Ecken jeder Regel als das Übliche. Was abseits v
 
 - Eine Adresse mit Leerzeichen gilt als eine Adresse: `[text](my file.pdf)` ist ein Link.
 - Ein Bild ist in mato eine Abbildung und seine Beschreibung die Unterschrift; in den Beispielen steht das bloße Bild. Zählte man
-  die Abbildung als das Bild darin, kämen 22 Beispiele dazu, 497 insgesamt, und alle zu Bildern.
+  die Abbildung als das Bild darin, kämen 22 Beispiele dazu, 498 insgesamt, und alle zu Bildern.
 - Ein Zitat geht nur in Zeilen weiter, die mit `>` beginnen, und eine unterstrichene Überschrift ist eine Zeile lang.
 - `\-`, `\~` und `\%` haben in mato eine Bedeutung.
 
