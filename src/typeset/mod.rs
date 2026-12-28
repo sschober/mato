@@ -1137,14 +1137,8 @@ struct Collector<'a> {
     structure: Structure,
     /// the element of the next paragraph, if it is no `P` of its own
     para_tag: Option<usize>,
-    /// a left margin note eats the VSpace the parser puts after headings
-    /// a right margin note was just closed: a source line break right
-    /// after it ends the paragraph and leaves a blank line
-    after_note: bool,
     /// inside so many quotations
     quoted: usize,
-    /// the next paragraph continues one split by such a blank line
-    no_indent: bool,
     /// the previous node was a paragraph break
     at_para_break: bool,
     /// an empty source line followed the paragraph break: a blank line,
@@ -1205,9 +1199,7 @@ impl<'a> Collector<'a> {
             left_notes: Vec::new(),
             structure: Structure::default(),
             para_tag: None,
-            after_note: false,
             quoted: 0,
-            no_indent: false,
             at_para_break: false,
             blank_line: false,
             force_indent: false,
@@ -1804,14 +1796,10 @@ impl<'a> Collector<'a> {
             self.blank_line = false;
             let item = self.item.take();
             let cont = std::mem::take(&mut self.cont_text);
-            // taken by every paragraph: a drop cap paragraph that follows
-            // a margin note's blank line must not pass it on (2026-09-18)
-            let no_indent = std::mem::take(&mut self.no_indent);
             let indent = forced
                 || dropcap.is_none()
                 && item.is_none()
                 && !cont
-                && !no_indent
                 && !self.after_heading
                 && self.blocks.iter().any(|b| matches!(b, Block::Para { .. } | Block::Code { .. } | Block::Table { .. }));
             let notes = std::mem::take(&mut self.notes);
@@ -1908,9 +1896,6 @@ impl<'a> Collector<'a> {
     }
 
     fn text(&mut self, s: &str, face: Face, size: i32) {
-        if !s.is_empty() {
-            self.after_note = false;
-        }
         if !s.trim().is_empty() {
             self.after_block = false;
         }
@@ -1944,9 +1929,6 @@ impl<'a> Collector<'a> {
             }
             return;
         }
-        if !matches!(t, Tree::Cat(..) | Tree::LineBreak() | Tree::Empty() | Tree::RightSidenote(_) | Tree::Literal(_)) {
-            self.after_note = false;
-        }
         if !matches!(t, Tree::Cat(..) | Tree::Empty() | Tree::LineBreak() | Tree::Literal(_) | Tree::List(..) | Tree::OrderedList(..) | Tree::ListItem(..) | Tree::CodeBlock(..)) {
             // only an empty line right after a list or code block is a blank line
             self.after_block = false;
@@ -1965,7 +1947,6 @@ impl<'a> Collector<'a> {
                     let row = side_by_side(&parts[i..]);
                     if row.0.len() > 1 {
                         let was_para_break = std::mem::take(&mut self.at_para_break);
-                        self.after_note = false;
                         self.pictures(&row.0, was_para_break);
                     } else {
                         self.walk(parts[i], face, size);
@@ -2002,12 +1983,6 @@ impl<'a> Collector<'a> {
                 }
                 if self.after_block && self.cur.as_ref().is_none_or(|b| b.is_empty()) {
                     self.blocks.push(Block::Space);
-                    return;
-                }
-                if std::mem::take(&mut self.after_note) {
-                    self.end_para();
-                    self.blocks.push(Block::Space);
-                    self.no_indent = true;
                     return;
                 }
                 if was_para_break && self.cur.as_ref().is_none_or(|b| b.is_empty()) {
@@ -2138,10 +2113,10 @@ impl<'a> Collector<'a> {
                 let items = self.sub_items(b, Face::Gothic, size + self.r.style.note_size - 2 * PT, Vec::new(), (3, 3));
                 let tag = self.structure.note();
                 self.notes.push(Tagged { items, tag });
-                // the note separates the words around it
+                // the note separates the words around it; the end of a line
+                // or of the paragraph after it is one like any other
                 let st = self.style(face, size);
                 self.builder().push_space(st);
-                self.after_note = true;
             }
             Tree::Quote(b) => {
                 // not kerned with their neighbours
@@ -5785,6 +5760,20 @@ mod tests {
             .collect();
         assert!(colors.contains(&("blue".into(), Some((65535, 0, 0)))), "{colors:?}");
         assert!(colors.contains(&("Textmore.".into(), None)), "{colors:?}");
+    }
+
+    #[test]
+    fn a_note_at_the_end_of_a_line_moves_nothing() {
+        let Some(mut r) = diary() else { return };
+        // where the lines of the text begin, without the notes in the margin
+        let mut of = |text: &str| -> Vec<(i32, i32)> {
+            let out = prepared(&mut r, text);
+            let edge = out.pages[0].marks.iter().filter_map(|m| if let Mark::Line { x, .. } = m { Some(*x) } else { None }).min().unwrap() + 20 * PT;
+            out.pages[0].marks.iter().filter_map(|m| if let Mark::Line { x, y, .. } = m { (*x < edge).then_some((*x, *y)) } else { None }).collect()
+        };
+        let plain = of("One.\n\nTwo\nthree.\n\nFour.\n");
+        assert_eq!(plain.len(), 3);
+        assert_eq!(of("One.>(a)\n\nTwo>(b)\nthree.>(c)\n\nFour.\n"), plain);
     }
 
     #[test]

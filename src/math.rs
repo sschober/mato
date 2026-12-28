@@ -1494,22 +1494,49 @@ fn one(n: &Node, out: &mut String) {
     }
 }
 
-/// two arrows in one, as a background: there is hardly a font in which these
-/// signs grow
-fn two_arrows(c: char) -> Option<String> {
-    let whole = match c { '⇌' => false, '⇄' => true, _ => return None };
+/// an arrow as long as its words, as a background: there is hardly a font
+/// in which the double signs grow, and without a font for mathematics the
+/// browser leaves the single ones short, too. (Lengths in em from the top
+/// of a box 0.6em high, whose line for one arrow is on the axis.)
+fn drawn_arrow(c: char) -> Option<String> {
+    const AXIS: f64 = 0.3;
     const LINE: &str = "linear-gradient(currentColor,currentColor)";
-    let tip = |to: &str| format!("linear-gradient(to {to},transparent 38%,currentColor 43%,currentColor 57%,transparent 62%)");
-    let (falling, rising) = (tip("top right"), tip("bottom right"));
-    let mut parts = vec![
-        format!("{LINE} 0 0.16em/100% 0.045em"),
-        format!("{LINE} 0 0.395em/100% 0.045em"),
-        format!("{falling} 100% 0.005em/0.28em 0.19em"),
-        format!("{falling} 0 0.405em/0.28em 0.19em"),
-    ];
-    if whole {
-        parts.push(format!("{rising} 100% 0.17em/0.28em 0.19em"));
-        parts.push(format!("{rising} 0 0.24em/0.28em 0.19em"));
+    // (one stroke of a tip, 0.28em long, at the left or the right end)
+    let stroke = |right: bool, above: bool, at: f64| {
+        let to = if right == above { "top right" } else { "bottom right" };
+        let y = if above { at - 0.1775 } else { at - 0.0125 };
+        format!("linear-gradient(to {to},transparent 38%,currentColor 43%,currentColor 57%,transparent 62%) {} {y:.4}em/0.28em 0.19em", if right { "100%" } else { "0" })
+    };
+    let line = |at: f64| format!("{LINE} 0 {:.4}em/100% 0.045em", at - 0.0225);
+    let both = |right: bool, at: f64| [stroke(right, true, at), stroke(right, false, at)];
+    let mut parts = vec![];
+    match c {
+        '→' | '←' | '↔' | '↦' => {
+            parts.push(line(AXIS));
+            if c != '←' { parts.extend(both(true, AXIS)); }
+            if matches!(c, '←' | '↔') { parts.extend(both(false, AXIS)); }
+            if c == '↦' { parts.push(format!("{LINE} 0 0.15em/0.045em 0.3em")); }
+        }
+        '=' => parts.extend([line(AXIS - 0.065), line(AXIS + 0.065)]),
+        '⇀' => parts.extend([line(AXIS), stroke(true, true, AXIS)]),
+        '↼' => parts.extend([line(AXIS), stroke(false, true, AXIS)]),
+        '⇌' | '⇄' => {
+            let (up, down) = (0.1825, 0.4175);
+            parts.extend([line(up), line(down), stroke(true, true, up), stroke(false, false, down)]);
+            if c == '⇄' { parts.extend([stroke(true, false, up), stroke(false, true, down)]); }
+        }
+        '⇒' | '⇐' | '⇔' => {
+            // (the two lines end where they meet the tip)
+            let (left, right) = (c != '⇒', c != '⇐');
+            let short = 0.1 * f64::from(u8::from(left) + u8::from(right));
+            let x = match (left, right) { (true, true) => "50%", (true, false) => "100%", _ => "0" };
+            for at in [AXIS - 0.065, AXIS + 0.065] {
+                parts.push(format!("{LINE} {x} {:.4}em/calc(100% - {short:.1}em) 0.045em", at - 0.0225));
+            }
+            if right { parts.extend(both(true, AXIS)); }
+            if left { parts.extend(both(false, AXIS)); }
+        }
+        _ => return None,
     }
     let parts: Vec<String> = parts.into_iter().map(|p| p + " no-repeat").collect();
     // (a browser prints no backgrounds unless told to)
@@ -1683,20 +1710,25 @@ fn write(n: &Node, out: &mut String) {
         Node::Arrow { sign: s, above, below } => {
             let tag = if below.is_some() { "munderover" } else { "mover" };
             let _ = write!(out, "<mspace width=\"0.278em\"/><{tag}>");
-            let words = |out: &mut String| for n in below.iter().chain([above]) {
-                out.push_str("<mrow><mspace width=\"0.5em\"/>");
-                write(n, out);
-                out.push_str("<mspace width=\"0.6em\"/></mrow>");
-            };
-            if let Some(drawn) = two_arrows(*s) {
-                // (as wide as the words, which stand in it unseen)
-                let _ = write!(out, "<mpadded height=\"0.55em\" depth=\"0.05em\" style=\"{drawn}\"><mphantom><{tag}><mspace/>");
-                words(out);
-                let _ = write!(out, "</{tag}></mphantom></mpadded>");
-            } else {
-                sign(*s, " stretchy=\"true\" lspace=\"0\" rspace=\"0\"", out);
+            let mut words = String::new();
+            for n in below.iter().chain([above]) {
+                words.push_str("<mrow><mspace width=\"0.5em\"/>");
+                write(n, &mut words);
+                words.push_str("<mspace width=\"0.6em\"/></mrow>");
             }
-            words(out);
+            // (the words stand there twice then: not with a drawn arrow in
+            // them, or arrows within arrows would double with every step)
+            match drawn_arrow(*s).filter(|_| !words.contains("<mphantom><m")) {
+                Some(drawn) => {
+                    // (as wide as the words, which stand in it unseen; the sign
+                    // is there for who copies the formula or has it read out)
+                    let _ = write!(out, "<mpadded height=\"0.55em\" depth=\"0.05em\" style=\"{drawn}\"><mpadded width=\"0\" style=\"color:transparent\">");
+                    sign(*s, " stretchy=\"false\" lspace=\"0\" rspace=\"0\"", out);
+                    let _ = write!(out, "</mpadded><mphantom><{tag}><mspace/>{words}</{tag}></mphantom></mpadded>");
+                }
+                None => sign(*s, " stretchy=\"true\" lspace=\"0\" rspace=\"0\"", out),
+            }
+            out.push_str(&words);
             let _ = write!(out, "</{tag}><mspace width=\"0.278em\"/>");
         }
         Node::Color((r, g, b), of) => {
@@ -1962,10 +1994,16 @@ mod tests {
         assert_eq!(ml(r"\ce{C=C}"), "<mi mathvariant=\"normal\">C</mi><mo lspace=\"0\" rspace=\"0\" stretchy=\"false\">=</mo><mi mathvariant=\"normal\">C</mi>");
         assert_eq!(ml(r"\mathbin{+}"), "<mo lspace=\"0.222em\" rspace=\"0.222em\" stretchy=\"false\">+</mo>");
         // two arrows in one are drawn, as long as the words
+        // arrows within arrows do not double with every step
+        let deep = ml(&format!("{}x{}", r"\xrightleftharpoons{".repeat(25), "}".repeat(25)));
+        assert!(deep.len() < 10_000 && deep.contains("linear-gradient"), "{}", deep.len());
         let two = ml(r"\xrightleftharpoons[b]{a}");
-        assert!(two.contains("<mphantom><munderover><mspace/>") && two.contains("linear-gradient") && !two.contains('⇌'), "{two}");
+        assert!(two.contains("<mphantom><munderover><mspace/>") && two.contains("linear-gradient") && two.matches("⇌").count() == 1, "{two}");
         assert_eq!(two.matches("<mi>a</mi>").count(), 2, "{two}");
-        assert!(ml(r"\xrightarrow{a}").contains("stretchy=\"true\""));
+        let one = ml(r"\xrightarrow{a}");
+        assert!(one.contains("linear-gradient") && one.contains(">→</mo>"), "{one}");
+        // hooks are left to the font
+        assert!(ml(r"\xhookrightarrow{a}").contains("stretchy=\"true\""));
         assert_eq!(ml(r"\hat x"), "<mover accent=\"true\"><mi>x</mi><mo stretchy=\"false\">^</mo></mover>");
     }
 

@@ -4,6 +4,14 @@ Every version is described in detail in the changelog chapter of the book
 "Typesetting Without troff", which follows mato's development. This file
 lists the changes that matter to users.
 
+## 0.32.2
+
+- A note in the right margin at the end of a line or a paragraph changes nothing around it. Until now it left an empty line there,
+  and the next paragraph lost its indent (#4).
+- On web pages: every labelled arrow (`\xrightarrow{…}`, `\ce{A ->[…] B}`, `\xRightarrow`, `\xmapsto` …) is as long as its words, whatever font the
+  browser has for formulas. The arrow is copied along with the formula.
+- Arrows on arrows, many levels deep, no longer use up all memory.
+
 ## 0.32.1
 
 - On web pages: bonds as in `\ce{CH2=CH2}` stand close to their atoms, `+` has no more room than in the PDF, and `<=>` and `<-->` are as long
