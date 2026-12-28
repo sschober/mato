@@ -30,7 +30,7 @@ HTML und für Code durch Einrückung, und beides lässt mato mit Absicht weg.
 |---|---|
 | Absätze, Text und Zeilenumbrüche | 28 von 31 |
 | Hervorhebungen | 129 von 132 |
-| Code in der Zeile und in Blöcken | 47 von 51 |
+| Code in der Zeile und in Blöcken | 48 von 51 |
 | Überschriften mit `#` | 17 von 18 |
 | unterstrichene Überschriften und Linien | 36 von 46 |
 | Listen | 50 von 74 |

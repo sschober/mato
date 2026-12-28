@@ -32,7 +32,7 @@ HTML and of code by indentation, which mato leaves out on purpose.
 |---|---|
 | paragraphs, text and line breaks | 28 of 31 |
 | emphasis | 129 of 132 |
-| code in a line and in blocks | 47 of 51 |
+| code in a line and in blocks | 48 of 51 |
 | headings with `#` | 17 of 18 |
 | headings underlined, and rules | 36 of 46 |
 | lists | 50 of 74 |
