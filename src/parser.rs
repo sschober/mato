@@ -288,6 +288,7 @@ impl Parser<'_> {
     }
 
     fn parse_with(input: &str, files: Option<include::Files>) -> (Tree, Vec<Diagnostic>, Option<include::Files>) {
+        let input = input.trim_start_matches('\u{feff}');
         // CRLF line ends: the parser only knows \n
         let normalized;
         let input = if input.contains("\r\n") {
@@ -1337,6 +1338,13 @@ mod tests {
     }
 
     // --- Headings ---
+
+    #[test]
+    fn utf8_bom_at_start() {
+        assert_eq!(parse_to_ast("\u{feff}# Title\r\n"), parse_to_ast("# Title\n"));
+        assert_eq!(parse_to_ast("\u{feff}"), parse_to_ast(""));
+        assert_ne!(parse_to_ast("a\u{feff}b"), parse_to_ast("ab"));
+    }
 
     #[test]
     fn heading_level_1() {
